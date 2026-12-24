@@ -2,6 +2,7 @@
 
 | Field | Value |
 |---|---|
+| Task ID | Task-162 |
 | Status | In review |
 | Stage | PoC protocol capability qualification |
 | Component | knust-fork / management transport |

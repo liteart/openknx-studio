@@ -2,6 +2,7 @@
 
 | Field | Value |
 |---|---|
+| Task ID | Task-163 |
 | Status | In review |
 | Stage | PoC protocol codec |
 | Component | knust-fork / classic memory services |

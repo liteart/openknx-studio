@@ -2,6 +2,7 @@
 
 | Field | Value |
 |---|---|
+| Task ID | Task-156 |
 | Status | In review |
 | Stage | PoC platform qualification |
 | Component | knx-editor / guarded operation persistence |
