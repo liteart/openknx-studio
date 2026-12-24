@@ -39,6 +39,8 @@ data private and record INCONCLUSIVE where a comparison lacks a known input.
 - [x] Reproduce and independently review the new 1,024-byte snapshot against
   the pinned trace and archive; identify coverage and differing offsets without
   interpreting unknown production parameter values.
+- [x] Record the owner-confirmed hardware separately from the ETS selector
+  and trace both catalog entries to the application.
 - [ ] Obtain an independently generated ETS reference for the exact product,
   with known values and one controlled parameter change; compare compiled
   segments and activation/module allocation. The owner has authorized use of
@@ -186,6 +188,121 @@ hardware as `BE-GTL4Tx.01`. Offline inspection of the pinned application
 shows that this display is a configurable `DeviceType` parameter; its 2-fold
 and 4-fold product variants reference the same application but select
 different conditional branches. The display alone does not establish physical
-hardware identity. The owner's clarification is pending, and neither the
-configured variant nor the 4-fold profile is inferred from the application
-identifier alone. No setting was changed.
+hardware identity. No setting was changed.
+
+## Profile cross-check, 2026-12-24
+
+The owner confirmed the **BE-GTL4Tx.01 (4-fold)** hardware for the scoped
+device. This resolves the owner identification question. Keep the earlier
+2-fold ETS observation separate. The physical label was not inspected and
+the selector was not changed. Neither the live application ID nor the
+observed parameter value identifies the exact installed hardware on its own.
+
+### Choosing the controlled reference
+
+The pinned Task154 archive links the 2-fold product via hardware H-144-1
+and the 4-fold product via H-142-1 to the same application. In that
+application, P-2 (`DeviceType`) has no direct memory child. Its default
+and enumeration value 0 correspond to the neutral 2-fold option, while
+4 corresponds to the neutral 4-fold option. Its single reference occurs
+in 26 `choose` selectors. The display is consistent with a default, but
+does not tell us how the project acquired that value.
+
+P-3 (`startupTimeout`) and P-2 each have a direct placement under PB-1
+in the channel-independent block. P-3's only parameter reference has no
+value override and no matching condition or assignment edge. Its unsigned
+16-bit field starts at byte and bit zero in AS-456C. No other declared
+memory field starts in the first two bytes. The selected application has
+no module definitions or instances. The archive baseline starts with two
+zero bytes, whereas the captured pair is consistent with the displayed
+default when read most significant byte first. The display and capture
+are separate observations. They do not prove the mapping.
+
+For a controlled comparison, use the **same** 4-fold product and explicit
+4-fold selector in both isolated reference configurations. Record the
+application identity, effective inputs and segment coverage for each.
+Change only P-3 from 2 to 3 seconds (both within 2–240). Compare the full
+compiled segments, including differences outside the predicted field.
+Treat a missing range as unknown. Investigate any additional difference
+before attributing it to the parameter. The prior 2-fold display and
+one-way trace cannot serve as a controlled 4-fold baseline. Keep the
+production project unchanged. No second compilation was available.
+
+### Observed load controls
+
+The check aligns the 18 consecutive XML load controls between the comparison
+and restart with **18 positive PID5 write confirmations** in order. Each has
+a later response from the selected device with the same object and selector
+(one element at index 1). Numbers below are zero-based positions in the
+existing extractor's 198-frame list, including unrelated frames.
+
+| Observation | Confirmation positions | Observed response |
+|---|---|---|
+| Unload objects 1, 2, 3 | 31, 35, 39 | Unloaded for each |
+| Object 1 start, data allocation, task, completion | 43, 47, 67, 71 | Loading through task, then Loaded |
+| Object 2 start, data allocation, task, completion | 75, 79, 88, 92 | Loading through task, then Loaded |
+| Object 3 start, data, stack, two more data allocations, task, completion | 96, 100, 104, 109, 142, 186, 190 | Loading through task, then Loaded |
+
+All six absolute allocations agree with XML on object, subtype, start,
+length, access, memory type and flags. Positions 100 and 104 correspond
+to the two absent RAM payloads, respectively data (316 bytes) and stack
+(one byte). Both have clear flags. The four EEPROM allocations carry
+`0x80`. The three task records agree with their XML start addresses.
+Each carries the application's declared PEI type and the same five-byte
+manufacturer/application/version tuple, even for the two table objects.
+These are values observed in this run. They establish no general rule for
+omitted task fields or checksum handling.
+
+The two PID78 responses match the six-byte prefix of the XML comparison.
+The remaining four XML bytes are all zero. Equality after padding and a
+prefix-only comparison cannot be distinguished from this example.
+
+After the first allocation and before the first memory write, a PID14
+read and write were confirmed (51 and 55). The write differs from the
+read response only by setting bit 2 (Verify Mode). Its response matches
+the write. This operation is absent from the explicit XML control list.
+There is no independent restoration evidence here for Task-020.
+
+All 20 classic memory confirmation/response pairs occur after their
+respective allocation responses and before the next allocation or task.
+The first segment covers offset 0 and offsets 3–12. The only two zero
+mask bytes in its 513-byte XML mask are at offsets 1 and 2. This matches
+the internal gap but cannot explain the unobserved tail. Neither RAM
+range has an observed classic memory write. Do not infer zero fill,
+preservation or a general rule to omit writes from this one-way capture.
+
+### Reproduction and limits
+
+Editor base `17890b47311e8adbcedbf883af2388e67b80f147`, macOS arm64,
+Python 3.14.6. Run from the editor root with the private inputs above.
+
+```sh
+python3 -I -B private/evidence/task158-trace-reference-20261113/profile_check.py
+```
+
+Private experiment SHA-256
+`8ccf6b7da76c94750df591762a98fc99461df170fb5bee803d5d4c26b76833e5`.
+It uses the pinned extractor above, Task154 archive and application,
+Task021 capture and observed AS-456C artifact (SHA-256
+`e136b2c48f26002437b7e62e7c99a104a0c32f1386030e0373d3a0ad92edb850`).
+The fixed-position checks passed, including rejection of seven in-memory
+mutations of allocation, task, state, Verify Mode and memory evidence.
+The original extractor excludes 19 TCP payloads from frame analysis.
+Position matching cannot establish capture completeness or causality.
+An independent verifier and reviewer each repeated the private experiment
+successfully. The reviewer also checked the cited source hashes and the
+scope of the conclusions. This review does not grant task acceptance.
+
+The field checks use Management Procedures v02.01.02 §3.31.3, pp. 138–140
+(extracted text SHA-256
+`9f7c205ad2e598aa0a2a0f3d3f06ec627353d784eb266500a6eae3e14b05715e`)
+and Resources v01.10.01 §4.2.14.7 and §4.23.2, Tables 92–93
+(extracted text SHA-256
+`d4edb0c46242843cd0e4e39d1767f0d420b86a34bc3b2a00d22e07c06a81ea1a`).
+The property-based allocation definition specifies the disabled bit value
+only. A Loaded response does not establish how the enabled bit was handled.
+
+Overall result remains INCONCLUSIVE. The controlled comparison, RAM data
+policy, PID78 comparison and checksum behavior remain open. ETS execution,
+Windows tests, live reads, writes and independent download were NOT RUN
+in this increment. No compiler or protocol behavior changed.
