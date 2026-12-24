@@ -41,10 +41,12 @@ data private and record INCONCLUSIVE where a comparison lacks a known input.
   interpreting unknown production parameter values.
 - [x] Record the owner-confirmed hardware separately from the ETS selector
   and trace both catalog entries to the application.
-- [ ] Obtain an independently generated ETS reference for the exact product,
-  with known values and one controlled parameter change; compare compiled
-  segments and activation/module allocation. The owner has authorized use of
-  the production project scoped to device `1.1.231`.
+- [x] Export two isolated ETS project states with the 4-fold selector and
+  one intentional change to startup time.
+- [ ] Verify the exported application identity and parameter difference,
+  then obtain and compare independently compiled segments and activation
+  or module allocation for both states. Production project authorization
+  remains limited to device `1.1.231`.
 - [ ] Qualify the two absent RAM payloads and their allocation/load behavior
   against primary evidence or the controlled ETS reference.
 - [ ] Resolve the PID78 comparison representation and the `0x80` allocation
@@ -306,3 +308,39 @@ Overall result remains INCONCLUSIVE. The controlled comparison, RAM data
 policy, PID78 comparison and checksum behavior remain open. ETS execution,
 Windows tests, live reads, writes and independent download were NOT RUN
 in this increment. No compiler or protocol behavior changed.
+
+## Controlled ETS project pair, 2026-12-24
+
+On Windows, ETS6 Home 6.4.1 (build 8718) created a separate local
+project with standard topology and one catalog device. The production
+project's automatic opening prompt was cancelled. The new project used
+the MDT BE-GTL4Tx.01 with temperature sensor, application version 1.3.
+No group addresses were assigned and no programming was requested.
+
+The freshly inserted 4-fold catalog product initially displayed the
+neutral **2-fold** selector and a 2-second startup time. This reproduces
+the earlier display in a fresh project. The reference explicitly selects
+the neutral **4-fold** option before either export.
+
+| Export | Device selector | Startup time | File size in bytes |
+|---|---|---|---:|
+| A, `task158a2s.knxproj` | BE-GTL4Tx.01 neutral 4-fold | 2 s | 248328 |
+| B, `task158b3s.knxproj` | BE-GTL4Tx.01 neutral 4-fold | 3 s | 248392 |
+
+Reopening the local project after export A confirmed both settings.
+For B, the only intentional edit was one increment of the startup control
+on the same device. Both displayed values were checked before closing
+the project and exporting it under a new name.
+ETS reported success for both exports. Windows file properties confirmed
+the names and sizes on the VM desktop. Both archives remain private.
+
+The manual export check passed on Windows 11 with editor base
+`e3c00d96d5445a950947506b28b5ea468c6f8c3f`. Independent static review
+covered the UI observation record. Archive hashing and content comparison
+were NOT RUN because the files remained on the VM without authenticated
+shell access. The earlier one-way capture predates both exports.
+Compiled segment and activation comparisons remain INCONCLUSIVE.
+No physical device test or independent download was run.
+
+Documentation checks passed on macOS with `python3 -B scripts/check_project_scope.py`
+and `git diff --check`.
