@@ -52,8 +52,10 @@ data private and record INCONCLUSIVE where a comparison lacks a known input.
   production installation out of the controlled comparison.
 - [ ] Qualify the two absent RAM payloads and their allocation/load behavior
   against primary evidence or the controlled ETS reference.
-- [ ] Resolve the PID78 comparison representation and the `0x80` allocation
-  attribute from authoritative evidence or a sufficiently complete controlled
+- [x] Cross-check the `0x80` EEPROM allocation attribute against an approved
+  property-based conformance test and the observed PID5 exchanges.
+- [ ] Resolve the PID78 comparison representation and remaining checksum
+  behavior from authoritative evidence or a sufficiently complete controlled
   trace. Keep unresolved behavior explicitly unsupported.
 - [ ] Establish the profile's applicable load sequence and generic primitives
   from complete enough independent evidence, with identity and path limits.
@@ -528,3 +530,128 @@ space, the extra object, an assignment, an unsupported test and a duplicate ID.
 Private script SHA-256 values in command order are
 `928894ae464537b28a06e222c0fa348f2622f40836db5c143d7ae90b6875c365` and
 `4ebe80e79564dded8752a304ff4293d6165bca45ef29a457386c66388229eb15`.
+
+## Receive-side continuity and observed services, 2026-12-28
+
+**PASS for continuity on the recorded side.** Rechecking the pinned
+Task-021 capture accounts for all 223 TCP packets from gateway port 3671.
+The three streams contain 3, 3 and 217 packets. Sequence numbers advance
+without a gap or overlap from SYN/ACK through FIN/ACK in each, counting
+control flags as in [RFC 9293 §3.4](https://www.rfc-editor.org/rfc/rfc9293.html#section-3.4).
+All 19 packets skipped by the previous extractor have **zero** TCP payload
+bytes. Each other payload holds a single length-matched KNXnet/IP message.
+Of 198 tunnelling requests, 191 concern the selected individual address
+pair. This check excludes all other address pairs.
+
+| Selected exchange | Count and order on the recorded side |
+|---|---|
+| Transport connection | One positive connect confirmation at position 1 |
+| Preflight | Descriptor 0, PID56, authorization exchange, PID11, PID12 and PID78 twice |
+| Load and memory | 18 PID5 writes, PID14 read and write, and 20 classic memory writes interleaved as recorded above |
+| End | Basic restart confirmation at 194, disconnect confirmation at 196 |
+
+The 47 exchanges between connection and restart each have four records
+in order. They are the positive data confirmation, incoming transport ACK,
+incoming response and positive confirmation of the return ACK. Both
+directions follow the four-bit sequence from zero with two wraps. The
+next numbered confirmation is the restart. No incoming transport ACK
+for that restart occurs in this sequence. Restart success remains unknown.
+Do not infer any authorization value or a reusable credential from this run.
+
+The PID56 response reports 55, consistent with the separate Task-162
+observation. The largest selected cEMI information length is 55. This is
+compatible with the observed 52 data bytes in a classic memory write.
+The interface and complete router path still require independent qualification.
+
+The observed allocation of both RAM ranges without a corresponding
+classic memory write is now supported across the contiguous receive
+sequence. The check cannot establish internal initialization, the original
+outbound requests, the effect of the EEPROM attribute, a comparison rule
+for PID78, or the absence of any unconfirmed attempt. No execution policy
+is inferred. Task-158 remains open.
+
+Use KNX Transport Layer v01.02.03 Figure 3, Application Layer v02.01.01
+page 10, cEMI v01.04.02 §4.1.5.3.2 and Resources v01.10.01 §4.3.7.
+The first three extracted texts in `private/evidence/task016-specs` have
+the following SHA-256 values.
+
+| File | SHA-256 |
+|---|---|
+| `tl_peer.txt` | `426d25f667dc8bc3ffa2d7e586424c2b407cc5c838a08581f546bcb0f2981ff8` |
+| `app_peer.txt` | `f2467f793bfb07f470bc823911099ce2ac841a986ff6cb3bb4eac0afee763517` |
+| `emi_peer.txt` | `9465b8ceaf06ab47cf66b60563404cfa2a53d5b4fec3c04a9b44b1a576dd7c6b` |
+
+Editor base `84154e7c90add02a9bceac2dee2d24d7032b926a`, macOS arm64,
+Python 3.14.6. Run
+`python3 -I -B private/evidence/task158-trace-reference-20261113/continuity.py`.
+Private script SHA-256
+`db227b62c80c74a4ae75841c23b7952786d4812260a3b5a383d76903a3008c04`.
+The experiment reuses the pinned profile and capture checks above and rejects
+seven in-memory mutations. No Windows, simulator or device operation was run.
+
+## Allocation controls in the KNX conformance tests
+
+**PASS for the presence of the attribute in a property-based test.**
+KNX Test Suite Supplement G, Load State Machines Tests v01.02.01,
+§2.3.1 pp. 12–13, prepares an association table by starting the load
+and writing an absolute EEPROM data allocation with attribute `0x80`
+via object 2 PID5. The expected response is Loading. The same preparation
+appears on pp. 15, 17, 20, 22 and 24. The event on p. 10 belongs to a
+different starting state and is excluded. The checksum description on
+p. 13 appears inside the bracketed memory alternative. The property
+example itself contains the flag. This is independent evidence for the
+wire value used in the selected observation, including position 79.
+
+KNX Cookbook, Load Controls v01.00.02, pp. 8–12, distinguishes data and
+stack allocation from task setup. Its two table examples identify the
+EEPROM flag as enabling checksum control. It shows two RAM allocations
+with the flag clear. Its application EEPROM record on p. 12 contains
+an enabled flag but the explanatory text describes a disabled one.
+The Cookbook is guidance outside the approval procedure. Its S-record
+checksum concerns the file record only.
+
+The Cookbook describes a comparison of up to ten bytes against the same
+number of property bytes (p. 9). Its example on pp. 10–11 selects one
+element of object 0 PID78. Ten bytes remain in the raw record after the
+selector, ending in four zero bytes. The annotated example groups only
+nine as data and shows the last zero separately. This does not define
+the effective comparison length for the candidate's XML. Do not infer
+truncation or padding from the zero suffix.
+
+**Checksum responsibility.** Management Procedures v02.01.02 §3.31.3.3
+(p. 139) requires checksum calculation on LoadCompleted. Resources
+v01.10.01 §4.23.2.3.2, Tables 92–93 (pp. 294–295), places applicable
+calculation in the server's load state machine. It allows LoadCompleting
+and requires that intermediate state for a transition taking over two
+seconds. The three observed completion responses were Loaded. These
+responses cannot prove which bytes were covered or that calculation
+succeeded internally. The completion event carries no client checksum.
+Section 3.31.3.4 still specifies only the disabled bit value for the
+property-based allocation. Explicit support for sending the enabled
+attribute remains unqualified.
+
+**Profile scope correction.** The earlier Configuration Procedures
+v02.01.01 p. 73 mapping for `LdCtrlCompareProp` is in §3.9.3.2 for mask
+57B0. Section 3.9.2.2.2 (pp. 67–68) uses the EEPROM attribute in a
+property procedure for mask 5705 and includes a user RAM write from
+program data. Neither example defines the 0705 procedure. Do not import
+its RAM write or comparison semantics. The extracted text SHA-256 is
+`6643e6573c32db7d09a9769b0cf9bdff0a75ac7abcdf4ed78d6faffab500d3f4`.
+
+The private inputs are from KNX Standard v3.0.0. On the editor base above,
+run the following from the root. PDFKit reported a CoreGraphics warning
+on the Cookbook. The relevant example pages were also checked visually.
+
+```sh
+reader=private/evidence/task024-primary-additional/pdf-read
+for pdf in private/downloads/The*/02*/02_03_01*.pdf private/downloads/The*/08*/08_TSSG*.pdf
+do
+  shasum -a 256 "$pdf"
+  "$reader" text "$pdf" | shasum -a 256
+done
+```
+
+| Document | PDF SHA-256 | Extracted text SHA-256 |
+|---|---|---|
+| Load Controls | `55e630a170c64ed1945c88b209d1ace22755568235ebe5438654d7489d99237e` | `930a3c17e4098a0ac07c20adf49e856ec9d8c646fe7a0cb087cb5dc63ad9f4f6` |
+| Supplement G | `95600338828dc980cf69b27e2c89fad491b2d0a7fbdb24442f53540e01e03f3e` | `0c516d0d07187234f8a5d5c9c475efd26670a678b24c63a4188687a71549dd29` |
