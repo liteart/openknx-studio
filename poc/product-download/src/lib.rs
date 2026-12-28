@@ -1,9 +1,11 @@
 //! Bounded, offline inspection of one selected product application.
 //! Includes a fixed Glass Lite A/B offline partial encoder. The older
-//! DisplayTimeout route remains blocked. No general evaluator or transport.
+//! DisplayTimeout route remains blocked. Association compilation supports one
+//! selected non-secure binding. No general evaluator or transport.
 #![forbid(unsafe_code)]
 
 mod archive;
+mod glass_lite_association;
 mod glass_lite_encoding;
 #[cfg(test)]
 mod glass_lite_tests;
@@ -11,6 +13,10 @@ mod parameter_encoding;
 mod resources;
 mod xml;
 
+pub use glass_lite_association::{
+    AssociationEncodingError, AssociationSummary, GlassLiteBinding, OfflineAssociationTables,
+    OfflineTable, OfflineTableChunk, compile_glass_lite_association,
+};
 pub use glass_lite_encoding::encode_glass_lite_startup_timeout;
 pub use parameter_encoding::{
     ByteChange, OfflinePartialSegment, ParameterEncodingError, encode_display_timeout,
