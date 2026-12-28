@@ -1,6 +1,96 @@
-# Staged DisplayTimeout byte encoding
+# Offline parameter encoding
 
-## Current original-reference qualification, 2026-10-23
+## Glass Lite startup time, 2026-12-28
+
+[Task-024](../tasks/Task-024.md) covers the neutral four-fold
+`BE-GTL4Tx.01` reference with no group links. The Rust function
+`encode_glass_lite_startup_timeout(archive, seconds, cancelled)` takes
+the original archive bytes, unsigned seconds and a cancellation flag.
+It returns an `OfflinePartialSegment` for AS-456C. The reference is
+fixed by [Task-158](../tasks/Task-158.md#covered-bytes-and-conditional-activation).
+ETS generated the two observations with project/23 application 9BDB.
+The editor reads project/11 application `M-0083_A-0090-13-D12F`.
+Only these two projections have been checked across both definitions.
+
+| Input or output | SHA-256 |
+|---|---|
+| Registered Glass Lite archive | `c8feaa000ca891df90b455a4ae27de9e1c0e3d3e5cf53e63cf944807f755c7e9` |
+| Application XML | `8b4142ac7d695e0d8536525a23781ecd45ddb52650d88d90627f2782eeb272a8` |
+| Original AS-456C Data, 498 bytes | `3f582b662f226574b85d284ac6d629386468bcdc94e7b03bf90787864bde84be` |
+| Compiled A, 2 s | `846c1197f1bb1ba719f0287ad1d4e97f11c3f0e8ca08dc402e27bc9e5b5f0105` |
+| Compiled B, 3 s | `9cb2c9c45555239ad7459d7254895493d8cebedf8c7c85f49ff0d77cd1c20719` |
+
+The public entry point reparses the pinned archive with
+[`GlassLiteV13`](POC-C-STATIC-IR.md#glass-lite-project11-candidate).
+It accepts no caller-supplied layout, snapshot or compiled segment.
+The fixed set of reference numbers comes from the matching branch
+selections in both cases with selector `P-2_R-2 = 4`. In each case 102 of
+154 placements have storage. The compiler resolves those references
+within the pinned application and takes each reference override before
+the definition default. This includes fields with effective access
+`None`. The selector itself has no projected storage. The only input
+that can vary is `P-3_R-3` (`startupTimeout`).
+
+The projection covers 94 direct fields and eight union members.
+Bit offset zero is the most significant bit. The 615 occupied bits
+span 88 bytes. The other 3,369 bits retain the archive values.
+The only signed value in this projection is zero. The startup field
+uses an unsigned 16-bit big-endian value at byte 0, bit 0. Its declared
+range is 2–240 seconds. Values 4–240 lack reviewed vectors and remain
+unsupported. A missing layout, overlapping fields, an invalid placement
+or a mismatched result digest prevents output.
+
+Both compiled segments differ from the original Data in 51 bytes.
+`baseline_sha256` and `changes` refer to compiled A. A has no changes.
+B has one change at segment offset 1, from `02` to `03`. The encoder
+calculates the bytes from the archive. Only the private test reads
+the independently recorded segments.
+
+The result carries no load sequence or execution authority. Both RAM
+payloads stay absent. The parser retains its compilation blockers.
+General activation, other selectors, group bindings, physical identity,
+fingerprint equivalence and the older Glass V3.1 DisplayTimeout route
+remain unqualified.
+
+### Reproducing the comparison
+
+On macOS 27.2.1 (26B131), arm64, use the pinned Rust 1.99.1 toolchain
+and offline Cargo cache. Set `KNXPROD_GLASS_LITE_FIXTURE` to the registered
+archive. The full private regression suite also uses `KNXPROD_FIXTURE`
+and `KNXPROD_GLASS_FIXTURE` from the [previous fixture inventory](#reviewed-partial-source-2026-10-22).
+Set `GLASS_LITE_REFERENCE_DIR` to the private folder containing
+`a-2s.bin` and `b-3s.bin`. Each file contains the contiguous AS-456C
+memory payloads in address order from its corresponding
+[Task-158 recording](../tasks/Task-158.md#controlled-ets-transfers-2026-12-28).
+The two runs each supply nine 52-byte chunks followed by 30 bytes.
+Verify the segment digests above before comparing the compiler outputs.
+
+The private extraction script has SHA-256
+`f532aa3297e31611814c806a5e489c3da37f3b9e1c7f849aedca84d3db19281d`.
+It reuses the Task-158 capture checks and requires both pinned recording
+hashes, complete coverage and matching responses. The reference data,
+scripts and manufacturer inputs stay outside Git. A separate private
+check compares the numeric reference list against both selections,
+including fields whose values happen to match the static bits. Its
+SHA-256 is `3ace1990deb267d7be113a67b4162f30fe83039dcdf11ef9cf9b8f6a0d8663b5`.
+
+```sh
+python3 -IB private/evidence/task158-loopback-20261228/match_fields.py
+python3 -IB private/evidence/task024-glass-lite-20261228/extract_vectors.py
+python3 -IB private/evidence/task024-glass-lite-20261228/check_selection.py
+cargo fmt --manifest-path poc/product-download/Cargo.toml --all -- --check
+cargo clippy --manifest-path poc/product-download/Cargo.toml --workspace --all-targets --locked --offline --no-default-features -- -D warnings
+cargo test --manifest-path poc/product-download/Cargo.toml --workspace --locked --offline --no-default-features
+cargo test --manifest-path poc/product-download/Cargo.toml --locked --offline --no-default-features registered_ -- --ignored
+python3 -B scripts/check_project_scope.py
+git diff --check
+```
+
+See the [completion record](../tasks/Task-024.md#completion-record)
+for the tested revision, verification, review and limits. The following
+historical entries describe the separate DisplayTimeout candidate.
+
+## Historical DisplayTimeout qualification, 2026-10-23
 
 Task-024 is **Blocked** on verified parameter activation and module-allocation
 semantics or a reviewed independent reference compilation. The 1,968-byte
@@ -189,7 +279,7 @@ No complete image, Windows/Linux execution, DCA/vendor runtime, hardware or
 phase GO is established. Task-025 remains dependent on Task-024 completion.
 
 
-## Current-main reconciliation, 2026-11-03
+## Historical reconciliation, 2026-11-03
 
 The reviewed partial source and historical blocker evidence above were restored
 selectively on base `1457d78`; the current Task-023 resource implementation was

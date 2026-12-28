@@ -1,15 +1,17 @@
 //! Bounded, offline inspection of one selected product application.
-//! Includes a staged offline byte encoder; original-reference encoding remains
-//! unqualified. There is no configuration evaluator, transport, or write path.
+//! Includes a fixed Glass Lite A/B offline partial encoder. The older
+//! DisplayTimeout route remains blocked. No general evaluator or transport.
 #![forbid(unsafe_code)]
 
 mod archive;
+mod glass_lite_encoding;
 #[cfg(test)]
 mod glass_lite_tests;
 mod parameter_encoding;
 mod resources;
 mod xml;
 
+pub use glass_lite_encoding::encode_glass_lite_startup_timeout;
 pub use parameter_encoding::{
     ByteChange, OfflinePartialSegment, ParameterEncodingError, encode_display_timeout,
 };

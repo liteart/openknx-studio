@@ -1,7 +1,7 @@
 # Bounded product static IR contract
 
-Tasks: [Task-145](../tasks/Task-145.md), [Task-154](../tasks/Task-154.md). The standalone crate is offline inspection
-only. The existing `inspect_archive` entry point always selects the original
+Tasks: [Task-145](../tasks/Task-145.md), [Task-154](../tasks/Task-154.md).
+This contract covers offline inspection. The existing `inspect_archive` entry point always selects the original
 BE-04000.02 profile. `inspect_archive_with_profile` requires an explicit profile;
 `GlassV31` is a separately bounded structural observation of the registered
 MDT V3.1 non-temperature family application. Archive identity does not qualify an
@@ -75,10 +75,10 @@ The selected private inventory has six segments: four with data and two with
 Data absent (RAM address `0x0700`, size 316; address `0x083C`, size 1). These
 payloads remain `None`, including when referenced by a raw load declaration.
 No fill bytes, omission semantics or transfer behavior are inferred. The
-current encoder rejects Lite snapshots even if caller-visible blocker labels
-are cleared. Archive acceptance establishes structural inspection only; the
-physical application, fingerprint `9BDB`, compilation semantics and download
-eligibility remain unqualified. See
+DisplayTimeout encoder rejects Lite snapshots even if caller-visible blocker
+labels are cleared. The separate [Glass Lite startup encoder](POC-C-PARAMETER-ENCODING.md)
+requires the pinned archive and uses the two Task-158 reference cases.
+Inspection alone grants no compilation or download eligibility. See
 [the bounded implementation evidence](../poc/product-download/TASK154-GLASS-LITE-INSPECTION.md).
 
 ## IR version 3 external resources

@@ -1,4 +1,4 @@
-//! Staged single-byte encoding, with no qualified original-product route yet.
+//! Shared offline encoding result/errors and the blocked DisplayTimeout route.
 use crate::{GLASS_APPLICATION_ID, GLASS_REGISTERED_SHA256, Snapshot, checkpoint, sha256};
 use std::ops::Range;
 use std::sync::Arc;
@@ -13,6 +13,8 @@ pub enum ParameterEncodingError {
     Cancelled,
     Limit,
     ValueOutOfRange,
+    StartupTimeoutOutOfRange,
+    UnverifiedStartupTimeout,
     LayoutEvidenceMissing,
     OutOfBounds,
     ArithmeticOverflow,
@@ -26,6 +28,8 @@ impl ParameterEncodingError {
             Self::Cancelled => "parameter_encoding.cancelled",
             Self::Limit => "parameter_encoding.limit",
             Self::ValueOutOfRange => "parameter_encoding.value_out_of_range",
+            Self::StartupTimeoutOutOfRange => "parameter_encoding.startup_timeout_out_of_range",
+            Self::UnverifiedStartupTimeout => "parameter_encoding.startup_timeout_unverified",
             Self::LayoutEvidenceMissing => "parameter_encoding.layout_evidence_missing",
             Self::OutOfBounds => "parameter_encoding.out_of_bounds",
             Self::ArithmeticOverflow => "parameter_encoding.arithmetic_overflow",
@@ -39,6 +43,12 @@ impl ParameterEncodingError {
             Self::Cancelled => "Parameter encoding was cancelled.",
             Self::Limit => "Parameter encoding exceeds a fixed inspection limit.",
             Self::ValueOutOfRange => "The parameter value must be between 0 and 60.",
+            Self::StartupTimeoutOutOfRange => {
+                "The startup timeout must be between 2 and 240 seconds."
+            }
+            Self::UnverifiedStartupTimeout => {
+                "Only startup timeouts of 2 and 3 seconds have qualified offline reference evidence."
+            }
             Self::LayoutEvidenceMissing => {
                 "The required byte layout evidence is missing or unsupported."
             }
@@ -346,6 +356,8 @@ mod tests {
             ParameterEncodingError::Cancelled,
             ParameterEncodingError::Limit,
             ParameterEncodingError::ValueOutOfRange,
+            ParameterEncodingError::StartupTimeoutOutOfRange,
+            ParameterEncodingError::UnverifiedStartupTimeout,
             ParameterEncodingError::LayoutEvidenceMissing,
             ParameterEncodingError::OutOfBounds,
             ParameterEncodingError::ArithmeticOverflow,
