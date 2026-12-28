@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Task ID | Task-158 |
-| Status | In progress |
+| Status | In review |
 | Stage | PoC input qualification |
 | Component | knx-editor / product-download compiler |
 | Dependencies | Task-154 |
@@ -47,19 +47,19 @@ data private and record INCONCLUSIVE where a comparison lacks a known input.
   recorded group object activity for the two isolated ETS projects.
 - [x] Classify the ordered application definition differences between
   9BDB and D12F and test their conditional branches against the A/B trees.
-- [ ] Obtain and compare independently compiled segments and parameter
+- [x] Obtain and compare independently compiled segments and parameter
   activation for both states on the exact profile under test. Keep the
   production installation out of the controlled comparison.
-- [ ] Qualify the two absent RAM payloads and their allocation/load behavior
+- [x] Qualify the two absent RAM payloads and their allocation/load behavior
   against primary evidence or the controlled ETS reference.
 - [x] Cross-check the `0x80` EEPROM allocation attribute against an approved
   property-based conformance test and the observed PID5 exchanges.
-- [ ] Resolve the PID78 comparison representation and remaining checksum
+- [x] Resolve the PID78 comparison representation and remaining checksum
   behavior from authoritative evidence or a sufficiently complete controlled
   trace. Keep unresolved behavior explicitly unsupported.
-- [ ] Establish the profile's applicable load sequence and generic primitives
+- [x] Establish the profile's applicable load sequence and generic primitives
   from complete enough independent evidence, with identity and path limits.
-- [ ] Review the evidence and reproducibility against the acceptance criteria;
+- [x] Review the evidence and reproducibility against the acceptance criteria;
   identify any cases that must remain unsupported before requesting acceptance.
 
 Any further live operation requires applicable owner coordination. These checks
@@ -67,8 +67,15 @@ do not authorize a device write or access to unrelated project objects.
 
 ## Completion record
 
-Investigation in progress. No complete image, load plan or independent device
-download is claimed.
+**Technical review PASS for input qualification.** The [controlled
+results](#controlled-ets-transfers-2026-12-28) below supersede the earlier
+progress reports. They give Task-024 a reviewed A/B vector for the selected
+D12F parameter segment and Task-021 an inventory of required services.
+ETS compiled 9BDB. Only the explicitly checked projection connects that
+observation to D12F. The two fingerprints remain distinct. No executable
+plan, independent download, device qualification or phase gate is approved.
+
+### Prior investigation
 
 The registered archive and selected application member were rechecked against
 their Task154 SHA-256 pins. The two RAM segment declarations have no `Data`
@@ -738,3 +745,201 @@ The manifest, inventory and test SHA-256 values are respectively
 **NOT RUN at this checkpoint:** Windows simulator execution and controlled
 ETS transfers. **INCONCLUSIVE:** compiled activation and load behavior.
 No real gateway or physical device was used for this experiment.
+
+## Controlled ETS transfers, 2026-12-28
+
+**PASS for the selected offline evidence.** On Windows 11, ETS6 Home
+6.4.1 (8718) completed two application-only transfers to fresh simulated
+devices. The operator used the same separate, unlinked project as the
+pinned project/23 exports, with the neutral 4-fold selector and 11 group
+objects. The only intentional parameter change was one increment of
+startup time from 2 to 3 seconds. The connection was explicitly selected
+and checked on each run. Both ETS history entries reported completion
+over the loopback interface. The simulation used no physical gateway,
+individual address assignment or device. ETS generated the reference
+traffic. No editor-initiated transfer was tested.
+
+The first Windows launch failed before capture because the executable
+imports `libunwind.dll`. The matching x86-64 LLVM-MinGW runtime was
+placed beside the unchanged executable. Its SHA-256 is
+`e186f7ff3ab6f167770e4f02753a7176e77eba1fa40d780f44fc16b6217245a8`.
+The two launches used the same product fixture, PID56 and PID78 overrides
+documented above. Package hashes were checked on the build host. The
+private run record identifies the UI observations, file origins and times.
+The project fingerprint is established by the prior exports and continuity
+of the test project. The packets alone cannot identify an XML file.
+
+| Run | UTC first to last record | PCAP bytes | SHA-256 |
+|---|---|---:|---|
+| A, 2 s | 09:24:10.864520–09:24:19.788089 | 38,648 | `203936870945afea3c0fa6beb1daf4225d579da64df8ef2091e7ee1d7004000a` |
+| B, 3 s | 09:25:47.380841–09:25:50.277954 | 38,648 | `142bf1e5e3ce5686185b92e7fc94566bdd5d1d080b6bf87ba18fc6e993559b1d` |
+
+### Covered bytes and conditional activation
+
+Each run contains 19 matching classic memory write/response pairs,
+covering 864 bytes without overlap. Two one-byte writes precede sixteen
+52-byte writes and one 30-byte write. Uncovered bytes are unknown.
+A service response is not independent readback.
+
+| Segment | Observed per run | Result |
+|---|---|---|
+| AS-4000 | Offset 0 only of 513 | Same single byte in A and B |
+| AS-4201 | Offset 0 only of 511 | Same single byte in A and B |
+| AS-4400 | 364 of 364 | Same SHA-256 `ac08fff0d8bbc00c667ae982ad852728dd71d9be54c46a39acbb68cec5f6a920` |
+| AS-456C | 498 of 498 | A `846c1197f1bb1ba719f0287ad1d4e97f11c3f0e8ca08dc402e27bc9e5b5f0105`, B `9cb2c9c45555239ad7459d7254895493d8cebedf8c7c85f49ff0d77cd1c20719` |
+| AS-0700, AS-083C | 0 of 316, 0 of 1 | Separate data and stack allocations, no payload writes |
+
+**Task-024 reference.** The only differing memory byte is AS-456C offset
+1 (address `0x456D`). The two-byte unsigned field at offset 0 reads
+`00 02` in A and `00 03` in B. The original static field is zero in both
+definitions. Compare the complete parameter segment against the hashes
+above. All other transferred bytes must remain equal for this pair.
+Across the two sets of UDP payloads only the client endpoint ports and
+this single byte in the request, confirmation and response differ.
+
+For each input, the private comparison evaluates the previously checked
+placements on each definition separately. It reads the observed bits
+starting with bit offset zero at the most significant bit of an octet,
+with multi-octet values in big-endian order. It checks 94 direct fields
+and eight union members, 615 bits in 88 bytes. All remaining 3,369 bits
+match the respective pinned baseline. Both projections match both
+corresponding 498-byte observations exactly. The sole signed number in
+this trial is zero. There is no evidence here for negative encoding.
+
+Of the 102 projected fields, 58 differ from their original bits, including
+41 with effective access `None`. The four previously identified probes
+all select the reference override. For the other 44 fields the observed
+bits already match the static data. Their individual activation cannot
+be distinguished from leaving them untouched. The comparison does not
+generalize to other assignments, selectors or overlapping union choices.
+
+| One change to the comparison model | Mismatching AS-456C bytes in each case |
+|---|---:|
+| Count sub-byte offsets from the least significant end | 32 |
+| Read the three two-byte values little-endian | 6 |
+| Skip every restricted placement | 41 |
+| Skip all reached union members | 4 |
+
+The AS-4400 observation differs from its baseline at 96 positions. At
+offsets `5 + 4 × n` for the 88 declared object numbers, the 11 active
+numbers differ from the common value of the other 77. The eight additional
+changes at `6 + 4 × n` coincide with active size overrides from four bytes
+to one bit. The four declarations whose flags differ between D12F and
+9BDB all fall in the inactive set. This correlation and the full table
+hash are useful cross-checks. No general table format, pointer arithmetic
+or behavior with linked group addresses is inferred.
+
+### Task-021 service selection and limits
+
+Each capture has 592 loopback datagrams. The four tunnel feature exchanges
+and the 95 outgoing and 188 incoming tunnelling requests account for all
+291 positive tunnel acknowledgements, with consecutive per-direction
+sequence numbers. All 95 ETS cEMIs match their positive confirmations
+after accounting for message code and source assignment. One connected
+session contains 46 numbered request/response exchanges, followed by
+basic restart, its transport ACK and disconnect. The earlier receive-only
+trace lacks that restart ACK. Neither case proves restart completion.
+
+1. Connect, read descriptor 0 (0705), read PID56 (55), perform the
+   authorization exchange and read PIDs 11, 12 and 78, the last twice.
+   PID11 returned zero elements in simulation. The earlier observation
+   returned six data bytes. Require real identity checks independently.
+   Never treat the simulated response as a usable serial number.
+2. Unload objects 1, 2 and 3 via PID5. For object 1 start loading and
+   allocate AS-4000. Read and write object 0 PID14 to set Verify Mode,
+   then write the observed address-table byte, submit the task record
+   and complete loading. No restoration policy follows from this trace.
+3. For object 2 start loading, allocate AS-4201, write its one observed
+   byte, submit the task record and complete loading.
+4. For object 3 start loading, allocate AS-0700 and AS-083C, then allocate
+   and write AS-4400 followed by AS-456C. Submit the task record and
+   complete loading. Restart and disconnect as observed above.
+
+All 18 PID5 requests and their state responses match the earlier observed
+pairs byte for byte. The earlier checker independently ties them to the
+D12F procedure, whose ordered controls agree with 9BDB. The three task
+records use the application PEI and identity tuple even for the two table
+objects. This establishes the property path for this reference despite
+the master file's memory resource entries. The earlier linked configuration
+had an additional memory exchange. Do not hard-code the unlinked counts
+or the 52-byte maximum for any other input or path.
+
+**RAM.** Both XML declarations omit data. Both controlled runs allocate
+the declared ranges with clear attributes, proceed to the next allocation
+and send no RAM bytes. Preserve absence and the allocation events in this
+profile. No fill, internal initialization, retention or readback is implied.
+
+**PID78.** Resources §4.3.28 defines one six-byte element. The exact
+ten-byte XML constant has the observed six-byte value followed by four
+zero bytes. ETS continued after both reads in each run. For offline
+comparison require the pinned constant and the exact observed six-byte
+response. The simulator supplied that response explicitly. The observations
+cannot discriminate padding, prefix comparison or another client policy.
+Other values, lengths, nonzero suffixes and generic execution remain
+unsupported. Do not synthesize a ten-byte device response.
+
+**Checksum.** The four EEPROM allocations each carry `0x80`, including
+both application ranges. The two RAM allocations carry zero. The observed
+completion events have no client-supplied checksum. The management and
+resource clauses cited above place applicable calculation at the server.
+The conformance test independently corroborates the property attribute.
+Keep the exact observed flag in reference data. The simulator discards
+it. Its responses cannot establish checksum coverage or validity. Sending
+an enabled attribute remains unsupported in the fork pending separate
+qualification. Do not silently clear it.
+
+### Reproduction and review
+
+Editor base `a2faa2def428fc8ff02c00173c2ee045c71cbb7b`, macOS arm64,
+Python 3.14.6, Rust 1.99.1. Run from the editor root with the pinned
+private inputs, previous checks and the two recordings under `receive/`.
+
+```sh
+(
+  cd private/evidence/task158-loopback-20261228
+  shasum -a 256 -c setup.sha256
+  python3 -I -B test_packet_inventory.py -v
+  python3 -I -B packet_inventory.py
+  python3 -I -B captured.py
+  python3 -I -B match_fields.py
+  python3 -I -B test_captured.py -v
+)
+python3 -B scripts/check_project_scope.py
+git diff --check
+```
+
+| Private evidence | SHA-256 |
+|---|---|
+| `setup.md` | `991ea06b7d30ef6f2969a04b6d3ec9f30630e9e4fe5a123a860acc572308838c` |
+| `captured.py` | `c499a79f9c22750df12b57c9711fb75120871e759f0fa18ab83ebbcff237dc10` |
+| `match_fields.py` | `a7196ba120081f376ee6b223713da6470fbc400ca2c6f20d7bda67c0abe87726` |
+| `test_captured.py` | `198067ce409b57edb93c70ee5870e2391d108e0ea95074840a677f86d690286e` |
+
+The eight new tests include truncation, tunnel sequence and ACK errors,
+a changed allocation, an unexpected memory address, a changed table byte,
+a scenario swap and a modified unoccupied bit. The first table mutation
+showed the position check alone was insufficient. The checker now also
+verifies the complete table hash. All eight passed on independent review.
+Separate verification reproduced the coverage, field comparisons and
+counterfactual results. Scripts and raw observations remain private.
+
+The unchanged product parser also passed the following regression checks
+with `KNXPROD_GLASS_LITE_FIXTURE` set to the pinned Task-154 archive.
+
+```sh
+cargo fmt --manifest-path poc/product-download/Cargo.toml --all -- --check
+cargo clippy --manifest-path poc/product-download/Cargo.toml --workspace --all-targets --locked --offline --no-default-features -- -D warnings
+cargo test --manifest-path poc/product-download/Cargo.toml --workspace --locked --offline --no-default-features
+cargo test --manifest-path poc/product-download/Cargo.toml --locked --offline --no-default-features registered_lite_private_fixture -- --ignored
+```
+
+**Scope.** The bounded input qualification supplies independent reference
+vectors and a service inventory. The D12F projections depend on the
+checked common definitions, unchanged branches and the specific two
+inputs. A native D12F ETS compilation, general fingerprint equivalence,
+other parameter combinations, device state, checksum internals and the
+complete physical route remain unverified. Hardware and independent editor
+download were NOT RUN. No manufacturer input, captures, configuration,
+credentials or executable artifacts are included in this change. Task-024
+implementation, Task-021 execution support and all gates retain their own
+acceptance requirements.
