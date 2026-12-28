@@ -45,10 +45,11 @@ data private and record INCONCLUSIVE where a comparison lacks a known input.
   one intentional change to startup time.
 - [x] Verify the exported application identity, parameter difference and
   recorded group object activity for the two isolated ETS projects.
-- [ ] Resolve the scope of the 9BDB vs D12F differences. Obtain and compare
-  independently compiled segments and parameter activation for both states
-  on the exact profile under test. Production project authorization remains
-  limited to device `1.1.231`.
+- [x] Classify the ordered application definition differences between
+  9BDB and D12F and test their conditional branches against the A/B trees.
+- [ ] Obtain and compare independently compiled segments and parameter
+  activation for both states on the exact profile under test. Keep the
+  production installation out of the controlled comparison.
 - [ ] Qualify the two absent RAM payloads and their allocation/load behavior
   against primary evidence or the controlled ETS reference.
 - [ ] Resolve the PID78 comparison representation and the `0x80` allocation
@@ -456,3 +457,74 @@ The pinned comparison and nine tests passed, including synthetic archive
 and XML checks and negative controls on in-memory copies. An independent
 offline check reproduced the input hashes, selector, startup overrides,
 program identifiers and static data comparison.
+
+## Application definitions and conditional activity, 2026-12-28
+
+**PASS for the structural comparison.** The private experiment compares
+12,958 elements in order in each `ApplicationProgram`, including attributes,
+child counts and nonblank text. It compares local names across the two
+schema namespaces and substitutes the program ID in attribute values.
+The scope excludes translations outside the program and does not establish
+that the two fingerprints are interchangeable.
+
+In addition to the name, hash, object flags and download option above,
+the following differences account for the remaining changes.
+
+| Area | D12F to 9BDB |
+|---|---|
+| Two color types | A 56-bit text declaration with a pattern naming RGB or HSV becomes a corresponding `TypeColor`. Each type has 18 parameter declarations. |
+| Labels | 862 object references and 14 parameter blocks move the numeric text marker to a separate parameter reference and use marker zero. |
+| Dynamic display | 18 single-space separator labels become empty, seven separators add a ruler hint and two `ParameterBlockRename` elements become `Rename`. |
+
+The ordered `choose`, `when`, `Assign`, parameter placements and object
+placements agree after ID substitution. The two changed color types are
+absent from the reached parameter placements, assignment endpoints and
+selectors in both trials below. This does not establish how inactive union
+members affect memory.
+
+### Two interpretations checked against the exports
+
+The experiment uses the numeric conditions, all matching branches, fallback
+and nesting described in KNX Association,
+[Design Dynamic Structure](https://support.knx.org/hc/en-us/articles/360000129420-Design-Dynamic-Structure),
+section 3 (updated 2026-09-01). Reference overrides follow the distinction in
+[Restrictions on the dynamic structure](https://support.knx.org/hc/en-us/articles/360000160180-Restrictions-on-the-dynamic-structure).
+The second input definition receives the same two sets of instance values
+by local reference suffix. ETS exported only the 9BDB pair.
+
+| Trial on both definitions, both inputs | Parameter placements | Ordered group objects |
+|---|---:|---|
+| Evaluate even an unplaced, unassigned selector from its declared default | 156 | 12, including an extra object 79 |
+| Evaluate a selector only after reaching its placement or an assignment to it | 154 | All 11 match the ETS tree in order |
+
+The only selector that separates these trials is P-466 R-2726. Neither
+placement is reached with P-464 at 2 and P-465 at 0. Using P-466's default
+anyway selects the brightness input and P-467 and P-468. Both exports
+contradict that extra object. The second trial reaches 95 choices, six
+with two matching branches. All ten reached assignments copy a value
+already present at their target. The A/B runs differ only at P-3 in the
+projected parameter list. Of the 154 placements, 60 have `Access=None`
+on the reference or its underlying parameter after applying overrides.
+
+**INCONCLUSIVE for compiled activation.** Object agreement cannot determine
+how ETS handled those 60 placements, inactive defaults, or assignments
+that would change a target. No generic rule follows from this single
+unplaced selector. The missing RAM data, PID78 representation, allocation
+attribute and complete procedure remain open. No live or Windows operation
+was run for this experiment.
+
+Editor base `a147f9254cd5d4140fe79873f9293e69d6b80f0f`, macOS arm64,
+Python 3.14.6. Reuse the pinned inputs and scripts above.
+
+```sh
+cd private/evidence/task158-ets-ab-20261224
+python3 -I -B profile_scope.py
+python3 -I -B test_profile_scope.py -v
+```
+
+Both commands passed independently on repeat. Eight tests include seven
+negative controls covering a conditional change, a label target, a color
+space, the extra object, an assignment, an unsupported test and a duplicate ID.
+Private script SHA-256 values in command order are
+`928894ae464537b28a06e222c0fa348f2622f40836db5c143d7ae90b6875c365` and
+`4ebe80e79564dded8752a304ff4293d6165bca45ef29a457386c66388229eb15`.
