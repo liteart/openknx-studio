@@ -9,11 +9,11 @@ Encode a minimum parameter change into the reference image
 | Field | Value |
 |---|---|
 | Task ID | Task-024 |
-| Status | Blocked |
+| Status | Done |
 | Stage | PoC |
 | Priority within stage | P0 |
 | Component / Git project | knx-editor / poc/product-download compiler |
-| Owner | Coordinator; original-reference compiler semantics prerequisite |
+| Owner | Coordinator and Rust implementer |
 | Requirement references | [R-003](../docs/REQUIREMENTS.md), [R-009](../docs/REQUIREMENTS.md), [R-010](../docs/REQUIREMENTS.md), [R-024](../docs/REQUIREMENTS.md) |
 
 ## Description
@@ -37,9 +37,9 @@ Compile the selected small parameter set to its documented binary layout without
 
 ## Acceptance Criteria
 
-- [ ] AC-001: Expected and actual changed byte ranges match reviewed reference vectors.
-- [ ] AC-002: Repeated compilation from the same input produces identical bytes.
-- [ ] AC-003: Invalid parameters cannot produce a downloadable image.
+- [x] AC-001: Expected and actual changed byte ranges match reviewed reference vectors.
+- [x] AC-002: Repeated compilation from the same input produces identical bytes.
+- [x] AC-003: Invalid parameters cannot produce a downloadable image.
 
 ## Dependencies to Other Tasks
 
@@ -73,35 +73,57 @@ No general parameter engine or bus write. Parameter image encoding is editor-own
 
 ## Risks and Blockers
 
-The selected DisplayTimeout candidate has unqualified reference activation and
-module occupancy semantics. Task-023 acceptance establishes structural inspection,
-not those compiler semantics. Original-reference encoding fails closed until the
-missing evidence and qualifier implementation are reviewed. See the
-[bounded encoding contract and evidence](../docs/POC-C-PARAMETER-ENCODING.md).
-
-On 2026-11-03 Simon identified the ETS project on host `.94` as a production
-project and deferred its examination and the proposed passive KNX capture of a
-full device write to a later occasion. Neither inspection of that project nor a
-device write or capture is authorized by this task. Keep the original-reference
-compiler path blocked until separately obtained, reviewed offline evidence is
-available.
-
-See [RISKS-AND-INPUTS.md](../docs/RISKS-AND-INPUTS.md). Do not guess missing application IDs, protocol layouts, device properties, credentials, SDK rights or hardware outcomes.
+The [Task-158 reference](Task-158.md#covered-bytes-and-conditional-activation)
+resolves the Glass Lite startup-time comparison for two inputs. The
+separate Glass V3.1 DisplayTimeout candidate still lacks verified
+activation and module occupancy. Its public path continues to reject
+original inputs. This task grants no permission to inspect a production
+project, access hardware or program devices.
 
 ## Completion Record
 
-| Field | Initial value |
+| Field | Result |
 |---|---|
-| Implementation / report status | Blocked on original-reference activation and module-allocation evidence; reviewed byte core and fail-closed boundary remain implemented |
-| Source commit(s) | Historical baseline `8fc4eb51d3c514432637f095a9592b3dc62cb08f`; reviewed partial increment `11619d9a057e4abdaf0ea86318a2e096c2d755e9`; main integration `bf6394e5d14294ff3dad0a2a154b245a3efd50d0` |
-| Tests executed | Format/Clippy PASS; six byte-core unit and 39 synthetic integration tests PASS; one explicit pinned private original rejection test PASS; three private tests ignored in the default suite |
-| Evidence location | [Parameter encoding contract/evidence](../docs/POC-C-PARAMETER-ENCODING.md) |
-| Acceptance criteria met | All criteria pending; synthetic byte vectors and rejection tests do not qualify original-reference encoding or a complete image |
-| Technical outcome | PASS for synthetic byte encoding and original rejection boundary; INCONCLUSIVE for original-reference encoding |
-| Gate outcome, when applicable | No phase gate required or advanced; downstream work remains locked |
-| Reviewer | Independent verification and critical review PASS for the partial increment; no Task-024 acceptance |
+| Implementation / report status | Done on 2026-12-28 for the Glass Lite AS-456C partial segment |
+| Source commit(s) | Rust compiler and tests `3f36ce1b8923657cbb33f89ab35f2ceebe144855` on `34647e86b7275867ff6ff7f65e190d150b8c2f6c`. Glass Lite parser `2937b7ae087b67e1de6ec5ce4f11916c276470cb` |
+| Evidence location | [Contract, commands, inputs and hashes](../docs/POC-C-PARAMETER-ENCODING.md#glass-lite-startup-time-2026-12-28) and [Task-158 reference qualification](Task-158.md#completion-record) |
+| Tests executed | Offline macOS arm64, Rust 1.99.1, locked dependencies, no default features. Format, Clippy with warnings denied, 20 unit tests, 40 integration tests, six separately enabled private tests, project scope and whitespace PASS |
+| Acceptance criteria met | AC-001, AC-002 and AC-003 PASS for the two fixed inputs |
+| Technical outcome | The Rust encoder builds each 498-byte segment from the pinned D12F archive without ETS or captured bytes at runtime |
+| Gate outcome | None required or advanced. Windows, Linux, DCA, complete device image, network and hardware NOT RUN |
+| Reviewer | Independent project verification and critical review PASS for the bounded offline implementation |
 
-Update this record only with observed results. Follow the source-code Git policy in [AGENTS.md](../AGENTS.md).
+The private verification log is `private/evidence/task024-glass-lite-20261228/checks.log`
+with SHA-256 `cbf4db229d432ebfdce35aac912c986eb8c225ccf47b8ae133527b1765f527ef`.
+The verifier repeated the Cargo checks. The reviewer inspected the code
+and log and reproduced the reference selection and field comparisons.
+
+### Acceptance evidence
+
+- **AC-001 / TEST-002.** The private integration test compares each
+  full output byte for byte with its recorded Task-158 segment. The
+  reference default is 2 seconds. Changing to 3 seconds changes only
+  segment offset 1 from `02` to `03`. ETS used 9BDB. This comparison
+  covers only the two reviewed D12F projections.
+- **AC-002.** Two independent calls per input produce identical bytes,
+  baseline and output hashes, and ordered diffs. No file or bus input
+  is read by the encoder.
+- **AC-003 / TEST-001 and TEST-003.** Tests cover bit boundaries, reserved
+  bits, the declared minimum and maximum, invalid values, unqualified
+  values in range, cancellation and archive identity. Changing the private
+  parsed fixture to remove data or a reference, overlap fields or cross
+  the segment boundary fails. The public interface accepts only the two
+  qualified values and never returns a download plan.
+
+[Task-025](Task-025.md) can now investigate one group association. The
+unlinked A/B comparison supplies no golden bytes for a linked configuration.
+The following entries document earlier investigations and superseded
+task statuses. Their limits on the older DisplayTimeout path still apply.
+
+On 2026-11-03 the owner identified the ETS project as a production
+installation and deferred inspection and a proposed passive capture of
+a full device write. The two startup references used here came from the
+separate Task-158 project and loopback simulator.
 
 ## Glass Lite candidate observation — 2026-11-08
 
