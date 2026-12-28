@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Task ID | Task-158 |
-| Status | In review |
+| Status | Done |
 | Stage | PoC input qualification |
 | Component | knx-editor / product-download compiler |
 | Dependencies | Task-154 |
@@ -30,7 +30,7 @@ does not write to the device or publish manufacturer inputs or private captures.
 The owner subsequently authorized using the production ETS project, scoped
 exclusively to device `1.1.231`; preserve unrelated project data and settings.
 
-## Remaining qualification checks
+## Qualification checks
 
 Work through these in order; an observation closes a check only to the extent
 that it actually establishes the stated behavior. Keep actual device/project
@@ -66,6 +66,11 @@ Any further live operation requires applicable owner coordination. These checks
 do not authorize a device write or access to unrelated project objects.
 
 ## Completion record
+
+The owner accepted the bounded qualification on 2026-12-28 after review
+of evidence commit `3ca97eb2db14845222b4cc58b7749fddc0b2885b`.
+The acceptance covers the two offline startup vectors and the observed
+service inventory. It grants no device access or write authorization.
 
 **Technical review PASS for input qualification.** The [controlled
 results](#controlled-ets-transfers-2026-12-28) below supersede the earlier
