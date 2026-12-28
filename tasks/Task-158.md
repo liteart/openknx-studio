@@ -43,10 +43,12 @@ data private and record INCONCLUSIVE where a comparison lacks a known input.
   and trace both catalog entries to the application.
 - [x] Export two isolated ETS project states with the 4-fold selector and
   one intentional change to startup time.
-- [ ] Verify the exported application identity and parameter difference,
-  then obtain and compare independently compiled segments and activation
-  or module allocation for both states. Production project authorization
-  remains limited to device `1.1.231`.
+- [x] Verify the exported application identity, parameter difference and
+  recorded group object activity for the two isolated ETS projects.
+- [ ] Resolve the scope of the 9BDB vs D12F differences. Obtain and compare
+  independently compiled segments and parameter activation for both states
+  on the exact profile under test. Production project authorization remains
+  limited to device `1.1.231`.
 - [ ] Qualify the two absent RAM payloads and their allocation/load behavior
   against primary evidence or the controlled ETS reference.
 - [ ] Resolve the PID78 comparison representation and the `0x80` allocation
@@ -344,3 +346,113 @@ No physical device test or independent download was run.
 
 Documentation checks passed on macOS with `python3 -B scripts/check_project_scope.py`
 and `git diff --check`.
+
+## Offline comparison of the controlled exports, 2026-12-28
+
+**PASS for the project inputs.** Both private ETS6 exports use project/23.
+Each contains one device. The device, catalog, hardware and program links
+agree on BE-GTL4Tx.01, H-142-1 and `M-0083_A-0090-13-9BDB` (application 144,
+version 19, mask MV-0705). The embedded program name says 2-fold. Both
+projects explicitly store P-2 = 4, which the embedded enumeration labels
+as the neutral 4-fold variant. The name alone cannot select the variant.
+
+| Observation | A | B |
+|---|---|---|
+| P-3 instance | absent | explicit 3 |
+| Startup time | 2 s from the declaration, consistent with the ETS display | 3 s |
+| Calculated group object tree | 10 channel-independent references and one under CH-4 | identical |
+| Static AS-456C data | 498 bytes starting with `00 00` | identical |
+
+The application-level P-3 reference has no override. Its unsigned 16-bit field starts
+at byte and bit zero in AS-456C. After removing B's additional P-3 instance
+and the device modification timestamps, both installation XML trees agree
+in element order, attributes and nonblank text. The global project XML
+trees agree after excluding modification time and project traces. Five of
+11 members differ in content, consisting of those two XML files and three
+validation, certificate and signature members. No signature validation
+was performed.
+
+Both exports have `IsActivityCalculated=true`. The 11 ordered references
+resolve to object numbers 72, 71, 0, 1, 10, 11, 20, 21, 30, 31 and 73.
+This records ETS activity for these inputs only. It does not establish
+which invisible parameters contribute to a download. See KNX Association,
+[Project Schema v2.3](https://support.knx.org/hc/en-us/article_attachments/17389755651474)
+(2024-03-01, pp. 4, 44, 47, 51–52, 64) for the scope, activity flag,
+omitted defaults, group object tree and application filename fingerprint.
+
+### Relationship to the Task-154 candidate
+
+The application XML is byte-identical across A and B. Its filename
+fingerprint matches the previously reported 9BDB. The Task-154 manufacturer
+input is project/11 with fingerprint D12F. KNX Association's
+[Fingerprint](https://support.knx.org/hc/en-us/articles/115003470289-Fingerprint)
+(updated 2026-09-23, marked deprecated) notes that ETS versions can yield
+different fingerprints for the same device. This does not explain this
+particular difference or identify the program installed in hardware.
+
+Comparing the two definitions by local element names and substituting
+only the respective application ID in attribute values gives matching
+Code, Parameters, ParameterRefs, AddressTable, AssociationTable and
+LoadProcedures subtrees. The four present data fields (513, 511, 364 and
+498 bytes) and the AS-4000 mask match byte for byte. Neither definition
+provides RAM data for AS-0700 or AS-083C. Neither declares module elements.
+
+The two master XML files have different hashes. Their MV-0705 subtrees
+match by local element names, ordered children, attributes and nonblank
+text. Both declare `PropertyMappedLsms=1` alongside four standard-memory
+`LoadControl_M112` resources. Both describe HardwareType and HardwareConfig1
+as six bytes at object 0, PID78. The application comparison still supplies
+ten bytes. The second source confirms the same open questions about
+resource selection and length handling.
+
+The Dynamic subtrees differ. Only 9BDB sets
+`DownloadInvisibleParameters="Background"` explicitly. Objects 19, 29,
+49 and 70 declare both transmit and update flags enabled in D12F and
+disabled in 9BDB. References for 49 and 70 explicitly enable both flags
+in both definitions. References for 19 and 29 omit them. None of these
+four objects appears in the controlled tree. These are declaration
+differences, with no demonstrated effect on the compiled bytes. Keep both
+application identities separate.
+
+**INCONCLUSIVE for compilation.** Neither export yielded a separate
+instance image. The static fields cannot verify a compiled 2-to-3 change,
+RAM initialization, PID78 handling or the allocation checksum. The next
+comparison needs independent A and B image evidence with the exact
+fingerprint and covered ranges recorded. Do not substitute the earlier
+production trace. KNX Association's [Device Compare](https://support.knx.org/hc/en-us/articles/360022136799-Device-Compare)
+describes a comparison involving physical device reads. It was not used.
+No KNX device operation, production project edit or compiler change was
+performed. Task-158 remains in progress.
+
+### Reproduction
+
+Editor base `40f39d48ba28d8919b9126539278af6535c8432f`, macOS arm64,
+Python 3.14.6. File sizes matched the Windows observations. SHA-256
+values measured locally after transfer follow. The private inputs and
+experiment files are excluded from Git.
+
+| File | SHA-256 |
+|---|---|
+| `task158a2s.knxproj` | `a41019223544ac82cfb02b0422a2738f93a9c9d4a1efc2c5b3d3e743bf74c0cd` |
+| `task158b3s.knxproj` | `eacfd7c14ebe51a8d7af21d121d30c857c56f9a8db7ad297e2552689fea8137b` |
+| Embedded 9BDB application XML | `d65c293c28904692ca8e62dede65f234d4f99106320248f8b7bb29c5d252abf5` |
+| Exported master XML | `db938dee781ff084aa79d4aa6074c6c9733017addab90d941d1162b479ba1473` |
+| Task-154 master XML | `55721095eabdec1df0ef2e8348325a4b65fb15ee2e8354eea46363ba4e8411f2` |
+| `compare.py` | `1dda5a2e484f5ea0bb5eaf82a30d9614a79511e652a75f226a0c96b28b2bc882` |
+| `verify_pair.py` | `f9c62df17869723af81f3681381a597c6abe0426592170964bce91f6f6a58f4e` |
+| `test_compare.py` | `188cbedd9c4a4788f990eac12cbfa5589b7f5949182a10bc8d8dcb344dfb7462` |
+| `test_pair.py` | `c64c98a1cacb05cf591dd5da4eee688ce2f95133b7561799080ce5dd20329b7a` |
+
+Run from the editor root with the Task-154 archive and private pair.
+
+```sh
+cd private/evidence/task158-ets-ab-20261224
+python3 -I -B verify_pair.py
+python3 -I -B test_pair.py -v
+python3 -I -B test_compare.py -v
+```
+
+The pinned comparison and nine tests passed, including synthetic archive
+and XML checks and negative controls on in-memory copies. An independent
+offline check reproduced the input hashes, selector, startup overrides,
+program identifiers and static data comparison.
