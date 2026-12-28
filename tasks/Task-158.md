@@ -655,3 +655,86 @@ done
 |---|---|---|
 | Load Controls | `55e630a170c64ed1945c88b209d1ace22755568235ebe5438654d7489d99237e` | `930a3c17e4098a0ac07c20adf49e856ec9d8c646fe7a0cb087cb5dc63ad9f4f6` |
 | Supplement G | `95600338828dc980cf69b27e2c89fad491b2d0a7fbdb24442f53540e01e03f3e` | `0c516d0d07187234f8a5d5c9c475efd26670a678b24c63a4188687a71549dd29` |
+
+## Controlled comparison points, 2026-12-28
+
+**PASS for static selection.** The 154-placement trial reaches 94 direct
+memory parameters, eight members in eight distinct unions and 52 parameters
+without storage. All ten assignment targets lack storage. Across the whole
+definition, 187 direct declarations and 52 union containers name AS-456C.
+None points into either RAM range. Counting each container once and using
+the 16-bit DPT-9 width in both master files for the two float declarations
+gives 2,087 distinct declared bit positions in 272 bytes. The calculation
+uses eight times the byte offset plus the bit offset. It checks container
+bounds and overlaps without choosing any union member for compilation.
+
+Of 113 aligned direct eight-bit fields, 44 have a placement in this trial.
+Among these 44, 23 have effective access `None`. Thirteen of the 23 have
+a projected value different from the static byte. Four distinguish **three**
+possibilities at once. At zero-based offsets 13, 61, 109 and 157 the static
+byte, parameter default and reference override all differ from one another.
+The same four locations distinguish the alternatives for both inputs on
+both definitions. Check these positions in each independent compilation
+as well as the startup field at offsets 0 and 1. Record missing coverage or
+a fourth value explicitly. Even agreement at all four locations would
+leave other parameter types, packed fields and union precedence unresolved.
+
+Editor base `dcf87add9905a5bbe6c756536cc7df7acdcbc89c`, macOS arm64,
+Python 3.14.6. The private checks use the pinned inputs and projection above.
+
+```sh
+cd private/evidence/task158-ets-ab-20261224
+python3 -I -B probe_scope.py
+python3 -I -B test_probe_scope.py -v
+```
+
+Both commands passed. The six tests include a collision, an out-of-bounds
+offset, a changed segment, loss of a distinguishing value and an unknown
+float encoding. Script SHA-256 values in order are
+`da7effe89bd98997c735b1cc9d97ace942bb9f96cf58e5d43ed2e06d88cf13f6` and
+`b652d36f655ee7cfdf4659147780a27acd92b7af79889e8b9b2c843712c72763`.
+
+### Independent simulator preparation
+
+The private reference uses
+[knx-sim 0.12.0](https://github.com/tmbo/bussard/tree/849c79b9da224f4e36e08e3b62dbd928a254b6f1/knx-sim)
+as an external test tool. No editor or fork dependency changed.
+The pinned archive and standalone lockfile SHA-256 values are
+`8f550ee57aba806155074bafbcf453cac1d737e97058097b7572b8ab5375e082` and
+`a78a4acb5940844f77f61e15c437f8dc8cf3031ceefef27e858005ca3549776d`.
+Source review matched 55 Rust files to the archive. The initial Cargo
+fetch used the network. Subsequent locked offline release builds for
+macOS arm64 and Windows x86-64 and six selected simulator tests passed.
+Both native startup checks produced only a 24-byte capture header.
+
+Use the same export A as the static product source in both scenarios.
+The ETS instance supplies the configuration. Each scenario starts
+unloaded on IPv4 loopback with one simulated device. The six-byte PID78
+and PID56 value of 55 are explicit test inputs. The simulator seeds PID78
+from product data by default (`src/device/build.rs`). Its absolute allocation
+decoder retains start, length and subtype and discards access, memory type
+and attribute (`src/device/sys7_lsm.rs`). A successful exchange could
+show how ETS behaves with those inputs. It could not establish a general
+PID78 comparison algorithm, device checksum behavior or RAM contents.
+
+The private directory `private/evidence/task158-loopback-20261228`
+contains `setup.md` with build commands, platform and toolchain, and
+`setup.sha256` with seven package hashes. From that directory run
+
+```sh
+shasum -a 256 -c setup.sha256
+python3 -I -B test_packet_inventory.py -v
+```
+
+All seven checks and eight synthetic tests passed. The inventory screens
+the simulator's synthesized raw IPv4 UDP records for size, loopback,
+a shared peer in both directions and distinct file hashes. These checks
+cannot establish transaction completeness, scenario identity or delivery.
+The manifest, inventory and test SHA-256 values are respectively
+`12cea4958d1c5a207d2ebfb1869379a1630f13e1d389f83f6a5059ffea667096`,
+`2db0460957263a11a50af23dcc547e46ac7133dd45bed6ebf8b80938fd318721` and
+`122fb531d635e89edc9b5b7c7b1adec17a6df11dd737f94a880cef5a089c04f6`.
+
+**NOT RUN at this checkpoint:** Windows simulator execution and controlled
+ETS transfers. **INCONCLUSIVE:** compiled activation and load behavior.
+No real gateway or physical device was used for this experiment.
