@@ -112,7 +112,8 @@ def run(connected=False, *, terminal_only=False, device_only=False, after_reader
         for source in ("step_journal.rs", "step_journal_tests.rs", "execution_binding.rs", "execution_binding_tests.rs",
                        "successor.rs", "successor_tests.rs", "property_history.rs",
                        "presentation.rs", "review_tests.rs", "material.rs", "material_tests.rs",
-                       "host_binding.rs", "host_tests.rs", "preparation.rs", "preparation_tests.rs"):
+                       "host_binding.rs", "host_tests.rs", "preparation.rs", "preparation_tests.rs",
+                       "preview.rs", "preview.html", "preview_tests.rs"):
             copy_review_source(source, journal / source)
         browser = broker / "src/operator_browser"
         for name in ("review_bridge.rs", "review_client.rs", "review_browser.rs", "review.html", "review.js", "review_test.mjs"):
@@ -130,9 +131,9 @@ def run(connected=False, *, terminal_only=False, device_only=False, after_reader
             source.write("\npub mod replacement_host;\n")
         with (broker / "src/root_passkey.rs").open("a") as source:
             source.write("\n#[allow(dead_code)]\npub(crate) mod replacement;\n"
-                         "pub use replacement::successor::preparation::{Error as PreparationError, run as run_prepare_review};\n")
+                         "pub use replacement::successor::preparation::{Error as PreparationError, run as run_prepare_review, run_preview as run_device_preview};\n")
         with (verifier / "tests.rs").open("a") as source:
-            source.write('\ninclude!("replacement/material_tests.rs");\ninclude!("replacement/preparation_tests.rs");\n')
+            source.write('\ninclude!("replacement/material_tests.rs");\ninclude!("replacement/preparation_tests.rs");\ninclude!("replacement/preview_tests.rs");\n')
             source.write('\ninclude!("replacement/host_tests.rs");\n')
             source.write('\ninclude!("replacement/execution_binding_tests.rs");\n')
             source.write('\ninclude!("replacement_tests.rs");\ninclude!("replacement/step_journal_tests.rs");\ninclude!("replacement/successor_tests.rs");\ninclude!("replacement/review_tests.rs");\n')
@@ -203,6 +204,7 @@ def run(connected=False, *, terminal_only=False, device_only=False, after_reader
                   "--test-threads=1", "device_before", "device_review", "device_dispatch")
             return
         cargo("test", "--locked", "--offline", "--lib", "--", "--show-output", "root_passkey::tests::", "assertion_store::tests::",
+              "root_passkey::replacement::successor::preparation::preview::tests::",
               "root_passkey::replacement::step_journal::tests::",
               "root_passkey::replacement::step_journal::connected::sampling_tests::",
               "root_passkey::replacement::step_journal::connected::device_dispatch::tests::",

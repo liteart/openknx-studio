@@ -212,14 +212,15 @@ fn propose(
     .map_err(|_| Error::PlanMismatch)
 }
 
-pub(super) fn proposal_from_inputs(
+pub(super) fn with_review<T>(
     bytes: &[u8],
     archive: &[u8],
     gateway: SocketAddrV4,
     expires: u64,
     before: &Readback<'_>,
     now: u64,
-) -> Result<DownloadProposal, Error> {
+    inspect: impl FnOnce(OperatorReview<'_>) -> T,
+) -> Result<T, Error> {
     let (input, plan, target) = compile(bytes, archive, &AtomicBool::new(false))?;
     if target != before.target {
         return Err(Error::PlanMismatch);
@@ -228,10 +229,10 @@ pub(super) fn proposal_from_inputs(
         .review(&input.plan_sha256)
         .map_err(|_| Error::PlanMismatch)?;
     let proposal = propose(&input, &reviewed, gateway, expires, before, now)?;
-    proposal
+    let review = proposal
         .operator_review(&input.effects, &input.recovery)
         .map_err(|_| Error::PlanMismatch)?;
-    Ok(proposal)
+    Ok(inspect(review))
 }
 
 impl RouteLease {

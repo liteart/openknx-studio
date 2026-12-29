@@ -403,6 +403,47 @@ The [checker](#replacement-host-check) must independently qualify the
 protected files and a fresh sample must match before operator approval.
 No installation, challenge, assertion or programming follows preparation.
 
+### Preview the prepared device review
+
+[Task-191](../tasks/Task-191.md) adds an optional offline document for
+reading the full device proposal before opening the timed operator
+session. Use the same private directory and original three inputs as
+[local preparation](#local-preparation-of-the-review-files). First
+prepare the two candidate records with `--prepare-review`. Keep both
+records unchanged. Only schema 2 device material is accepted here.
+
+```sh
+"$CARGO_TARGET_DIR/debug/task176-prepare-review" --preview-device-review
+```
+
+The command takes no endpoint or input path. It runs as the login user
+without a listener, challenge, terminal credential or device operation.
+It rebuilds the same operator review and requires byte equality of both
+the selection and host records. It checks all five private files before
+and after writing a new `replacement-preview.html` in that directory.
+The document must be a single-link mode 0600 file with the original
+owner and no granting ACL. The output limit is 128 KiB. The command
+syncs and reads back the exact file. Success prints only
+`preview_sha256=<64 lowercase hex digits>`. Compare that digest with
+the file before opening it. Never reuse a partial result or infer
+success from file presence. A repeated request refuses to overwrite.
+
+The document is plain static HTML with embedded, digest-pinned styling.
+No script, approval control or external resource is needed. The
+complete proposal, effects and recovery texts are separate escaped
+text nodes. Read the UTC expiry and the private risk statements before
+starting the live session. The decimal timestamp is the original
+exclusive proposal deadline. The live submission cutoff will be earlier.
+The preview cannot stop or extend either clock.
+
+Keep the document and baseline outside the protected service store.
+Do not share them or add them to source history. The file digest
+identifies this HTML copy. The proposal SHA-256 displayed inside it
+identifies the exact review bytes. Compare that second digest and the
+complete displayed review with the live view. Stop on any change,
+uncertainty or insufficient review time. An earlier document grants
+no authority and establishes no device access or recovery outcome.
+
 ### Replacement host check
 
 [Task-172](../tasks/Task-172.md) builds `task172-replacement-check`

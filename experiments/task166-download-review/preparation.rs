@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Offline non-authorizing file preparation in one private current directory.
+#[path = "preview.rs"]
+mod preview;
 use super::{Selection, material, unique_json};
 use crate::{macos_config, macos_service::replacement_host};
 use knust::protocol::IndividualAddress;
@@ -84,10 +86,10 @@ struct Span {
 }
 
 impl Baseline {
-    fn readback(
+    fn readback<T>(
         &self,
-        inspect: impl FnOnce(Readback<'_>) -> Result<Vec<u8>, Error>,
-    ) -> Result<Vec<u8>, Error> {
+        inspect: impl FnOnce(Readback<'_>) -> Result<T, Error>,
+    ) -> Result<T, Error> {
         let [area, line, device] = self.individual;
         let address = IndividualAddress::try_new(area, line, device).map_err(|_| Error::Inputs)?;
         if self.secure_required
@@ -223,6 +225,14 @@ fn absent(parent: &File, name: &str) -> Result<(), Error> {
 }
 
 fn write_new(parent: &File, name: &str, bytes: &[u8]) -> Result<(), Error> {
+    let maximum = if name == preview::NAME {
+        preview::MAX_BYTES
+    } else {
+        LIMIT
+    };
+    if bytes.is_empty() || bytes.len() > maximum {
+        return Err(Error::Output);
+    }
     let mut file = File::from(
         openat(
             parent,
@@ -233,17 +243,38 @@ fn write_new(parent: &File, name: &str, bytes: &[u8]) -> Result<(), Error> {
         .map_err(|_| Error::Output)?,
     );
     nix::sys::stat::fchmod(&file, Mode::S_IRUSR | Mode::S_IWUSR).map_err(|_| Error::Output)?;
-    stamp(&file, LIMIT).map_err(|_| Error::Output)?;
+    stamp(&file, maximum).map_err(|_| Error::Output)?;
     file.write_all(bytes)
         .and_then(|_| file.sync_all())
         .and_then(|_| parent.sync_all())
         .map_err(|_| Error::Output)
 }
 
-fn prepare(parent: &File, mut clock: impl FnMut() -> Result<u64, Error>) -> Result<(), Error> {
+enum Action {
+    Prepare,
+    Preview,
+}
+
+fn process(
+    parent: &File,
+    mut clock: impl FnMut() -> Result<u64, Error>,
+    action: Action,
+) -> Result<Option<String>, Error> {
     let identity = directory(parent)?;
-    absent(parent, SELECTION)?;
-    absent(parent, HOST)?;
+    let prior = match action {
+        Action::Prepare => {
+            absent(parent, SELECTION)?;
+            absent(parent, HOST)?;
+            None
+        }
+        Action::Preview => {
+            absent(parent, preview::NAME)?;
+            Some((
+                Snapshot::read(parent, SELECTION, LIMIT)?,
+                Snapshot::read(parent, HOST, LIMIT)?,
+            ))
+        }
+    };
     let preparation = Snapshot::read(parent, "preparation.json", LIMIT)?;
     let material = Snapshot::read(parent, "replacement-material.json", LIMIT)?;
     let archive = Snapshot::read(parent, "replacement.knxprod", 601_604)?;
@@ -297,26 +328,34 @@ fn prepare(parent: &File, mut clock: impl FnMut() -> Result<u64, Error>) -> Resu
         last_time = current;
         Ok(())
     };
-    let selection = input.baseline.readback(|before| {
-        let proposal = material::proposal_from_inputs(
+    let (selection, document) = input.baseline.readback(|before| {
+        material::with_review(
             &material.bytes,
             &archive.bytes,
             input.gateway,
             input.expires_at_utc_seconds,
             &before,
             now,
+            |review| {
+                let selection = serde_json::to_vec(&Selection {
+                    schema: 2,
+                    property_plan_sha256: input.property_plan_sha256,
+                    property_file_sha256: input.property_file_sha256,
+                    spent_assertion_sha256: input.spent_assertion_sha256,
+                    material_sha256: input.material_sha256,
+                    proposal_sha256: Sha256::digest(review.proposal().private_record().as_bytes())
+                        .into(),
+                    expires_at_utc_seconds: input.expires_at_utc_seconds,
+                })
+                .map_err(|_| Error::Inputs)?;
+                let document = match action {
+                    Action::Preview => Some(preview::render(&review)?),
+                    Action::Prepare => None,
+                };
+                Ok((selection, document))
+            },
         )
-        .map_err(|_| Error::Inputs)?;
-        serde_json::to_vec(&Selection {
-            schema: 2,
-            property_plan_sha256: input.property_plan_sha256,
-            property_file_sha256: input.property_file_sha256,
-            spent_assertion_sha256: input.spent_assertion_sha256,
-            material_sha256: input.material_sha256,
-            proposal_sha256: Sha256::digest(proposal.private_record().as_bytes()).into(),
-            expires_at_utc_seconds: input.expires_at_utc_seconds,
-        })
-        .map_err(|_| Error::Inputs)
+        .map_err(|_| Error::Inputs)?
     })?;
     let host = replacement_host::encode_preparation(
         input.executable_sha256,
@@ -325,6 +364,11 @@ fn prepare(parent: &File, mut clock: impl FnMut() -> Result<u64, Error>) -> Resu
         Sha256::digest(&selection).into(),
     )
     .map_err(|_| Error::Inputs)?;
+    if let Some((selected, published)) = &prior
+        && (selected.bytes != selection || published.bytes != host)
+    {
+        return Err(Error::Changed);
+    }
     let recheck = || {
         if directory(parent)? != identity {
             return Err(Error::Changed);
@@ -332,10 +376,33 @@ fn prepare(parent: &File, mut clock: impl FnMut() -> Result<u64, Error>) -> Resu
         for snapshot in [&preparation, &material, &archive] {
             snapshot.recheck(parent)?;
         }
+        if let Some((selected, published)) = &prior {
+            selected.recheck(parent)?;
+            published.recheck(parent)?;
+        }
         Ok(())
     };
     recheck()?;
     check_time()?;
+    if let Some(bytes) = document {
+        // This file remains outside the service. It is never an input to
+        // a challenge, a prepared selection or a command on the gateway.
+        recheck()?;
+        absent(parent, preview::NAME)?;
+        write_new(parent, preview::NAME, &bytes)?;
+        let document = Snapshot::read(parent, preview::NAME, preview::MAX_BYTES)?;
+        if document.bytes != bytes {
+            return Err(Error::Changed);
+        }
+        check_time()?;
+        recheck()?;
+        document.recheck(parent)?;
+        let digest = sha256(&bytes);
+        check_time()?;
+        recheck()?;
+        document.recheck(parent)?;
+        return Ok(Some(digest));
+    }
     absent(parent, SELECTION)?;
     absent(parent, HOST)?;
     // On any subsequent failure retain the partial selection as a blocker.
@@ -356,30 +423,38 @@ fn prepare(parent: &File, mut clock: impl FnMut() -> Result<u64, Error>) -> Resu
         return Err(Error::Changed);
     }
     check_time()?;
-    Ok(())
+    Ok(None)
+}
+
+fn current() -> Result<File, Error> {
+    if geteuid().as_raw() == 0 {
+        return Err(Error::OperatorRequired);
+    }
+    open(
+        ".",
+        OFlag::O_RDONLY | OFlag::O_DIRECTORY | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC,
+        Mode::empty(),
+    )
+    .map(File::from)
+    .map_err(|_| Error::Inputs)
+}
+
+fn now() -> Result<u64, Error> {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|time| time.as_secs())
+        .map_err(|_| Error::Expired)
 }
 
 pub fn run(arguments: Vec<OsString>) -> Result<(), Error> {
     if !matches!(arguments.as_slice(),[argument] if argument=="--prepare-review") {
         return Err(Error::Arguments);
     }
-    if geteuid().as_raw() == 0 {
-        return Err(Error::OperatorRequired);
-    }
-    let parent = File::from(
-        open(
-            ".",
-            OFlag::O_RDONLY | OFlag::O_DIRECTORY | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC,
-            Mode::empty(),
-        )
-        .map_err(|_| Error::Inputs)?,
-    );
-    prepare(&parent, || {
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|time| time.as_secs())
-            .map_err(|_| Error::Expired)
-    })
+    process(&current()?, now, Action::Prepare).map(|_| ())
+}
+
+pub fn run_preview() -> Result<String, Error> {
+    process(&current()?, now, Action::Preview)?.ok_or(Error::Output)
 }
 
 #[cfg(test)]
@@ -387,5 +462,13 @@ pub(crate) fn fixture(
     parent: &File,
     clock: impl FnMut() -> Result<u64, Error>,
 ) -> Result<(), Error> {
-    prepare(parent, clock)
+    process(parent, clock, Action::Prepare).map(|_| ())
+}
+
+#[cfg(test)]
+pub(crate) fn preview_fixture(
+    parent: &File,
+    clock: impl FnMut() -> Result<u64, Error>,
+) -> Result<String, Error> {
+    process(parent, clock, Action::Preview)?.ok_or(Error::Output)
 }

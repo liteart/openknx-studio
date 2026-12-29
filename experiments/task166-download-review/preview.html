@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; style-src 'sha256-MOZ0YrFgImwfQCihSIVFTZ1bDdV1eKY0n2pfbSt8Hp8='">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title data-i18n="replacement.preview_title">OpenKNX Studio · Private review preview</title>
+<style>
+:root{color-scheme:light;--ink:#162f33;--line:#cedbd8;--teal:#08665c}
+*{box-sizing:border-box}
+body{margin:0;color:var(--ink);background:#f3f6f4;font:16px/1.52 system-ui,sans-serif}
+main{max-width:72rem;margin:auto;padding:clamp(1rem,4vw,3.5rem)}
+header{display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;gap:.8rem;font-weight:650;color:var(--teal)}
+header span{font-size:.78rem;letter-spacing:.08em;text-transform:uppercase}
+h1{font-size:clamp(1.65rem,4vw,2.7rem);letter-spacing:-.035em;line-height:1.13;margin:1.6rem 0 .8rem}
+h2{font-size:1.05rem;margin:0 0 .6rem}
+p{margin:.55rem 0}
+.summary{max-width:76ch}
+aside{padding:.8rem 1.2rem;border-left:4px solid #ac6816;background:#fff4de;color:#5a370e;margin:1.3rem 0}
+.pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(24rem,100%),1fr));gap:1rem;margin-bottom:1rem}
+section{min-width:0;background:white;border:1px solid var(--line);border-radius:.55rem;padding:1.25rem}
+pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;tab-size:4;font:inherit;unicode-bidi:plaintext}
+#digest,#proposal,#expires{font:.9rem/1.55 ui-monospace,monospace}
+#expires{color:#445f61}
+#utc,#digest{color:var(--teal);font-weight:600}
+#proposal{border-top:1px solid var(--line);padding-top:1rem}
+footer{margin:1.3rem 0 0;color:#445f61;font-size:.9rem}
+@media print{body{background:white;font-size:11pt}main{padding:0}.pair{display:block}section{margin:.6rem 0}h2{break-after:avoid}#proposal{font-size:9pt}}
+</style>
+</head>
+<body><main>
+<header>OpenKNX Studio <span data-i18n="replacement.private_preview">Private · Offline preview</span></header>
+<h1 data-i18n="replacement.preview_heading">Temporary switch replacement</h1>
+<p class="summary" data-i18n="replacement.preview_summary">Read the proposed changes and recovery instructions before opening the live review. This copy cannot authorize or start a download.</p>
+<aside data-i18n="replacement.preview_warning">The proposed operation replaces all group links on the selected switch and restarts it. Recovery is manual. Stop if the live proposal, digest, effects or recovery instructions differ.</aside>
+<div class="pair">
+<section><h2 data-i18n="replacement.digest">Proposal SHA-256</h2>
+<pre id="digest"><span><!--value--></span></pre></section>
+<section><h2 data-i18n="replacement.preview_expiry">Proposal expires at</h2>
+<pre id="utc"><span><!--value--></span></pre>
+<pre id="expires"><span><!--value--></span></pre>
+<p data-i18n="replacement.preview_cutoff">The live review has an earlier submission deadline.</p></section>
+</div>
+<div class="pair">
+<section><h2 data-i18n="replacement.effects">Affected functions</h2>
+<pre id="effects"><span><!--value--></span></pre></section>
+<section><h2 data-i18n="replacement.recovery">Manual recovery</h2>
+<pre id="recovery"><span><!--value--></span></pre></section>
+</div>
+<section><h2 data-i18n="replacement.preview_complete">Full proposal and ordered steps</h2>
+<pre id="proposal"><span><!--value--></span></pre></section>
+<footer data-i18n="replacement.preview_footer">Keep this copy private. The planned starting state still needs a fresh device check. Only the live operator session can accept a review.</footer>
+</main></body>
+</html>
