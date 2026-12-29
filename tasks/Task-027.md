@@ -70,6 +70,7 @@ Prove the end-to-end KNXPROD-to-device chain on the approved reference device, w
 - [Task-186](Task-186.md) preserves the selected route and durable records after device review.
 - [Task-187](Task-187.md) binds the continuous observation to a single live operator review and recorded device journal.
 - [Task-188](Task-188.md) exercises the recorded device plan through a single protected simulated dispatch and fresh comparison.
+- [Task-189](Task-189.md) requires a complete pinned writer journal for the independent After check.
 
 **Required phase gate:** None; execute only satisfied prerequisites and approved lab actions.
 
