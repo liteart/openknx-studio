@@ -199,9 +199,14 @@ def run(connected=False, *, terminal_only=False, device_only=False, after_reader
             return
         clients = ["--bin", "task169-replacement-review", "--bin", "task172-replacement-check", "--bin", "task176-prepare-review"]
         if connected:
-            clients.extend(["--bin", "task192-replacement-host", "--bin", "task194-collect-review"])
+            clients.extend(["--bin", "task192-replacement-host", "--bin", "task194-collect-review",
+                            "--bin", "task196-replacement-session"])
         cargo("build", "--locked", "--offline", "--lib", *clients)
         cargo("clippy", "--locked", "--offline", "--lib", "--tests", *clients, "--", "-D", "warnings")
+        if connected and not (after_reader or connection_only or device_only):
+            verify_connected.check_foreground_commands()
+            cargo("test", "--locked", "--offline", "--test", "foreground-signals")
+            cargo("test", "--locked", "--offline", "--lib", "macos_service::foreground::tests::")
         if after_reader is not None:
             cargo("test", "--locked", "--offline", "--lib", "--", "--show-output",
                   "--test-threads=1", "protected_writer_handoff")

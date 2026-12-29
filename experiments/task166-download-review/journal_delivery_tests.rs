@@ -45,6 +45,55 @@ fn journal_transfer_rejects_crossed_requests_and_wrong_proposals_before_review()
     }
 }
 
+#[test]
+fn journal_transfer_stops_after_admission_before_any_device_contact() {
+    use crate::{
+        macos_service::foreground::{Failure, deliver},
+        operator_browser::review_client::capture,
+    };
+    use std::{
+        io::Write,
+        net::{SocketAddr, UdpSocket},
+        os::unix::net::UnixStream,
+    };
+    for interrupted in [true, false] {
+        let sink = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let SocketAddr::V4(peer) = sink.local_addr().unwrap() else {
+            unreachable!()
+        };
+        let (fixture, endpoint, cancellation, proposal) =
+            connection_endpoint(Duration::from_secs(8));
+        let mut client =
+            UnixStream::connect(fixture.directory.path().join("replacement.sock")).unwrap();
+        client
+            .set_write_timeout(Some(Duration::from_secs(1)))
+            .unwrap();
+        let body = serde_json::to_vec(&capture::command(&proposal)).unwrap();
+        client
+            .write_all(&(body.len() as u32).to_be_bytes())
+            .unwrap();
+        client.write_all(&body).unwrap();
+        let capture = endpoint.capture().unwrap();
+        let deadline = if interrupted {
+            cancellation.cancel();
+            Instant::now() + Duration::from_secs(5)
+        } else {
+            Instant::now()
+        };
+        let result = deliver(Ok(capture), &cancellation, deadline, peer, |_, _| {
+            panic!("unexpected input")
+        });
+        assert_eq!(result, Err(Failure::Admission));
+        sink.set_nonblocking(true).unwrap();
+        assert_eq!(
+            sink.recv(&mut [0; 128]).unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+        assert_endpoint_eof(client);
+        connection_no_operation(&fixture);
+    }
+}
+
 fn exercise_journal_transfer(
     case: &str,
     inspect: impl FnOnce(&std::path::Path, std::net::SocketAddrV4, &str, &str),
@@ -99,17 +148,28 @@ fn exercise_journal_transfer(
             delivery.send(()).unwrap();
             receiver.collect().ok()
         });
-        let captured = endpoint.capture().unwrap();
-        let result = captured.run(gateway, |_, _| {
-            delivered.recv_timeout(Duration::from_secs(10)).unwrap();
-            if case == "cancel" {
-                cancellation.cancel();
-            }
-            if case == "changed" {
-                fs::write(&file, b"other").unwrap();
-            }
-            Some(knust::protocol::AuthorizeRequest::new(0x1234_abcd))
-        });
+        let captured = endpoint
+            .capture()
+            .map_err(crate::macos_service::review_endpoint::delivery::Failure::Admission);
+        let result = crate::macos_service::foreground::deliver(
+            captured,
+            &cancellation,
+            deadline,
+            gateway,
+            |_, _| {
+                delivered.recv_timeout(Duration::from_secs(10)).unwrap();
+                if case == "denied" {
+                    return None;
+                }
+                if case == "cancel" {
+                    cancellation.cancel();
+                }
+                if case == "changed" {
+                    fs::write(&file, b"other").unwrap();
+                }
+                Some(knust::protocol::AuthorizeRequest::new(0x1234_abcd))
+            },
+        );
         (result, client.join().unwrap())
     });
     assert!(crate::enrollment_store::exclusive_store_lock(&fixture.parent).is_ok());
@@ -122,6 +182,12 @@ fn exercise_journal_transfer(
     }
     if case != "complete" {
         assert!(received.is_none() && sent.is_err());
+        use crate::macos_service::foreground::Failure;
+        if case == "lost" {
+            assert_eq!(sent, Err(Failure::Delivery));
+        } else {
+            assert_eq!(sent, Err(Failure::Session));
+        }
         assert_eq!(fs::metadata(file).unwrap().len(), 0);
         return;
     }
@@ -147,7 +213,7 @@ fn journal_transfer_uses_the_same_connection_for_one_exact_private_copy() {
 
 #[test]
 fn journal_transfer_withholds_a_pair_after_lost_peer_cancellation_or_substitution() {
-    for case in ["lost", "cancel", "changed"] {
+    for case in ["lost", "cancel", "changed", "denied"] {
         exercise_journal_transfer(case, |_, _, _, _| panic!("unexpected usable transfer"));
     }
 }

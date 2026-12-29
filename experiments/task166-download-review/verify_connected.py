@@ -127,6 +127,12 @@ features = ["rt", "net", "time"]
     with (broker / "Cargo.toml").open("a") as manifest:
         manifest.write('\n[[bin]]\nname = "task192-replacement-host"\npath = "src/connection_main.rs"\n')
         manifest.write('\n[[bin]]\nname = "task194-collect-review"\npath = "src/capture_main.rs"\n')
+        manifest.write('\n[[bin]]\nname = "task196-replacement-session"\npath = "src/foreground_main.rs"\n')
+        manifest.write('\n[[test]]\nname = "foreground-signals"\npath = "src/signal_process_test.rs"\nharness = false\n')
+    for name in ("foreground_main.rs", "signal_process_test.rs"):
+        verify.copy_review_source(name, broker / "src" / name)
+    for name in ("foreground.rs", "foreground_signals.rs"):
+        verify.copy_review_source(name, broker / "src/macos_service" / name)
     verify.copy_review_source("capture_main.rs", broker / "src/capture_main.rs")
     delivery = broker / "src/macos_service/review_endpoint"
     delivery.mkdir()
@@ -141,6 +147,7 @@ features = ["rt", "net", "time"]
         target.write("\npub use review_client::capture::run as run_journal_capture;\n")
     with (broker / "src/macos_service.rs").open("a") as target:
         target.write("\npub(crate) mod review_endpoint;\npub mod connection_check;\n")
+        target.write("#[cfg(not(test))]\nmod foreground_signals;\npub mod foreground;\n")
     # Only the explicitly connected rehearsal includes tests that bind real
     # ephemeral loopback TCP or create UnixStream software pairs.
     browser = broker / "src/operator_browser"
@@ -216,6 +223,38 @@ impl Client {
         src.write('include!("replacement/device_dispatch_tests.rs");\n')
         src.write('include!("replacement/host_dispatch_tests.rs");\n')
     return pinned / "Cargo.lock"
+
+
+def check_foreground_commands():
+    """Use the newly built temporary binaries only, never an installed command."""
+    if os.geteuid() == 0:
+        raise ValueError("The foreground CLI refusal proof requires an ordinary account.")
+    folder = Path(os.environ["CARGO_TARGET_DIR"]).resolve(strict=True) / "debug"
+    active = "--serve-reviewed-replacement"
+    cases = [
+        ([], "arguments"),
+        (["--check-operator-connection"], "arguments"),
+        ([active + "=extra"], "arguments"),
+        ([active, "path"], "arguments"),
+        (["--check-replacement", active], "arguments"),
+        ([b"\xff"], "arguments"),
+        (["--check-replacement"], "diagnostic"),
+        (["--serve-connection-check"], "diagnostic"),
+        ([active], "foreground"),
+    ]
+    for args, code in cases:
+        binary = folder / "task196-replacement-session"
+        result = subprocess.run([binary, *args], stdin=subprocess.DEVNULL, capture_output=True,
+                                timeout=5, check=False)
+        if (result.returncode != 1 or result.stdout or len(result.stderr) > 256
+                or not result.stderr.startswith(f"replacement_session.{code}: ".encode())):
+            raise ValueError("Unexpected foreground command result")
+    for name in ("task172-replacement-check", "task192-replacement-host"):
+        result = subprocess.run([folder / name, active], stdin=subprocess.DEVNULL,
+                                capture_output=True, timeout=5, check=False)
+        if result.returncode != 1 or result.stdout or b"Arguments" not in result.stderr:
+            raise ValueError("A diagnostic command did not reject the device mode.")
+    print("PASS 9 foreground refusals and 2 diagnostic mode refusals", flush=True)
 
 
 def check_metadata(metadata):

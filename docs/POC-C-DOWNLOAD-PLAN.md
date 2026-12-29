@@ -784,9 +784,66 @@ There is no second submission or acknowledgement. Require both the
 protected result and an equal operator digest before selecting an
 independent readback. A lost connection or local filing failure may
 follow device writes. Retain empty, partial and one-sided evidence for
-reconciliation and do not retry automatically. The tested server entry
-is a library operation. The installed foreground command, cross-account
-operation and physical transfer remain unqualified.
+reconciliation and do not retry automatically. The connected rehearsal
+uses the [foreground host](#one-use-foreground-host) transfer path.
+Installation, cross-account operation and physical transfer remain
+unqualified.
+
+### One-use foreground host
+
+[Task-196](../tasks/Task-196.md) builds `task196-replacement-session` in
+the temporary connected project. It is a separate executable from
+`task172-replacement-check` and `task192-replacement-host`. Both earlier
+commands continue to reject the device mode. The foreground host accepts
+exactly one of the following arguments.
+
+| Argument | Effect |
+|---|---|
+| `--check-replacement` | Check the running installed image and protected inputs, then exit. |
+| `--serve-connection-check` | Serve the one-use [connection diagnostic](#checking-the-operator-connection-without-a-device-read) for the selected account. |
+| `--serve-reviewed-replacement` | Admit one journal capture on the fixed replacement socket. A valid admission can start the fresh device read. The live passkey review, durable receipt and terminal authorization precede any write. |
+
+For the third mode, start only in a dedicated foreground terminal with
+effective root and wheel. All three standard descriptors must be terminals
+with the calling foreground process group. Keep the terminal stable and
+under the operator's control. The session cap starts before the terminal
+and signal checks. The existing protected admission checks the installed
+path and image pins, lock, operator, peer, material, proposal and clocks.
+The command rechecks the terminal before passing the same authenticated
+channel to the device handler. Only the separate unprivileged capture
+client supplies the proposal digest and receives the journal. The device
+key is requested at the [controlling terminal](#one-foreground-authorization-input)
+only after review. It has no command-line or environment input.
+
+The command installs a single cancellation observer before admission.
+Using [nix 0.31.3](https://docs.rs/nix/0.31.3/nix/sys/signal/struct.SigSet.html),
+it adds INT, TERM, HUP, QUIT and TSTP to the initial thread's mask.
+The observer verifies inheritance and calls
+[sigwait](https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man2/sigwait.2.html)
+on exactly those supported signals. The first observed request latches
+cancellation. Further requests leave cleanup under the same limits.
+The observer has a two-second startup bound. All threads must inherit
+and keep the mask, and the launcher must leave these signals available.
+Inherited ignored signals are discarded by the OS. Termination by KILL,
+STOP, a crash, lost terminal or OS failure can defeat normal cleanup.
+Do not embed this one-shot entry in a long-lived application. The mask
+and observer last until process exit.
+
+Require a successful exit and matching `writer_journal_sha256` and
+`operator_journal_sha256` values. The writer confirms its local send
+only. A missing report, cancellation, failed write, lost peer or failed
+operator filing requires investigation. Preserve the named endpoint and
+all records, check the physical state independently and do not reissue
+the operation. Even a matching pair still needs independent readback
+and physical function evidence.
+
+The temporary test binary has no installation authority. Use an explicitly
+qualified build with its own protected executable and code-signature
+pins, current physical selection and separately authorized installation.
+Verify both accounts and the correlated diagnostic, then reconcile the
+retained socket and check actual route, recovery, access and timing
+before opening a device session. The offline tests run unprivileged
+with ephemeral credentials and a local simulated peer.
 
 ### One foreground authorization input
 
