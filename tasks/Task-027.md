@@ -514,3 +514,59 @@ Private logs in `private/evidence/task166-download-approval-20261229/`
 The installed property service was neither contacted nor changed. No
 privileged replacement host, real operator session, physical application
 download or functional test was run. The hardware criteria remain open.
+
+### Installed firmware in the operator proposal · 2026-12-29
+
+DR-002, editor `b769a3eb480a92d724fa6ab2f0163b41eb44f9a2`, same platform, product,
+toolchain, connected fork and peer inputs as [Task-168](Task-168.md).
+The [private proposal](../docs/POC-C-DOWNLOAD-PLAN.md#review-of-a-temporary-replacement)
+now includes the installed version and digest of a separate source record.
+The browser rejects a legacy proposal, duplicate or malformed version line
+and zero digest. The Rust verifier rejected a changed version or evidence
+digest and consumed the pending challenge in either case. No test fixture
+establishes what is installed on the physical device.
+
+Initially the proposal test failed to compile on the absent fields and
+four simulated browser negatives failed. With `CARGO_INCREMENTAL=0` the
+[product checks](../docs/POC-C-DOWNLOAD-PLAN.md#reproduction) passed
+87 tests and four in-memory peer cases. The preview matched the previous
+one byte for byte. PASS for
+`node --test experiments/task166-download-review/review_test.mjs`
+(52 simulated page tests) and
+`python3 -B experiments/task166-download-review/verify.py` (40 tests).
+The sandbox denied socket access in three cases and the peer did not
+report readiness in a fourth. Repeating
+`python3 -B experiments/task166-download-review/verify_connected.py`
+with [the archived writer](../docs/POC-C-DOWNLOAD-PLAN.md#reproduce-with-the-historical-writer)
+and local socket access passed all 46 tests, including the common cases.
+Formatting, Clippy, scope, whitespace and independent static review passed.
+
+Private logs under `private/evidence/task166-download-approval-20261229/`
+
+| Log | SHA-256 |
+|---|---|
+| `firmware-dom.log` | `828f958c8149874dcb66062f2b66a930384d6d4877de8d6f8cf4e76b737870e7` |
+| `firmware-product.log` | `6ae9801251f76b5b39a2aff3136afb99ba62ca9d9dc9b7c5b6175b7b6700e9f5` |
+| `firmware-proof.log` | `1c58ead304d2c7fd423ced090b0cdc81649c3294b6d486cf18c6ef9ebfbd867f` |
+| `firmware-local.log` | `85a50458561969261c2dced3333cf70862d77339d384869ed572eccbaf557ac1` |
+
+The [MDT Update Tool guide, November 2020, pp. 2 and 7](https://www.mdt.de/download/MDT_LSG_Update_MDT_Produkte_mittels_DCA_App.pdf#page=7)
+(SHA-256 `739026b1fb906a0d2888ea576cb60b9f957917c573057f8a70a1fb80e7321891`)
+lists the Glass Push Button Light family from R1.1. Its example DCA
+version 3.9 shows the firmware in the device separately from the latest
+available version. Treat opening that view as possible device contact.
+The update action is outside this task.
+
+PASS for `python3 -B scripts/check_reference_inputs.py --require firmware-dca firmware-image`.
+Static ZIP inspection of the [registered package](../docs/REFERENCE-INPUTS.md#firmware-input-registration-follow-up)
+found `M-0083_A-0090-13-0000` in `AddInManifest.xml` (SHA-256
+`1d82d3c55d5bc39a8f1583f75d43cb34a879927af05437f9e7eb2ff606327b40`).
+The suffix differs from D12F and 9BDB. No wildcard semantics or runtime
+compatibility were assumed. The two R19 archive names for BE-GTL4T.01
+cannot identify installed firmware. The registered standalone image
+belongs to another product.
+
+No original vendor code, real credential, installed service or hardware
+was exercised in this increment. The complete starting sample, verified
+firmware and device access settings, protected service and human approval
+are outstanding. TEST-001 and TEST-002 remain NOT RUN.
