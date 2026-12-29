@@ -564,6 +564,60 @@ The command builds and lints only the four explicit binary targets,
 without running them. It returns before peer compilation or tests.
 Do not install directly from this diagnostic build.
 
+### Local foreground candidate
+
+Use the [four-command build prerequisites](#building-only-the-foreground-commands)
+and a new lowercase name. The stager uses its own temporary Cargo
+target. Run these commands as the ordinary operator on arm64 macOS.
+Keep the account's standard `TMPDIR` available for the Apple tools.
+The architecture check rejects ambiguous output, including diagnostics
+mixed with the architecture name.
+
+```sh
+proof=experiments/task166-download-review
+python3 -IB "$proof/test_foreground_candidate.py"
+python3 -IB "$proof/foreground_candidate.py" --stage-foreground "$name"
+```
+
+Save the returned `inventory_sha256` outside the candidate directory.
+Use that trusted value as `digest` for the following checks. Do not
+derive a new digest from the output being verified.
+
+```sh
+python3 -IB "$proof/foreground_candidate.py" --check-foreground "$name" "$digest"
+python3 -IB "$proof/test_foreground_candidate.py" --with-candidate "$name" "$digest"
+```
+
+The [Task-197](../tasks/Task-197.md) stager exports editor
+`0c4f4b13fd46f06e66ca767ee6a8e393886f0312`. The build exports the
+pinned Task-165 fork. The stager checks the Rust and Cargo host,
+release and commit, and compares Cargo's local Git checkout of
+`exacl` with the pinned upstream tree before and after compilation.
+Use a trusted local toolchain and dependency cache. These checks
+provide no independent attestation of the compiler or registry cache.
+
+Each private `private/evidence/task197-foreground-<name>` directory
+must have mode 0700. It contains a private `build.log` and canonical
+`foreground-inventory.json` at mode 0600, and exactly four signed
+executables at mode 0755. The inventory binds their source, graph,
+log digest, original linker output digests, signed bytes and CDHashes.
+
+| Staged filename | Intended use |
+|---|---|
+| `task176-prepare-review` | Prepare the private selection and [review preview](#preview-the-prepared-device-review). |
+| `task192-replacement-host` | Run the ordinary operator side of the [diagnostic](#checking-the-operator-connection-without-a-device-read). |
+| `task194-collect-review` | Open the review page and separately collect the closed journal. |
+| `org.openknxstudio.replacement` | Identify the [foreground host](#one-use-foreground-host) built from `task196-replacement-session`. |
+
+For host preparation use the `executable_sha256` and `executable_cdhash`
+of the `task196-replacement-session` row. Do not use the build input
+digest or the older check-only binary. The build and signature checks
+are local. Ad-hoc signatures provide no publisher identity. No command
+here installs a helper, modifies the protected store, creates a socket,
+issues approval or accesses a device. Keep an incomplete set separate,
+never reuse its name, and retain the original inventory digest.
+Any later provisioning step must check the exact bytes again.
+
 ### Separate operator page
 
 The [Task-168 proof](../tasks/Task-168.md) uses a dedicated page in the
