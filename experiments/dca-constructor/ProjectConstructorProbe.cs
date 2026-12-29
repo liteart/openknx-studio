@@ -268,6 +268,63 @@ internal sealed class OfflineBusDenialIdentity
     {lock(sync)return attempted&&matched&&!invalid&&issued!=null&&Object.ReferenceEquals(candidate,issued);}
 }
 
+// Passive first-attempt evidence only. Neither a mismatch nor a capture failure changes denial.
+internal sealed class OfflineBusCallerObservation
+{
+    readonly object sync=new object();readonly MethodInfo[] expected;
+    readonly int owner=System.Threading.Thread.CurrentThread.ManagedThreadId;
+    bool attempted,matched,limitExceeded;
+    internal OfflineBusCallerObservation(MethodInfo[] methods)
+    {
+        if(methods==null||methods.Length<2||methods.Length>3)throw new InvalidOperationException("BUS_CALLER_EXPECTED_BOUND");
+        expected=(MethodInfo[])methods.Clone();
+        for(int i=0;i<expected.Length;i++){
+            if(!Trusted(expected[i])||expected[i].IsGenericMethod||expected[i].ContainsGenericParameters)
+                throw new InvalidOperationException("BUS_CALLER_EXPECTED_METHOD");
+            for(int j=0;j<i;j++)if(Same(expected[i],expected[j]))throw new InvalidOperationException("BUS_CALLER_EXPECTED_DUPLICATE");
+        }
+    }
+    static bool Trusted(MethodInfo method)
+    {return !Object.ReferenceEquals(method,null)&&method.GetType()==typeof(object).GetMethod("GetType").GetType();}
+    static bool Same(MethodInfo left,MethodInfo right)
+    {return Trusted(left)&&Trusted(right)&&left.Equals(right)&&left.Module==right.Module
+        &&left.DeclaringType==right.DeclaringType&&left.MetadataToken==right.MetadataToken;}
+    void ObserveCore(int count,int thread,Func<int,MethodInfo> read)
+    {
+        lock(sync){if(attempted){matched=false;return;}attempted=true;
+            try{
+                if(thread!=owner||count<1)return;
+                if(count>96){limitExceeded=true;return;}
+                int next=0;
+                for(int i=0;i<count;i++){
+                    MethodInfo method=read(i);int found=-1;
+                    for(int j=0;j<expected.Length;j++)if(Same(method,expected[j])){found=j;break;}
+                    if(found<0)continue;
+                    if(found!=next)return;
+                    next++;
+                }
+                matched=next==expected.Length;
+            }catch(Exception){matched=false;}
+        }
+    }
+    internal void Capture()
+    {
+        try{
+            // CLR capture happens before the frame count is available. 96 limits matching, not capture work.
+            var trace=new System.Diagnostics.StackTrace(false);
+            ObserveCore(trace.FrameCount,System.Threading.Thread.CurrentThread.ManagedThreadId,
+                delegate(int i){var frame=trace.GetFrame(i);return frame==null?null:frame.GetMethod() as MethodInfo;});
+        }catch(Exception){lock(sync){attempted=true;matched=false;}}
+    }
+    // Deterministic owned checks use the same bounded matcher. No method is invoked and no frame array is retained.
+#if OWNED_CALLER_POLICY_TEST
+    internal void ObserveOwned(MethodInfo[] frames,int thread)
+    {ObserveCore(frames==null?0:frames.Length,thread,delegate(int i){return frames[i];});}
+#endif
+    internal bool Matched{get{lock(sync)return attempted&&matched;}}
+    internal bool MatchLimitExceeded{get{lock(sync)return attempted&&limitExceeded;}}
+}
+
 // Accounting for an always-denied interface; latched denial is never cleared.
 internal sealed class OfflineBusDenialState
 {
@@ -1524,19 +1581,25 @@ internal sealed class SdkDevicePluginDenyHolder
 internal sealed class OfflineHostContextProxy:RealProxy
 {
     readonly Type contract;readonly Action<string> record;readonly OfflineBusDenialIdentity identity;
+    readonly OfflineBusCallerObservation caller;
     internal readonly OfflineBusDenialState State=new OfflineBusDenialState();
     internal OfflineHostContextProxy(Type type,Action<string> output):this(type,null,null,output){}
-    internal OfflineHostContextProxy(Type type,MethodInfo expected,Type argument,Action<string> output):base(type)
+    internal OfflineHostContextProxy(Type type,MethodInfo expected,Type argument,Action<string> output):this(type,expected,argument,null,output){}
+    internal OfflineHostContextProxy(Type type,MethodInfo expected,Type argument,MethodInfo[] callers,Action<string> output):base(type)
     {ProbeFiles.Require(type.IsInterface&&!type.IsGenericType&&!type.ContainsGenericParameters&&output!=null,"BUS_DENIAL_INTERFACE");contract=type;record=output;
         if(!Object.ReferenceEquals(expected,null)){ProbeFiles.Require(!System.Runtime.Remoting.RemotingServices.IsTransparentProxy(expected),"BUS_DENIAL_EXPECTED_TRUSTED");identity=new OfflineBusDenialIdentity(type,expected,argument);}
-        else ProbeFiles.Require(argument==null,"BUS_DENIAL_EXPECTED_ARGUMENT");}
+        else ProbeFiles.Require(argument==null,"BUS_DENIAL_EXPECTED_ARGUMENT");
+        if(callers!=null){ProbeFiles.Require(identity!=null,"BUS_CALLER_REQUIRES_IDENTITY");foreach(MethodInfo method in callers)ProbeFiles.Require(!System.Runtime.Remoting.RemotingServices.IsTransparentProxy(method),"BUS_CALLER_EXPECTED_TRUSTED");caller=new OfflineBusCallerObservation(callers);}}
     internal bool MatchesDenial(Exception candidate)
     {return identity!=null&&identity.Matches(candidate)&&State.SingleSettledDenial;}
+    internal bool MatchesCallers{get{return caller!=null&&caller.Matched&&State.SingleSettledDenial;}}
+    internal bool CallerMatchLimitExceeded{get{return caller!=null&&caller.MatchLimitExceeded&&State.SingleSettledDenial;}}
     public override IMessage Invoke(IMessage message)
     {
         bool inspect;bool tracked=State.Deny(out inspect);
         try{var denial=new NotSupportedException("DCA_BUS_OFFLINE_UNSUPPORTED");if(inspect){try{MethodInfo method;string descriptor=ProjectContentDenyProxy.ContentMessageDescriptor(message,contract,out method);
             if(identity!=null)identity.Capture(!Object.ReferenceEquals(method,null)&&!System.Runtime.Remoting.RemotingServices.IsTransparentProxy(method)?method:null,denial);
+            if(caller!=null)caller.Capture();
             record("DCA_BUS_OFFLINE_DENIED "+descriptor+" value=NOT_PROVIDED arguments=NOT_INSPECTED driver=NOT_CREATED");}catch{State.Break();throw;}}throw denial;}
         finally{State.Exit(tracked);}
     }
@@ -4471,7 +4534,11 @@ internal static class ProjectConstructorProbe
             &&modelContract.IsInterface&&availability.DeclaringType==contract&&availability.Module==api.Root.Module
             &&availability.GetParameters().Length==1&&availability.GetParameters()[0].ParameterType==modelContract,
             "BUS_DENIAL_ORIGINAL_MODEL_ABI");
-        sdkOfflineHost=new OfflineHostContextProxy(contract,availability,modelContract,Record);sdkOfflineHost.State.Begin();object reference=sdkOfflineHost.GetTransparentProxy();
+        MethodInfo sdkQuery=SdkDeviceMethod(api.Root,0x060002af);
+        MethodInfo probeAnchor=typeof(ProjectConstructorProbe).GetMethod("ProbeOriginalOfflineBus",BindingFlags.NonPublic|BindingFlags.Static);
+        ProbeFiles.Require(sdkQuery.DeclaringType==api.Root&&sdkQuery.Module==api.Root.Module
+            &&sdkQuery.Name=="IsConnectionAvailable"&&sdkQuery.ReturnType==typeof(bool),"BUS_CALLER_ORIGINAL_SDK_QUERY");
+        sdkOfflineHost=new OfflineHostContextProxy(contract,availability,modelContract,new MethodInfo[]{sdkQuery,probeAnchor},Record);sdkOfflineHost.State.Begin();object reference=sdkOfflineHost.GetTransparentProxy();
         object execution=constructor.Invoke(new object[]{project,reference,scope});MethodInfo host=api.Root.Module.ResolveMethod(0x0600015a) as MethodInfo;
         ProbeFiles.Require(execution!=null&&execution.GetType()==api.Execution&&host!=null&&host.Name=="get_HostContextContract"&&host.ReturnType==contract&&host.GetParameters().Length==0&&Object.ReferenceEquals(host.Invoke(execution,new object[0]),reference),"BUS_DENIAL_ORIGINAL_CONTEXT_RETAINS_REFERENCE");sdkOfflineHost.State.Verify(0,false);
         Record("DCA_BUS_DENIAL_CONTEXT_READY contract=ORIGINAL_IHostContext constructor=06000013 behavior=ALWAYS_THROW_NO_ARGUMENT_READ network-isolation=NOT_VERIFIED_BY_HOST Falcon=NOT_ADMITTED");return execution;
@@ -4480,7 +4547,7 @@ internal static class ProjectConstructorProbe
     {
         ProbeFiles.Require(originalHostBusDenial&&sdkOfflineHost!=null&&!originalHostBusProbePassed&&SdkWrapperEligible()&&contextLifetime&&sdkRetained!=null&&!sdkUiCallAttempted,"BUS_DENIAL_ORIGINAL_PROBE_ONCE");sdkOfflineHost.State.Verify(0,false);
         MethodInfo method=SdkDeviceMethod(sdkRetained[0].GetType(),0x060002af);ProbeFiles.Require(method.Name=="IsConnectionAvailable"&&method.ReturnType==typeof(bool)&&method.GetParameters().Length==1&&method.GetParameters()[0].ParameterType==device.GetType(),"BUS_DENIAL_ORIGINAL_AVAILABILITY_ABI");
-        bool denied=false;try{method.Invoke(sdkRetained[0],new object[]{device});}catch(TargetInvocationException error){if(!sdkOfflineHost.MatchesDenial(error.InnerException))throw;denied=true;}
+        bool denied=false;try{method.Invoke(sdkRetained[0],new object[]{device});}catch(TargetInvocationException error){if(!sdkOfflineHost.MatchesDenial(error.InnerException)||!sdkOfflineHost.MatchesCallers)throw;denied=true;}
         ProbeFiles.Require(denied,"BUS_DENIAL_NO_SUCCESS_RETURN");sdkOfflineHost.State.Verify(1,false);originalHostBusProbePassed=true;
         Record("DCA_BUS_ORIGINAL_SDK_DENIAL_PASS token=060002AF callback=06000182 requests=1 returned-value=NONE sticky-denial=True original-DCA-UI-trigger=NOT_RUN network-observation=NOT_PROVIDED");
     }

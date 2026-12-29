@@ -85,6 +85,8 @@ public interface IdentityForeign { bool IsConnectionAvailable(IdentityModel mode
 public sealed class IdentityHostileException : NotSupportedException {
  public int Reads;public override string Message{get{Reads++;throw new Exception("UNTRUSTED_MESSAGE_READ");}}
 }
+public static class CallerFrames {public static void R(){}public static void H(){}public static void Q(){}public static void Other(){}}
+public static class CallerForeignFrames {public static void R(){}}
 public static class BusIdentityProof {
  static void Require(bool b,string name){if(!b)throw new Exception(name);}
  static bool Invalid(Action action){try{action();return false;}catch(InvalidOperationException){return true;}}
@@ -109,14 +111,37 @@ public static class BusIdentityProof {
   Require(late.SingleSettledDenial,"CLOSED_SINGLE_MATCH");tracked=late.Deny(out inspect);late.Exit(tracked);
   Require(!late.SingleSettledDenial&&late.Broken,"LATE_CANNOT_BORROW");
   proof.Capture(method,denial);Require(!proof.Matches(denial),"CAPTURE_CANNOT_RESET");
+  MethodInfo r=typeof(CallerFrames).GetMethod("R"),h=typeof(CallerFrames).GetMethod("H"),q=typeof(CallerFrames).GetMethod("Q");
+  var expected=new MethodInfo[]{r,h,q};int thread=System.Threading.Thread.CurrentThread.ManagedThreadId;
+  var callers=new OfflineBusCallerObservation(expected);callers.ObserveOwned(new MethodInfo[]{null,r,h,q,method},thread);
+  Require(callers.Matched,"CALLER_ORDERED_IDENTITY");callers.ObserveOwned(expected,thread);Require(!callers.Matched,"CALLER_FIRST_ONLY");
+  var directCaller=new OfflineBusCallerObservation(new MethodInfo[]{r,q});directCaller.ObserveOwned(new MethodInfo[]{r,h,q},thread);Require(directCaller.Matched,"CALLER_DIRECT_PAIR");
+  var missing=new OfflineBusCallerObservation(expected);missing.ObserveOwned(new MethodInfo[]{r,q},thread);Require(!missing.Matched,"CALLER_MISSING");
+  var reordered=new OfflineBusCallerObservation(expected);reordered.ObserveOwned(new MethodInfo[]{h,r,q},thread);Require(!reordered.Matched,"CALLER_ORDER");
+  var duplicate=new OfflineBusCallerObservation(expected);duplicate.ObserveOwned(new MethodInfo[]{r,h,h,q},thread);Require(!duplicate.Matched,"CALLER_DUPLICATE");
+  var nested=new OfflineBusCallerObservation(expected);nested.ObserveOwned(new MethodInfo[]{r,h,q,r,h,q},thread);Require(!nested.Matched,"CALLER_NESTED");
+  var foreignCaller=new OfflineBusCallerObservation(expected);foreignCaller.ObserveOwned(new MethodInfo[]{typeof(CallerForeignFrames).GetMethod("R"),h,q},thread);Require(!foreignCaller.Matched,"CALLER_EXACT_DECLARING_TYPE");
+  var wrongThread=new OfflineBusCallerObservation(expected);Exception callerFailure=null;
+  var callerWorker=new System.Threading.Thread(delegate(){try{wrongThread.ObserveOwned(expected,System.Threading.Thread.CurrentThread.ManagedThreadId);}catch(Exception error){callerFailure=error;}});
+  callerWorker.IsBackground=true;callerWorker.Start();Require(callerWorker.Join(2000)&&callerFailure==null&&!wrongThread.Matched,"CALLER_THREAD");
+  var atBound=new MethodInfo[96];atBound[0]=r;atBound[47]=h;atBound[95]=q;
+  var bound=new OfflineBusCallerObservation(expected);bound.ObserveOwned(atBound,thread);Require(bound.Matched&&!bound.MatchLimitExceeded,"CALLER_BOUNDARY");
+  var tooMany=new MethodInfo[97];tooMany[0]=r;tooMany[1]=h;tooMany[2]=q;
+  var overBound=new OfflineBusCallerObservation(expected);overBound.ObserveOwned(tooMany,thread);Require(!overBound.Matched&&overBound.MatchLimitExceeded,"CALLER_OVER_BOUND");
+  var absent=new OfflineBusCallerObservation(expected);absent.ObserveOwned(null,thread);Require(!absent.Matched,"CALLER_ABSENT");
+  Require(Invalid(delegate{new OfflineBusCallerObservation(new MethodInfo[]{r,r});}),"CALLER_EXPECTED_UNIQUE");
+  Require(Invalid(delegate{new OfflineBusCallerObservation(new MethodInfo[4]);}),"CALLER_EXPECTED_BOUND");
+  Require(Invalid(delegate{new OfflineBusCallerObservation(new MethodInfo[0]);}),"CALLER_EXPECTED_EMPTY");
+  Require(Invalid(delegate{new OfflineBusCallerObservation(new MethodInfo[]{r});}),"CALLER_EXPECTED_TOO_SHORT");
  }
 }
 '@
  # Compile unchanged owned state and identity sources in an isolated test namespace. No Remoting or WPF is used.
- Add-Type -TypeDefinition ('using System;using System.Reflection;namespace OwnedIdentityModelProof {'+
+ Add-Type -TypeDefinition ("#define OWNED_CALLER_POLICY_TEST`n"+'using System;using System.Reflection;namespace OwnedIdentityModelProof {'+
   $source.Substring($a,$b-$a)+$source.Substring($identityBegin,$identityEnd-$identityBegin)+$identityProof+'}') -Language CSharp
  [OwnedIdentityModelProof.BusIdentityProof]::Run()
  Write-Output 'HOST_BUS_DENIAL_IDENTITY PASS exact-member=True exact-exception=True matching-text=NOT_CREDITED duplicate-and-late=REJECTED proof=OWNED_MODEL typed-Net48=NOT_RUN'
+ Write-Output 'HOST_BUS_CALLER_POLICY PASS exact-methods=True ordered-unique=True match-limit=96 same-thread=True missing-nested-reordered-duplicate=REJECTED proof=OWNED_MODEL stack-capture=NOT_RUN'
  $a=$source.IndexOf('internal sealed class OfflineHostContextProxy');$b=$source.IndexOf('internal sealed class SdkWriteContextProxy',$a);$proxy=$source.Substring($a,$b-$a)
  if($proxy.IndexOf('State.Deny(out inspect)') -ge $proxy.IndexOf('ContentMessageDescriptor(') -or $proxy.Contains('.Args') -or $proxy.Contains('.MethodName') -or $proxy.Contains('new ReturnMessage') -or -not $proxy.Contains('var denial=new NotSupportedException("DCA_BUS_OFFLINE_UNSUPPORTED")') -or -not $proxy.Contains('throw denial;') -or -not $proxy.Contains('catch{State.Break();throw;}') -or -not $proxy.Contains('finally{State.Exit(tracked);}')){throw 'BUS_DENIAL_PROXY_ZERO_RETURN_AND_ARGUMENT_READ'}
  if($proxy.IndexOf('try{var denial=') -lt $proxy.IndexOf('State.Deny(out inspect)') -or
@@ -127,6 +152,17 @@ public static class BusIdentityProof {
  if(-not $probe.Contains('sdkOfflineHost.MatchesDenial(error.InnerException)') -or $probe.Contains('.Message') -or
     -not $source.Contains('modelContract.Module==project.GetType().Module') -or
     -not $source.Contains('availability.GetParameters()[0].ParameterType==modelContract')){throw 'BUS_DENIAL_ORIGINAL_IDENTITY_CORRELATION'}
+ if(-not $probe.Contains('!sdkOfflineHost.MatchesCallers') -or
+    -not $source.Contains('new MethodInfo[]{sdkQuery,probeAnchor}') -or
+    -not $source.Contains('SdkDeviceMethod(api.Root,0x060002af)') -or
+    -not $proxy.Contains('if(caller!=null)caller.Capture();')){throw 'BUS_DENIAL_CALLER_BOUNDARY'}
+ $callerBegin=$source.IndexOf('internal sealed class OfflineBusCallerObservation')
+ $callerEnd=$source.IndexOf('// Accounting for an always-denied interface',$callerBegin)
+ $callerSource=$source.Substring($callerBegin,$callerEnd-$callerBegin)
+ if(-not $callerSource.Contains('new System.Diagnostics.StackTrace(false)') -or
+    -not $callerSource.Contains('count>96') -or $callerSource.Contains('.Name') -or
+    $callerSource.Contains('GetFile') -or $callerSource.Contains('Console.') -or
+    $callerSource.Contains('Record(')){throw 'BUS_DENIAL_CALLER_PASSIVE_SOURCE'}
  foreach($pin in @('0x0200001c','0x06000178','0x0600017f','0x06000180','0x06000181','0x06000182','constructor.MetadataToken==0x06000013','Object.ReferenceEquals(host.Invoke(execution,new object[0]),reference)')){if(-not $source.Contains($pin)){throw ('BUS_DENIAL_ORIGINAL_ABI_PIN '+$pin)}}
  if(-not $source.Contains('if(sdkOfflineHost!=null)sdkOfflineHost.State.Close();') -or -not $source.Contains('ProbeFiles.Require(denied,"BUS_DENIAL_NO_SUCCESS_RETURN")') -or -not $source.Contains('original-DCA-UI-trigger=NOT_RUN network-observation=NOT_PROVIDED')){throw 'BUS_DENIAL_LIFETIME_AND_CLAIM'}
  Write-Output 'HOST_BUS_DENIAL_POLICY PASS latch-before-metadata=True first-only=True cap16-saturated17=True late-unbegun-recorder-inflight=FAIL_CLOSED worker-denial=True arguments-read=0 success-return=NONE driver=NOT_CREATED proof=OWNED_STATE_AND_SOURCE typed-Net48=NOT_RUN vendor-and-network-isolation=NOT_RUN'

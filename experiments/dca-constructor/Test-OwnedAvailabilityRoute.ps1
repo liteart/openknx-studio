@@ -26,7 +26,7 @@ function Assert-RouteResult([int]$Code, [string]$Text, [string]$Errors, [bool]$I
 }
 
 $expectedLines = @(
-    'OWNED_AVAILABILITY_WITNESS route=parent-preview,child-preview,child-can-execute,parent-can-execute denial=availability handlers=1 records=1 value-returned=False executed=0 entries=1 lifetime=2 in-flight=0 faulted=True broken=False wrapper-hops=1 model-conversions=1 typed-member=True exception-identity=True'
+    'OWNED_AVAILABILITY_WITNESS route=parent-preview,child-preview,child-can-execute,parent-can-execute denial=availability handlers=1 records=1 value-returned=False executed=0 entries=1 lifetime=2 in-flight=0 faulted=True broken=False wrapper-hops=1 model-conversions=1 typed-member=True exception-identity=True caller-sequence=True command-kind=RoutedCommand match-limit=96'
     'OWNED_AVAILABILITY_CASE PASS name=routed-denial'
     'OWNED_AVAILABILITY_CASE PASS name=direct-callback-rejected'
     'OWNED_AVAILABILITY_CASE PASS name=busy-skip-rejected'
@@ -42,7 +42,12 @@ $expectedLines = @(
     'OWNED_AVAILABILITY_CASE PASS name=substituted-denial-rejected'
     'OWNED_AVAILABILITY_CASE PASS name=swallowed-denial-rejected'
     'OWNED_AVAILABILITY_CASE PASS name=wrong-typed-member-rejected'
-    'OWNED_AVAILABILITY_SUITE PASS cases=15 original-runtime=NOT_RUN window=NOT_CREATED execution=NOT_CALLED'
+    'OWNED_AVAILABILITY_CASE PASS name=alternate-handler-rejected'
+    'OWNED_AVAILABILITY_CASE PASS name=wrapper-bypass-rejected'
+    'OWNED_AVAILABILITY_WITNESS route=parent-preview,child-preview,child-can-execute,parent-can-execute denial=availability handlers=1 records=1 value-returned=False executed=0 entries=1 lifetime=2 in-flight=0 faulted=True broken=False wrapper-hops=1 model-conversions=1 typed-member=True exception-identity=True caller-sequence=True command-kind=OwnedInheritedCommand match-limit=96'
+    'OWNED_AVAILABILITY_CASE PASS name=inherited-command-routed-denial'
+    'OWNED_AVAILABILITY_CASE PASS name=deep-stack-rejected'
+    'OWNED_AVAILABILITY_SUITE PASS cases=19 original-runtime=NOT_RUN window=NOT_CREATED execution=NOT_CALLED'
 )
 $newline = [Environment]::NewLine
 $expected = [string]::Join($newline,$expectedLines) + $newline
@@ -56,6 +61,9 @@ if ($PSCmdlet.ParameterSetName -ceq 'Policy') {
         @{code=0; text=$expected.Replace('exception-identity=True', 'exception-identity=False'); err=''; bad=$false},
         @{code=0; text=$expected.Replace('typed-member=True', 'typed-member=False'); err=''; bad=$false},
         @{code=0; text=$expected.Replace('wrapper-hops=1', 'wrapper-hops=0'); err=''; bad=$false},
+        @{code=0; text=$expected.Replace('caller-sequence=True', 'caller-sequence=False'); err=''; bad=$false},
+        @{code=0; text=$expected.Replace('match-limit=96', 'match-limit=97'); err=''; bad=$false},
+        @{code=0; text=$expected.Replace('command-kind=OwnedInheritedCommand match-limit=96', 'command-kind=RoutedCommand match-limit=96'); err=''; bad=$false},
         @{code=0; text=$expected.Replace(('OWNED_AVAILABILITY_CASE PASS name=substituted-denial-rejected'+$newline), ''); err=''; bad=$false},
         @{code=0; text=$expected+$newline; err=''; bad=$false},
         @{code=0; text=$expected+$expected; err=''; bad=$false},
