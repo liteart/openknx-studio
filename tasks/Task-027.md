@@ -808,3 +808,11 @@ the actual code identity of a staged checker. Strict signature checks
 and exact file comparisons passed. The local build is uninstalled.
 Actual protected inputs, running code identity and the physical
 operation remain unverified.
+
+### Independent review endpoint · 2026-12-29
+
+[Task-178](Task-178.md) separates the browser's fixed replacement socket
+from the property service. The same-account temporary listener admitted
+one operator under the selected lease. A separate decoy property listener
+remained untouched. The fixed installed replacement endpoint is still
+unavailable. No client connected to an installed service.
