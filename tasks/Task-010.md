@@ -48,6 +48,7 @@ The current SDK context/device probe boundaries are recorded in
 
 - [Task-009](Task-009.md): Implement only the required offline SDK compatibility surface. Required predecessor behavior/evidence must be accepted.
 - [Task-011](Task-011.md): Supply the coherent device/product context required by the real GetDcaUi path before the visible UI test. Initialization-only work remains covered by accepted Task009. See [ADR-011](../docs/ADR-011-dca-context-before-ui.md) for the corrected order.
+- [Task-195](Task-195.md) pins the updated Windows build tools and paired operating system files. Its result is required for a fresh observation on this image.
 
 **Required phase gate:** None; execute only satisfied prerequisites and approved lab actions.
 

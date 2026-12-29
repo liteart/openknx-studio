@@ -1,6 +1,6 @@
 # Task Index
 
-This backlog contains **194 individually specified tasks**, numbered Task-001 through Task-194. Every task has its own Markdown file. IDs above Task-194 are unallocated.
+This backlog contains **195 individually specified tasks**, numbered Task-001 through Task-195. Every task has its own Markdown file. IDs above Task-195 are unallocated.
 
 All implementation/report statuses initially are **Not started**. This kit specifies work; it does not assert that tests, forks, code or releases already exist. Task dependencies and explicit phase-gate outcomes both govern readiness. A NO-GO report does not unlock the next stage.
 
@@ -17,7 +17,7 @@ Start with Task-001 through Task-004 and obtain the actual fixture/rights/enviro
 | Stage | Task IDs | Count | Gate |
 |---|---|---:|---|
 | PoCs and feasibility gate | Task-001 to Task-028 | 28 | Task-028 |
-| Additional PoC investigations, protocol work and test reliability | Task-139 to Task-149, Task-151 to Task-194 | 55 | No gate unlocked. Task-005 still governs provisioning |
+| Additional PoC investigations, protocol work and test reliability | Task-139 to Task-149, Task-151 to Task-195 | 56 | No gate unlocked. Task-005 still governs provisioning |
 | Alpha integration | Task-029 to Task-092 | 64 | Task-092 |
 | Beta functionality | Task-093 to Task-112 | 20 | Task-112 |
 | Release candidate | Task-113 to Task-125 | 13 | Task-125 |
@@ -37,7 +37,7 @@ Start with Task-001 through Task-004 and obtain the actual fixture/rights/enviro
 | [Task-007](tasks/Task-007.md) | Build a minimum Windows STA DCA host shell | knx-editor / poc/dca-host (C#/.NET) | [Task-003](tasks/Task-003.md), [Task-005](tasks/Task-005.md) |
 | [Task-008](tasks/Task-008.md) | Map the actual ETS SDK surface used by the reference DCA | knx-editor / poc/dca-host analysis | [Task-005](tasks/Task-005.md), [Task-006](tasks/Task-006.md), [Task-007](tasks/Task-007.md) |
 | [Task-009](tasks/Task-009.md) | Implement only the required offline SDK compatibility surface | knx-editor / poc/dca-host (C#/.NET) | [Task-008](tasks/Task-008.md) |
-| [Task-010](tasks/Task-010.md) | Initialize and display the unchanged original MDT DCA | knx-editor / poc/dca-host (C#/.NET) | [Task-009](tasks/Task-009.md), [Task-011](tasks/Task-011.md) for visible UI; [ADR-011](docs/ADR-011-dca-context-before-ui.md) |
+| [Task-010](tasks/Task-010.md) | Initialize and display the unchanged original MDT DCA | knx-editor / poc/dca-host (C#/.NET) | [Task-009](tasks/Task-009.md), [Task-011](tasks/Task-011.md) for visible UI; [ADR-011](docs/ADR-011-dca-context-before-ui.md), [Task-195](tasks/Task-195.md) for the updated guest |
 | [Task-011](tasks/Task-011.md) | Supply one coherent device and product context to the DCA | knx-editor / poc/dca-host fixture context | [Task-009](tasks/Task-009.md), [Task-004](tasks/Task-004.md); [ADR-011](docs/ADR-011-dca-context-before-ui.md) |
 | [Task-012](tasks/Task-012.md) | Round-trip one original DCA configuration change | knx-editor / poc/dca-host state bridge | [Task-011](tasks/Task-011.md) |
 | [Task-013](tasks/Task-013.md) | Demonstrate fail-closed PoC DCA bus isolation | knx-editor / poc/dca-host test harness | [Task-012](tasks/Task-012.md) |
@@ -256,6 +256,7 @@ Start with Task-001 through Task-004 and obtain the actual fixture/rights/enviro
 | [Task-192](tasks/Task-192.md) | Check the protected operator connection without starting a device review | knx-editor / temporary operator broker | Task-172, Task-178, Task-181, Task-183, Task-190, Task-191 |
 | [Task-193](tasks/Task-193.md) | Verify the closed device writer transcript before independent image readback | knx-editor / independent image reader | Task-026, Task-180, Task-182, Task-183, Task-189, Task-190, Task-192 |
 | [Task-194](tasks/Task-194.md) | Deliver one closed writer journal over the reviewed operator connection | knx-editor / temporary operator broker | Task-169, Task-181, Task-186, Task-187, Task-188, Task-190, Task-192, Task-193 |
+| [Task-195](tasks/Task-195.md) | Pin the updated Windows compiler and paired OS facades for the reference host | knx-editor / poc/dca-host (C#/.NET) | Task-005, Task-009, Task-011, Task-012 |
 
 ## Project identity and repository workflow
 
@@ -265,4 +266,4 @@ Start with Task-001 through Task-004 and obtain the actual fixture/rights/enviro
 
 ## How to extend the backlog
 
-Use [TASK-TEMPLATE.md](templates/TASK-TEMPLATE.md). Assign the next unused ID (Task-195), define exact requirements/tests/ownership and connect the dependency graph. Do not renumber completed or referenced tasks. Add protocol gaps to the fork, not as implementation shortcuts inside an editor or host task. Update the requirement traceability and affected phase gate.
+Use [TASK-TEMPLATE.md](templates/TASK-TEMPLATE.md). Assign the next unused ID (Task-196), define exact requirements/tests/ownership and connect the dependency graph. Do not renumber completed or referenced tasks. Add protocol gaps to the fork, not as implementation shortcuts inside an editor or host task. Update the requirement traceability and affected phase gate.
