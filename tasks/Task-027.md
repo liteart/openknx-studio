@@ -696,3 +696,11 @@ does not establish a current sample or an approved recovery revision.
 |---|---|
 | `material_fixture.rs` | `aca42f38cc28704fff01f0293ef1f6782690790d3994ccded9510bb64fb5fd58` |
 | `verify_material_fixture.py` | `58e9aed3e9cd6f2a607a5a4bebefcaaea9f13e819e80056b63cdecc670bc8134` |
+
+### Short sessions in the protected rehearsal · 2026-12-29
+
+[Task-171](Task-171.md#technical-acceptance--2026-12-29) passed at
+`a963c38449b06dbca75f9466b1312f3eb2f6e9fb` on loopback. One lock and
+sampling fence cover all 13 sections. The longer comparison in the
+programming session and the independent postcheck still require
+physical timing evidence. No physical session was opened.
