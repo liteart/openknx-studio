@@ -614,3 +614,41 @@ the qualified service and a new human approval remain necessary before
 dispatch. The first incomplete run remains separate. Physical download
 and independent functional verification (TEST-001 and TEST-002) remain
 NOT RUN.
+
+### Operator-provided ETS session · 2026-12-29
+
+DR-002 partial evidence at editor `22f842bb296bfb41d31480043e5bc7cf3c21ce7e`.
+In the household project, ETS6 Home 6.4.1 build 8718 showed a completed
+MDT Firmware Update 1.3.0.5 table. The selected address and product
+matched. The connection was OK and the installed version was current
+with no update selected for that device. Transcribed the exact version
+string from the installed version column. The row did not include a
+serial or exact query time. Keep the observation separate from the
+earlier independent read and recheck identity before any dispatch.
+
+The project details showed a blank BCU field and the action to set a
+key. This indicates [no key assigned in the current project](https://support.knx.org/hc/en-us/articles/360022130119-BCU-Key-Detailed).
+It does not prove device access level. No password or key was entered.
+No scan, firmware update or programming operation was initiated.
+
+PASS for an offline rehearsal against the preceding 868-byte sample.
+Used the same toolchain and library build as above, with Cargo's JSON
+output saved as `read-short/fw-build.jsonl` in the private evidence
+directory. There, `python3 -IB check_ets_observation.py` rebuilt
+`firmware_draft.rs` and checked the exact version and evidence digest
+in the proposal. A shortened version, changed digest, swapped review
+texts and expired scope were rejected. The first build failed because
+the digest array did not implement hexadecimal formatting. The final
+test compares against an independently recorded literal digest.
+
+Private reproduction sources, SHA-256
+
+| File | Digest |
+|---|---|
+| `firmware_draft.rs` | `a415a569429ffdb3aef0f192e0c5c77d9637523ae6dfec71fef3df7b26b23389` |
+| `check_ets_observation.py` | `7e37ee6b2e1dc9eaef15e4d44ba091fe99ade15e79faf0a8e32c77fae13546d8` |
+
+The two observations remain private. The rehearsal used a synthetic
+gateway and an expired operation. It conferred no authority. The
+protected execution service, fresh checks, one-use operator approval,
+physical download and functional verification remain outstanding.
