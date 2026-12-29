@@ -620,6 +620,121 @@ internal static class OwnedAvailabilityRoute
         Require(cases == 19, "CASE_COUNT");
     }
 
+#if OWNED_PRESENT_TREE_TEST
+    sealed class PresentMain : Grid { }
+    sealed class PresentView : Grid { }
+    sealed class PresentOther : Grid { }
+    sealed class PresentDerivedTree : TreeView { }
+
+    sealed class PresentFixture
+    {
+        internal readonly PresentMain Main = new PresentMain();
+        internal readonly PresentView View = new PresentView();
+        internal readonly TreeView Tree = new TreeView { Name = "treeViewGroups" };
+        internal PresentFixture(int extra)
+        {
+            Require(extra >= 0 && extra <= 64, "PRESENT_FIXTURE_BOUND");
+            Main.Children.Add(View);
+            Grid parent = View;
+            for (int i = 0; i < extra; i++)
+            {
+                var next = new Grid(); parent.Children.Add(next); parent = next;
+            }
+            parent.Children.Add(Tree);
+            Require(!Main.IsVisible && !View.IsVisible && !Tree.IsVisible, "PRESENT_FIXTURE_UNSHOWN");
+        }
+        internal ReferenceDcaPresentTree Observer()
+        {
+            return ReferenceDcaPresentTree.ForOwned(Main, typeof(PresentMain).Module,
+                typeof(PresentMain), typeof(PresentView));
+        }
+        internal void Observe(ReferenceDcaPresentTree observer)
+        {
+            observer.Observe(Main, Main.IsVisible);
+            observer.Observe(View, View.IsVisible);
+            observer.Observe(Tree, Tree.IsVisible);
+        }
+    }
+
+    static int presentCases;
+    static void PresentCase(ReferenceDcaPresentTree observer, bool limited, string expected)
+    {
+        Require(observer.Suffix(limited) == " group-tree=" + expected, "PRESENT_TREE_RESULT");
+        Require(++presentCases <= 17, "PRESENT_TREE_CASE_LIMIT");
+    }
+
+    static void RunPresentTree()
+    {
+        var f = new PresentFixture(0);
+        var observer = f.Observer(); f.Observe(observer);
+        PresentCase(observer, false, "1,1,HIDDEN_CANDIDATE");
+        PresentCase(observer, true, "1,1,HIDDEN_CANDIDATE_PARTIAL");
+
+        f.Tree.Name = "treeviewGroups";
+        observer = f.Observer(); f.Observe(observer);
+        PresentCase(observer, false, "1,0,UNOBSERVED");
+        f.Tree.Name = "treeViewGroups";
+        var derived = new PresentDerivedTree { Name = "treeViewGroups" };
+        f.View.Children.Add(derived);
+        observer = f.Observer(); observer.Observe(f.View, f.View.IsVisible); observer.Observe(derived, derived.IsVisible);
+        PresentCase(observer, false, "1,0,UNOBSERVED");
+
+        f = new PresentFixture(0); f.View.Children.Remove(f.Tree); f.Main.Children.Add(f.Tree);
+        observer = f.Observer(); observer.Observe(f.Tree, f.Tree.IsVisible);
+        PresentCase(observer, false, "0,0,UNOBSERVED");
+        f = new PresentFixture(0);
+        var foreign = new PresentMain(); f.Main.Children.Remove(f.View); foreign.Children.Add(f.View);
+        observer = f.Observer(); f.Observe(observer);
+        PresentCase(observer, false, "0,0,UNOBSERVED");
+
+        f = new PresentFixture(0);
+        observer = ReferenceDcaPresentTree.ForOwned(f.Main, typeof(string).Module,
+            typeof(PresentMain), typeof(PresentView)); f.Observe(observer);
+        PresentCase(observer, false, "0,0,UNQUALIFIED");
+        observer = ReferenceDcaPresentTree.ForOwned(f.Main, typeof(PresentMain).Module,
+            typeof(PresentOther), typeof(PresentView)); f.Observe(observer);
+        PresentCase(observer, false, "0,0,UNQUALIFIED");
+        observer = ReferenceDcaPresentTree.ForOwned(f.Main, typeof(PresentMain).Module,
+            typeof(PresentMain), typeof(PresentOther)); f.Observe(observer);
+        PresentCase(observer, false, "0,0,UNOBSERVED");
+
+        var secondView = new PresentView(); f.Main.Children.Add(secondView);
+        observer = f.Observer(); f.Observe(observer); observer.Observe(secondView, secondView.IsVisible);
+        PresentCase(observer, false, "2,1,AMBIGUOUS");
+        f.Main.Children.Remove(secondView);
+        var secondTree = new TreeView { Name = "treeViewGroups" }; f.View.Children.Add(secondTree);
+        observer = f.Observer(); f.Observe(observer); observer.Observe(secondTree, secondTree.IsVisible);
+        PresentCase(observer, false, "1,2,AMBIGUOUS");
+
+        f = new PresentFixture(62); observer = f.Observer(); f.Observe(observer);
+        PresentCase(observer, false, "1,1,HIDDEN_CANDIDATE");
+        f = new PresentFixture(63); observer = f.Observer(); f.Observe(observer);
+        PresentCase(observer, false, "1,0,UNOBSERVED_PARTIAL");
+
+        f = new PresentFixture(0);
+        var stray = new TreeView { Name = "treeViewGroups" }; f.Main.Children.Add(stray);
+        observer = f.Observer(); observer.Observe(stray, stray.IsVisible); f.Observe(observer);
+        PresentCase(observer, false, "1,1,HIDDEN_CANDIDATE");
+        observer = new ReferenceDcaPresentTree(f.Main, typeof(PresentMain).Module); f.Observe(observer);
+        PresentCase(observer, false, "0,0,UNQUALIFIED");
+
+        var unobservedView = new PresentView();
+        var unobservedTree = new TreeView { Name = "treeViewGroups" };
+        f.Main.Children.Add(unobservedView); unobservedView.Children.Add(unobservedTree);
+        observer = f.Observer(); observer.Observe(f.View, f.View.IsVisible);
+        observer.Observe(unobservedTree, unobservedTree.IsVisible);
+        PresentCase(observer, false, "1,0,UNOBSERVED");
+
+        f.Main.Children.Remove(unobservedView); f.View.Children.Add(unobservedView);
+        observer = f.Observer(); observer.Observe(f.View, f.View.IsVisible);
+        observer.Observe(unobservedTree, unobservedTree.IsVisible);
+        PresentCase(observer, false, "1,0,UNOBSERVED");
+        Require(presentCases == 17, "PRESENT_TREE_CASE_COUNT");
+        Console.WriteLine("OWNED_PRESENT_TREE_SUITE PASS cases=" + presentCases
+            + " real-tree=UNSHOWN visibility=HIDDEN navigation=NOT_CALLED original-runtime=NOT_RUN");
+    }
+#endif
+
     [STAThread]
     internal static int Main()
     {
@@ -630,6 +745,9 @@ internal static class OwnedAvailabilityRoute
                 "WINDOWS_X64_REQUIRED");
             Require(Thread.CurrentThread.GetApartmentState() == ApartmentState.STA, "STA_REQUIRED");
             Run();
+#if OWNED_PRESENT_TREE_TEST
+            RunPresentTree();
+#endif
             Console.WriteLine("OWNED_AVAILABILITY_SUITE PASS cases=" + cases
                 + " original-runtime=NOT_RUN window=NOT_CREATED execution=NOT_CALLED");
             return 0;

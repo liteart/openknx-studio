@@ -43,6 +43,10 @@ acknowledgement or accepted configuration operation. Original UI initialization
 retains its existing behavior; this is not proof that vendor code makes no local
 model changes.
 The ordinary UI mode is unchanged.
+The read-only profiles can also record a short
+[group tree observation](DCA-GROUP-AVAILABILITY.md#existing-visual-candidates-in-the-read-only-inspector)
+from the same scan. A missing or partial observation cannot establish
+which commands the original UI enabled.
 
 After actual rendering, inspect at most 512 visual nodes/depth32 and emit at most
 8 distinct Name/Description bindings whose resolved source is a genuine original

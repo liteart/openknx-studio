@@ -213,6 +213,44 @@ pressing either button. Calling a getter that may construct a view or
 assigning a new data context would change the state being measured.
 A missing view remains inconclusive.
 
+### Existing visual candidates in the read-only inspector
+
+[Task-013](../tasks/Task-013.md) observes the nodes already dequeued
+by [read-only inspection](DCA-STATE-ROUNDTRIP.md#read-only-inspection-profile).
+Only `--ui-state-inspect 600` and `--ui-state-editors 600` participate.
+The observer never selects a view, calls a command or reads the data
+context. It leaves edits, capture, reload, the dependency negative
+and the two original denial guards unchanged.
+
+The root must match the original main dialog's type name, token and
+runtime module. Count observed commissioning views from that module
+under that exact root. For an exact WPF `TreeView` named
+`treeViewGroups`, its nearest matching view on the
+[visual parent chain](https://learn.microsoft.com/en-us/dotnet/api/system.windows.media.visualtreehelper.getparent?view=windowsdesktop-10.0)
+must be the same instance seen by the scan. Require the same
+dispatcher and reach the original root within 64 parent steps.
+An unrelated or nested view cannot supply the tree. One matching
+[name](https://learn.microsoft.com/en-us/dotnet/desktop/wpf/advanced/wpf-xaml-namescopes)
+cannot establish the identity of a private field or prove that a
+command is bound.
+
+The optional `group-tree=views,trees,state` suffix on
+`DCA_STATE_INSPECTION_END` caps both counts at 2. `UNQUALIFIED`
+indicates a root mismatch. `UNOBSERVED` means no qualifying pair
+was seen. Two matching views or trees produce `AMBIGUOUS`.
+`HIDDEN_CANDIDATE` and `VISIBLE_CANDIDATE` describe only the
+[IsVisible](https://learn.microsoft.com/en-us/dotnet/api/system.windows.uielement.isvisible?view=windowsdesktop-10.0)
+values sampled for a single pair. The outer host is disabled.
+`_PARTIAL` records an incomplete traversal or ancestor check.
+Even a visible candidate leaves route identity, data context,
+availability, callback and isolation unproven.
+
+The optional suffix uses at most 64 ASCII bytes. The observer
+reserves 40 bytes for the existing timestamp and framing before
+appending. If only the suffix cannot fit, the original end record
+still goes through the normal 65,536-byte limit. A missing suffix
+gives no new evidence. Preserve any later logging failure.
+
 ## Consequences for an isolated test
 
 The existing diagnostic invokes the SDK directly before original UI

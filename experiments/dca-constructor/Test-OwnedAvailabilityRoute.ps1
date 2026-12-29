@@ -47,6 +47,7 @@ $expectedLines = @(
     'OWNED_AVAILABILITY_WITNESS route=parent-preview,child-preview,child-can-execute,parent-can-execute denial=availability handlers=1 records=1 value-returned=False executed=0 entries=1 lifetime=2 in-flight=0 faulted=True broken=False wrapper-hops=1 model-conversions=1 typed-member=True exception-identity=True caller-sequence=True command-kind=OwnedInheritedCommand match-limit=96'
     'OWNED_AVAILABILITY_CASE PASS name=inherited-command-routed-denial'
     'OWNED_AVAILABILITY_CASE PASS name=deep-stack-rejected'
+    'OWNED_PRESENT_TREE_SUITE PASS cases=17 real-tree=UNSHOWN visibility=HIDDEN navigation=NOT_CALLED original-runtime=NOT_RUN'
     'OWNED_AVAILABILITY_SUITE PASS cases=19 original-runtime=NOT_RUN window=NOT_CREATED execution=NOT_CALLED'
 )
 $newline = [Environment]::NewLine
@@ -65,6 +66,7 @@ if ($PSCmdlet.ParameterSetName -ceq 'Policy') {
         @{code=0; text=$expected.Replace('match-limit=96', 'match-limit=97'); err=''; bad=$false},
         @{code=0; text=$expected.Replace('command-kind=OwnedInheritedCommand match-limit=96', 'command-kind=RoutedCommand match-limit=96'); err=''; bad=$false},
         @{code=0; text=$expected.Replace(('OWNED_AVAILABILITY_CASE PASS name=substituted-denial-rejected'+$newline), ''); err=''; bad=$false},
+        @{code=0; text=$expected.Replace('OWNED_PRESENT_TREE_SUITE PASS cases=17', 'OWNED_PRESENT_TREE_SUITE PASS cases=16'); err=''; bad=$false},
         @{code=0; text=$expected+$newline; err=''; bad=$false},
         @{code=0; text=$expected+$expected; err=''; bad=$false},
         @{code=0; text=$expected.TrimEnd(); err=''; bad=$false},
@@ -82,6 +84,45 @@ if ($PSCmdlet.ParameterSetName -ceq 'Policy') {
         }
         if (-not $rejected) {throw 'OWNED_ROUTE_UNEXPECTED_ACCEPTANCE'}
     }
+    $source=[IO.File]::ReadAllText((Join-Path $PSScriptRoot 'ProjectConstructorProbe.cs'))
+    $begin=$source.IndexOf('internal sealed class ReferenceDcaPresentTree',[StringComparison]::Ordinal)
+    $end=$source.IndexOf('// A required original parameter-reference',$begin,[StringComparison]::Ordinal)
+    if($begin -lt 0 -or $end -le $begin){throw 'PRESENT_TREE_SOURCE'}
+    $helper=$source.Substring($begin,$end-$begin)
+    $production=[regex]::Replace($helper,'(?ms)^#if OWNED_PRESENT_TREE_TEST\r?\n.*?^#endif\r?\n','')
+    foreach($banned in @('ForOwned','ownedMain','ownedView','FindName','GetChildrenCount','GetChild(','.DataContext',
+                        'GetField(','.GetValue(','.Invoke(','.UpdateLayout(','.RaiseEvent(','.Execute(')) {
+        if($production.Contains($banned)){throw ('PRESENT_TREE_PASSIVE_PRODUCTION '+$banned)}
+    }
+    foreach($required in @('Object.ReferenceEquals(type.Module,original)','0x02000046','0x0200003e',
+                          'Dali.DcaApp.MainDialog','Dali.DcaApp.CommissioningView','type==typeof(System.Windows.Controls.TreeView)',
+                          '"treeViewGroups",StringComparison.Ordinal','depth<=64','if(depth==64)',
+                          'dispatcher.CheckAccess()','Object.ReferenceEquals(ancestor,observedView)','if(views<2)','if(trees<2)','HIDDEN_CANDIDATE','_PARTIAL')) {
+        if(-not $production.Contains($required)){throw ('PRESENT_TREE_REQUIRED '+$required)}
+    }
+    $begin=$source.IndexOf('    static void InspectOriginalStateBindings(',[StringComparison]::Ordinal)
+    $end=$source.IndexOf('    static int sdkUiBoundaryEntries;',$begin,[StringComparison]::Ordinal)
+    $inspection=$source.Substring($begin,$end-$begin)
+    foreach($required in @('!sdkStateEdit&&!sdkStateCapture&&!sdkStateReload',
+                          'if(presentTree!=null)presentTree.Observe(node,visible);',
+                          'if(presentTree==null)Record(inspectionEnd);','presentTree.Suffix(limited)',
+                          'lock(LogLock)','ReferenceDcaPresentTree.CanAppend(logBytes,Encoding.UTF8.GetByteCount(inspectionEnd),suffix.Length)')) {
+        if(-not $inspection.Contains($required)){throw ('PRESENT_TREE_WIRING '+$required)}
+    }
+    if(([regex]::Matches($inspection,'presentTree\.Observe\(')).Count -ne 1){throw 'PRESENT_TREE_ONE_EXISTING_VISIT'}
+    $begin=$helper.IndexOf('    internal static bool CanAppend(',[StringComparison]::Ordinal)
+    $policy=$helper.Substring($begin).Trim()
+    $policy=$policy.Substring(0,$policy.LastIndexOf('}')).Replace('internal static','public static')
+    Add-Type -TypeDefinition ('public static class PresentTreeLogPolicy {'+$policy+'}') -Language CSharp
+    $logCases=@(@(64846,600,50,$true),@(64847,600,50,$false),@(65513,600,50,$false),
+                @(-1,600,50,$false),@(0,1537,50,$false),@(0,600,65,$false),
+                @(0,-1,50,$false),@(0,600,-1,$false),@(0,600,50,$true))
+    foreach($case in $logCases){
+        if([PresentTreeLogPolicy]::CanAppend([long]$case[0],[int]$case[1],[int]$case[2]) -ne [bool]$case[3]){
+            throw 'PRESENT_TREE_OPTIONAL_LOG_BOUND'
+        }
+    }
+    Write-Output ('OWNED_PRESENT_TREE_POLICY PASS log-cases='+$logCases.Count+' traversal=EXISTING_ONLY WPF=NOT_RUN test-identity=CONDITIONAL_ONLY')
     Write-Output ('OWNED_ROUTE_POLICY PASS accepted=2 rejected='+$tests.Count+' WPF=NOT_RUN')
     return
 }
@@ -93,7 +134,13 @@ $fixtureSource = Local (Join-Path $PSScriptRoot 'OwnedAvailabilityRoute.cs')
 $tool = Join-Path $output 'OwnedAvailabilityRoute.exe'
 $compileInputs = @($sources[0],$sources[3],$sources[5],$sources[7],$sources[2],$sources[4],$sources[6],$fixtureSource)
 $before = @($compileInputs | ForEach-Object { Hash $_ })
-Compile ($common + @('/target:exe','/main:OwnedAvailabilityRoute',('/out:'+$tool)) + $compileInputs)
+$ownedCommon=@($common | ForEach-Object {
+    if($_.StartsWith('/define:',[StringComparison]::OrdinalIgnoreCase)){$_+',OWNED_PRESENT_TREE_TEST'}else{$_}
+})
+if(-not ($common | Where-Object { $_.StartsWith('/define:',[StringComparison]::OrdinalIgnoreCase) })) {
+    $ownedCommon+='/define:OWNED_PRESENT_TREE_TEST'
+}
+Compile ($ownedCommon + @('/target:exe','/main:OwnedAvailabilityRoute',('/out:'+$tool)) + $compileInputs)
 $tool = Local $tool
 $toolHash = Hash $tool
 

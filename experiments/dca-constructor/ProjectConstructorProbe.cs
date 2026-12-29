@@ -160,6 +160,73 @@ internal static class ReferenceDcaRequiredDevice
     }
 }
 
+// Passive candidates from the existing rendered visual scan. No navigation or vendor property access.
+internal sealed class ReferenceDcaPresentTree
+{
+    readonly FrameworkElement root;
+    readonly Module original;
+    readonly Dispatcher dispatcher;
+    DependencyObject observedView;
+    bool qualified,hidden,partial;
+    int views,trees;
+#if OWNED_PRESENT_TREE_TEST
+    Type ownedMain,ownedView;
+    internal static ReferenceDcaPresentTree ForOwned(FrameworkElement root,Module module,Type main,Type view)
+    {
+        var result=new ReferenceDcaPresentTree(root,module);
+        result.ownedMain=main;result.ownedView=view;result.qualified=result.QualifiedRoot();return result;
+    }
+#endif
+    internal ReferenceDcaPresentTree(FrameworkElement root,Module original)
+    {
+        this.root=root;this.original=original;dispatcher=root==null?null:root.Dispatcher;
+        qualified=QualifiedRoot();
+    }
+    bool Known(Type type,bool main)
+    {
+        if(type==null||!Object.ReferenceEquals(type.Module,original))return false;
+#if OWNED_PRESENT_TREE_TEST
+        if(ownedMain!=null)return type==(main?ownedMain:ownedView);
+#endif
+        return type.MetadataToken==(main?0x02000046:0x0200003e)
+            &&String.Equals(type.FullName,main?"Dali.DcaApp.MainDialog":"Dali.DcaApp.CommissioningView",StringComparison.Ordinal);
+    }
+    bool QualifiedRoot()
+    {return root!=null&&original!=null&&dispatcher.CheckAccess()&&Known(root.GetType(),true);}
+    bool UnderRoot(DependencyObject candidate,bool requireView)
+    {
+        DependencyObject ancestor=candidate;bool view=false,nearest=false;
+        for(int depth=0;ancestor!=null&&depth<=64;depth++){
+            if(!Object.ReferenceEquals(ancestor.Dispatcher,dispatcher)){partial=true;return false;}
+            if(Object.ReferenceEquals(ancestor,root))return !requireView||view;
+            if(depth==64){partial=true;return false;}
+            ancestor=System.Windows.Media.VisualTreeHelper.GetParent(ancestor);
+            if(ancestor!=null&&!nearest&&Known(ancestor.GetType(),false)){
+                nearest=true;view=Object.ReferenceEquals(ancestor,observedView);
+            }
+        }
+        return false;
+    }
+    internal void Observe(DependencyObject node,bool visible)
+    {
+        if(!qualified||node==null)return;
+        if(!dispatcher.CheckAccess()||!Object.ReferenceEquals(node.Dispatcher,dispatcher)){partial=true;return;}
+        Type type=node.GetType();
+        if(Known(type,false)&&UnderRoot(node,false)){if(views==0)observedView=node;if(views<2)views++;hidden|=!visible;}
+        else if(type==typeof(System.Windows.Controls.TreeView)
+            &&String.Equals(((FrameworkElement)node).Name,"treeViewGroups",StringComparison.Ordinal)
+            &&UnderRoot(node,true)){if(trees<2)trees++;hidden|=!visible;}
+    }
+    internal string Suffix(bool limited)
+    {
+        string state=!qualified?"UNQUALIFIED":views>1||trees>1?"AMBIGUOUS":views==1&&trees==1
+            ?(hidden?"HIDDEN_CANDIDATE":"VISIBLE_CANDIDATE"):"UNOBSERVED";
+        return " group-tree="+views.ToString(CultureInfo.InvariantCulture)+","+trees.ToString(CultureInfo.InvariantCulture)+","+state+(limited||partial?"_PARTIAL":String.Empty);
+    }
+    internal static bool CanAppend(long used,int bytes,int suffix)
+    {return used>=0&&used<=65536&&bytes>=0&&bytes<=1536&&suffix>=0&&suffix<=64&&used<=65536-40-bytes-suffix;}
+}
+
 // A required original parameter-reference definition must exist before original UI use.
 // Negative tests may omit an owned view reference; they never alter the original SDK object.
 internal static class ReferenceDcaRequiredParameters
@@ -5401,11 +5468,14 @@ internal static class ProjectConstructorProbe
             if((sdkStateEdit&&control=="DataGridTextColumn"&&ReferenceDcaStateEdit.Target(id,internalName,source.GetType().MetadataToken,member,actual as string)||sdkStateReload&&control=="DataGridTextColumn"&&id==sdkRestore.Field("parameter_unique_id")&&internalName==sdkRestore.Field("parameter_internal_name")&&source.GetType().MetadataToken==0x0200001f&&member=="Description"))editTarget=new StateEditTarget{Grid=currentGrid,Row=currentRow,Column=currentColumn,Source=source,Parameter=parameter,Device=device,Read=value,Identity=unique,Parent=parent,Id=id,Name=internalName};
             mapped++;if(offer=="TEXTBOX_TWO_WAY")editorMappings++;if(offer=="GRID_COLUMN_METADATA_TWO_WAY")columnMappings++;return true;
         };
+        var presentTree=!sdkStateEdit&&!sdkStateCapture&&!sdkStateReload
+            ?new ReferenceDcaPresentTree(view,sdkDcaInstance.GetType().Module):null;
         int maximum=sdkStateEditors?8192:512;
         Record("DCA_STATE_INSPECTION_BEGIN operation=READ_ONLY_BINDINGS outer-container=DISABLED traversal="+(sdkStateEditors?"BREADTH_FIRST_EDITORS":"DEPTH_FIRST_BASELINE")+" nodes-max="+maximum+" pending-max="+maximum+" children-max="+maximum+" depth-max="+(sdkStateEditors?64:32)+" candidates-max="+candidateMaximum+" field-chars-max=256 detail-log-chars-max="+ReferenceDcaStateInspection.DetailLimit(sdkStateEditors)+" setters=NOT_CALLED persistence=NOT_RUN");
         while(sdkStateEditors?queue.Count!=0:pending.Count!=0){
             var next=sdkStateEditors?queue.Dequeue():pending.Pop();if(!(sdkStateEditors?ReferenceDcaStateInspection.VisitEditors(visited,next.Item2):ReferenceDcaStateInspection.Visit(visited,next.Item2))){limited=true;break;}visited++;
             DependencyObject node=next.Item1;var element=node as UIElement;bool visible=element!=null&&element.IsVisible;DependencyProperty property=null;string control=null,offer="DISPLAY_ONLY";
+            if(presentTree!=null)presentTree.Observe(node,visible);
             var textBox=node as System.Windows.Controls.TextBox;
             if(textBox!=null){if(visible)textBoxes++;if(!sdkStateEditors||!textBox.IsReadOnly){property=System.Windows.Controls.TextBox.TextProperty;control="TextBox";}}
             else if(!sdkStateEditors&&node is System.Windows.Controls.TextBlock){property=System.Windows.Controls.TextBlock.TextProperty;control="TextBlock";}
@@ -5431,7 +5501,12 @@ internal static class ProjectConstructorProbe
             if(sdkStateEditors){for(int i=0;i<children;i++)queue.Enqueue(Tuple.Create(System.Windows.Media.VisualTreeHelper.GetChild(node,i),next.Item2+1));}
             else for(int i=children-1;i>=0;i--)pending.Push(Tuple.Create(System.Windows.Media.VisualTreeHelper.GetChild(node,i),next.Item2+1));
         }
-        Record("DCA_STATE_INSPECTION_END visited="+visited+" bindings="+sources.Count+" mapped="+mapped+" textbox-two-way-mappings="+editorMappings+" grid-column-metadata-mappings="+columnMappings+" visible-textboxes="+textBoxes+" visible-grid-rows="+gridRows+" limited="+limited+" detail-chars="+detailChars+" outcome="+(mapped==0?"INCONCLUSIVE_NO_VISIBLE_MAPPING":sdkStateEditors?(editorMappings>0?"READ_ONLY_TEXTBOX_BINDING_OBSERVED":columnMappings>0?"READ_ONLY_GRID_COLUMN_METADATA":"INCONCLUSIVE_NO_EDIT_OFFER"):"READ_ONLY_CANDIDATES_OBSERVED")+" outer-container=DISABLED grid-edit=NOT_ATTEMPTED original-setters=NOT_CALLED change=NOT_RUN capture=NOT_RUN reload=NOT_RUN hardware=NOT_RUN");
+        string inspectionEnd="DCA_STATE_INSPECTION_END visited="+visited+" bindings="+sources.Count+" mapped="+mapped+" textbox-two-way-mappings="+editorMappings+" grid-column-metadata-mappings="+columnMappings+" visible-textboxes="+textBoxes+" visible-grid-rows="+gridRows+" limited="+limited+" detail-chars="+detailChars+" outcome="+(mapped==0?"INCONCLUSIVE_NO_VISIBLE_MAPPING":sdkStateEditors?(editorMappings>0?"READ_ONLY_TEXTBOX_BINDING_OBSERVED":columnMappings>0?"READ_ONLY_GRID_COLUMN_METADATA":"INCONCLUSIVE_NO_EDIT_OFFER"):"READ_ONLY_CANDIDATES_OBSERVED")+" outer-container=DISABLED grid-edit=NOT_ATTEMPTED original-setters=NOT_CALLED change=NOT_RUN capture=NOT_RUN reload=NOT_RUN hardware=NOT_RUN";
+        if(presentTree==null)Record(inspectionEnd);
+        else{string suffix=presentTree.Suffix(limited);lock(LogLock){
+            if(ReferenceDcaPresentTree.CanAppend(logBytes,Encoding.UTF8.GetByteCount(inspectionEnd),suffix.Length))inspectionEnd+=suffix;
+            Record(inspectionEnd);
+        }}
         if(sdkStateReload)VerifyStateRestoreDisplay(editTarget,view);else if(sdkStateEdit)AttemptOriginalGridEdit(editTarget,view,inspectionHost);
     }
     static int sdkUiBoundaryEntries;
