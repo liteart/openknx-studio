@@ -44,9 +44,28 @@ enum EnrollmentKind {
     Operator,
 }
 
+// Bind the server-held ceremony to one immutable operation. Only the
+// credential verifier can create or inspect this internal selection.
+#[derive(Clone, Copy, Eq, PartialEq)]
+struct CeremonySubject {
+    kind: &'static str,
+    digest: [u8; 32],
+    expires: u64,
+}
+
+impl CeremonySubject {
+    fn property(plan: &ConfiguredPlan) -> Self {
+        Self {
+            kind: "property.v1",
+            digest: plan.digest(),
+            expires: plan.expires_at_utc_seconds(),
+        }
+    }
+}
+
 struct Pending {
     state: PasskeyAuthentication,
-    digest: [u8; 32],
+    subject: CeremonySubject,
     issued: u64,
     expires: u64,
     started: Instant,
@@ -171,12 +190,18 @@ impl RootPasskeyVerifier {
         plan: &ConfiguredPlan,
         now: u64,
     ) -> Result<RequestChallengeResponse, Error> {
+        self.begin_subject(CeremonySubject::property(plan), now)
+    }
+
+    fn begin_subject(
+        &mut self,
+        subject: CeremonySubject,
+        now: u64,
+    ) -> Result<RequestChallengeResponse, Error> {
         if self.pending.is_some() {
             return Err(Error::ChallengePending);
         }
-        let expires = now
-            .saturating_add(LIFETIME)
-            .min(plan.expires_at_utc_seconds());
+        let expires = now.saturating_add(LIFETIME).min(subject.expires);
         if now >= expires {
             return Err(Error::Expired);
         }
@@ -186,7 +211,7 @@ impl RootPasskeyVerifier {
             .map_err(|_| Error::VerificationFailed)?;
         self.pending = Some(Pending {
             state,
-            digest: plan.digest(),
+            subject,
             issued: now,
             expires,
             started: Instant::now(),
@@ -200,6 +225,15 @@ impl RootPasskeyVerifier {
         response: &[u8],
         now: u64,
     ) -> Result<RootAssertionObservation, Error> {
+        self.finish_subject(CeremonySubject::property(plan), response, now)
+    }
+
+    fn finish_subject(
+        &mut self,
+        subject: CeremonySubject,
+        response: &[u8],
+        now: u64,
+    ) -> Result<RootAssertionObservation, Error> {
         // Every submission consumes the server-held ceremony, including errors.
         let pending = self.pending.take().ok_or(Error::ChallengeUnavailable)?;
         if now < pending.issued {
@@ -208,7 +242,7 @@ impl RootPasskeyVerifier {
         if now >= pending.expires || pending.started.elapsed() >= Duration::from_secs(LIFETIME) {
             return Err(Error::Expired);
         }
-        if pending.digest != plan.digest() {
+        if pending.subject != subject {
             return Err(Error::PlanMismatch);
         }
         if response.is_empty() || response.len() > MAX_ASSERTION_BYTES {
@@ -230,7 +264,7 @@ impl RootPasskeyVerifier {
         self.credential_update_pending |= changed || verified.needs_update();
         Ok(RootAssertionObservation {
             issuer: self.issuer.clone(),
-            plan_digest: pending.digest,
+            plan_digest: pending.subject.digest,
             verified_at_utc_seconds: now,
             user_verified: true,
             credential_update_pending: self.credential_update_pending,

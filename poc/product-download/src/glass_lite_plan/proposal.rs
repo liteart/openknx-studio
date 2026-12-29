@@ -25,6 +25,7 @@ pub struct ProposalScope {
 pub struct DownloadProposal {
     record: String,
     digest: String,
+    expires_at_utc_seconds: u64,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -120,12 +121,16 @@ impl Reviewed<'_> {
         );
         Ok(DownloadProposal {
             digest: sha256(record.as_bytes()),
+            expires_at_utc_seconds: scope.expires_at_utc_seconds,
             record,
         })
     }
 }
 
 impl DownloadProposal {
+    pub fn expires_at_utc_seconds(&self) -> u64 {
+        self.expires_at_utc_seconds
+    }
     pub fn private_record(&self) -> &str {
         &self.record
     }

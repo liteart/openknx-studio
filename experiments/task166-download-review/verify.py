@@ -1,0 +1,85 @@
+"""Offline proof. Only the temporary test copy links the two experiments."""
+import hashlib
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import tomllib
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+BROKER = HERE.parent / "task153-broker"
+PRODUCT = ROOT / "poc/product-download"
+LOCK = "68dfbcf5abfb4f8d3a751102e68bdc5aa96605bc50e82e48bc4feb6837eee2e0"
+
+
+def pinned_packages(path):
+    return {(p["name"], p["version"], p.get("source"), p.get("checksum"))
+            for p in tomllib.loads(path.read_text())["package"]}
+
+
+def run():
+    if sys.platform != "darwin" or os.geteuid() == 0:
+        raise SystemExit("Run unprivileged on macOS.")
+    if not os.environ.get("KNXPROD_GLASS_LITE_FIXTURE"):
+        raise SystemExit("The registered private archive is required.")
+    with tempfile.TemporaryDirectory(prefix="task166-") as work:
+        base = Path(work)
+        for package in (BROKER, HERE.parent / "task152-passkey", PRODUCT):
+            target = base / package.relative_to(ROOT)
+            for path in [package / "Cargo.toml", package / "Cargo.lock",
+                         *(package / "src").rglob("*")]:
+                if path.is_symlink():
+                    raise ValueError("Unexpected link in proof sources")
+                if path.is_dir():
+                    continue
+                if not path.is_file() or path.stat().st_size > 512 * 1024:
+                    raise ValueError("Invalid proof input")
+                dst = target / path.relative_to(package)
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(path, dst)
+        guard = base / "experiments/task020-guard"
+        guard.mkdir()
+        for path in (HERE.parent / "task020-guard").glob("*.rs"):
+            if path.is_symlink() or not path.is_file():
+                raise ValueError("Invalid guard source")
+            shutil.copyfile(path, guard / path.name)
+        broker = base / BROKER.relative_to(ROOT)
+        with (broker / "Cargo.toml").open("a") as manifest:
+            manifest.write('\n[dev-dependencies.knx-selected-product-parser]\n'
+                           'path = "../../poc/product-download"\n'
+                           'default-features = false\n')
+            product = tomllib.loads((PRODUCT / "Cargo.toml").read_text())
+            dep = product["dependencies"]["knust"]
+            manifest.write(f'[dev-dependencies.knust]\ngit = "{dep["git"]}"\n'
+                           f'rev = "{dep["rev"]}"\ndefault-features = false\n'
+                           'features = ["dpt"]\n')
+        verifier = broker / "src/root_passkey"
+        for source in ("replacement.rs", "replacement_tests.rs"):
+            shutil.copyfile(HERE / source, verifier / source)
+        with (broker / "src/root_passkey.rs").open("a") as source:
+            source.write("\n#[cfg(test)]\nmod replacement;\n")
+        with (verifier / "tests.rs").open("a") as source:
+            source.write('\ninclude!("replacement_tests.rs");\n')
+
+        def cargo(*args):
+            subprocess.run(["cargo", *args], cwd=broker, check=True, timeout=360)
+
+        subprocess.run(["cargo", "metadata", "--offline", "--format-version", "1",
+                        "--filter-platform", "aarch64-apple-darwin"], cwd=broker,
+                       check=True, timeout=120, stdout=subprocess.DEVNULL)
+        lockfile = broker / "Cargo.lock"
+        digest = hashlib.sha256(lockfile.read_bytes()).hexdigest()
+        allowed = pinned_packages(BROKER / "Cargo.lock") | pinned_packages(PRODUCT / "Cargo.lock")
+        if pinned_packages(lockfile) - allowed:
+            raise ValueError("Unpinned dependency")
+        if digest != LOCK:
+            raise ValueError(f"Unexpected combined lock digest {digest}")
+        cargo("clippy", "--locked", "--offline", "--lib", "--tests", "--", "-D", "warnings")
+        cargo("test", "--locked", "--offline", "--lib", "root_passkey::tests::")
+
+
+if __name__ == "__main__":
+    run()
