@@ -662,3 +662,11 @@ physical download and functional verification remain outstanding.
 temporary peers. The installed property service was unchanged. The
 qualified replacement service, actual operator session and physical
 tests remain outstanding.
+
+### Plan reconstruction · 2026-12-29
+
+[Task-170](Task-170.md#technical-acceptance--2026-12-29) passed for the
+temporary reader at `2ae10debaf7bc025760e1921dfd7a239a79a3668`. The next
+review needs a schema 2 selection, matching protected product and
+material, and a fresh independent read. No new live selection, service
+or approval was created.
