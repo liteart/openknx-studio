@@ -10,6 +10,7 @@ use sha2::{Digest, Sha256};
 use std::time::{Duration, Instant};
 
 pub(crate) mod step_journal;
+pub(crate) mod successor;
 
 fn subject(proposal: &DownloadProposal) -> CeremonySubject {
     CeremonySubject {

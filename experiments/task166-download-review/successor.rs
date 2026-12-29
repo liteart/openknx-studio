@@ -1,0 +1,286 @@
+// SPDX-License-Identifier: Apache-2.0
+//! One fixed follow-up to the reviewed property operation. No IPC, device
+//! selection, installation, recovery decision or import of a stored grant.
+use super::{
+    Digest, DownloadProposal, Error, ProposalScope, Readback, RequestChallengeResponse, Reviewed,
+    RootPasskeyVerifier, Sha256,
+    step_journal::{self, StepJournal},
+};
+use crate::{assertion_store, enrollment_store, macos_config, root_passkey::unique_json};
+use nix::fcntl::{OFlag, openat};
+use nix::sys::stat::Mode;
+use serde::Deserialize;
+use std::{fs::File, io::Write, os::unix::fs::MetadataExt};
+use webauthn_rs::prelude::Passkey;
+
+const REJECT: Error = Error::ProtectedLedgerUnavailable;
+const NEXT: &str = "replacement-execution";
+const RECEIPT: &str = "replacement-assertion.json";
+
+/// Private input of the future qualified service. The caller must have
+/// separately established the previous restoration and closed route.
+#[derive(Clone, Copy)]
+pub(crate) struct Pins {
+    pub(crate) property_plan: [u8; 32],
+    pub(crate) assertion: [u8; 32],
+}
+
+// Task-153 schema 1, before replacement reviews were supported.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Spent {
+    schema: u8,
+    issuer: String,
+    enrollment_sha256: [u8; 32],
+    assertion_sha256: [u8; 32],
+    plan_digest: [u8; 32],
+    verified_at_utc_seconds: u64,
+    expires_at_utc_seconds: u64,
+    credential: Passkey,
+    physical_authorization: bool,
+}
+
+fn snapshot(parent: &File, name: &str) -> Result<Vec<u8>, Error> {
+    #[cfg(not(test))]
+    {
+        macos_config::read_checked_leaf(parent, std::ffi::OsStr::new(name))
+            .map(|value| value.as_bytes().to_vec())
+            .map_err(|_| REJECT)
+    }
+    #[cfg(test)]
+    {
+        // Same fixed filenames under a private owner-controlled test directory.
+        use std::io::Read;
+        let file = File::from(
+            openat(
+                parent,
+                name,
+                OFlag::O_RDONLY | OFlag::O_NOFOLLOW | OFlag::O_NONBLOCK | OFlag::O_CLOEXEC,
+                Mode::empty(),
+            )
+            .map_err(|_| REJECT)?,
+        );
+        let m = file.metadata().map_err(|_| REJECT)?;
+        if !m.is_file()
+            || m.mode() & 0o7777 != 0o600
+            || m.nlink() != 1
+            || m.uid() != nix::unistd::geteuid().as_raw()
+        {
+            return Err(REJECT);
+        }
+        macos_config::no_granting_acl(&file).map_err(|_| REJECT)?;
+        let mut bytes = Vec::new();
+        file.take(macos_config::MAX_CONFIGURATION_BYTES as u64 + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|_| REJECT)?;
+        if bytes.len() > macos_config::MAX_CONFIGURATION_BYTES || m.len() != bytes.len() as u64 {
+            return Err(REJECT);
+        }
+        Ok(bytes)
+    }
+}
+
+fn load(parent: &File, pins: Pins, now: u64) -> Result<RootPasskeyVerifier, Error> {
+    macos_config::ensure_no_activation_fence(parent).map_err(|_| REJECT)?;
+    let bytes = snapshot(parent, "verified-assertion.json")?;
+    if pins.property_plan == [0; 32]
+        || pins.assertion == [0; 32]
+        || <[u8; 32]>::from(Sha256::digest(&bytes)) != pins.assertion
+    {
+        return Err(REJECT);
+    }
+    let spent: Spent = unique_json(&bytes).map_err(|_| REJECT)?;
+    let mut verifier = RootPasskeyVerifier::from_record(&snapshot(parent, "config.json")?)?;
+    if spent.schema != 1
+        || spent.physical_authorization
+        || spent.plan_digest != pins.property_plan
+        || spent.assertion_sha256 == [0; 32]
+        || spent.verified_at_utc_seconds == 0
+        || spent.verified_at_utc_seconds > now
+        || spent.verified_at_utc_seconds >= spent.expires_at_utc_seconds
+        || spent.enrollment_sha256 != verifier.enrollment_sha256
+        || spent.issuer != verifier.issuer
+        || spent.credential.cred_id() != verifier.credential.cred_id()
+        || spent.credential.get_public_key() != verifier.credential.get_public_key()
+    {
+        return Err(REJECT);
+    }
+    // Keep the updated counter and backup state, never a pending challenge.
+    verifier.credential = spent.credential;
+    Ok(verifier)
+}
+
+fn fresh(parent: &File) -> Result<File, Error> {
+    let dir = File::from(
+        openat(
+            parent,
+            NEXT,
+            OFlag::O_DIRECTORY | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC | OFlag::O_RDONLY,
+            Mode::empty(),
+        )
+        .map_err(|_| REJECT)?,
+    );
+    let m = dir.metadata().map_err(|_| REJECT)?;
+    if !m.is_dir() || m.uid() != nix::unistd::geteuid().as_raw() || m.mode() & 0o7777 != 0o700 {
+        return Err(REJECT);
+    }
+    macos_config::no_granting_acl(&dir).map_err(|_| REJECT)?;
+    let mut entries = rustix::fs::Dir::read_from(&dir).map_err(|_| REJECT)?;
+    while let Some(entry) = entries.read() {
+        if !matches!(
+            entry.map_err(|_| REJECT)?.file_name().to_bytes(),
+            b"." | b".."
+        ) {
+            return Err(REJECT);
+        }
+    }
+    Ok(dir)
+}
+
+pub(crate) struct Successor<'a> {
+    parent: File,
+    directory: File,
+    lock: File,
+    verifier: RootPasskeyVerifier,
+    proposal: &'a DownloadProposal,
+    pins: Pins,
+}
+
+impl<'a> Successor<'a> {
+    #[cfg(not(test))]
+    pub(crate) fn begin(
+        pins: Pins,
+        proposal: &'a DownloadProposal,
+        now: u64,
+    ) -> Result<(Self, RequestChallengeResponse), Error> {
+        if nix::unistd::geteuid().as_raw() != 0 || nix::unistd::getegid().as_raw() != 0 {
+            return Err(REJECT);
+        }
+        let parent = macos_config::checked_directory(
+            std::path::Path::new(macos_config::CONFIGURATION)
+                .parent()
+                .ok_or(REJECT)?,
+        )
+        .map_err(|_| REJECT)?;
+        Self::start(parent, pins, proposal, now)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn synthetic(
+        parent: &File,
+        pins: Pins,
+        proposal: &'a DownloadProposal,
+        now: u64,
+    ) -> Result<(Self, RequestChallengeResponse), Error> {
+        let m = parent.metadata().map_err(|_| REJECT)?;
+        if !m.is_dir() || m.uid() != nix::unistd::geteuid().as_raw() || m.mode() & 0o7777 != 0o700 {
+            return Err(REJECT);
+        }
+        Self::start(parent.try_clone().map_err(|_| REJECT)?, pins, proposal, now)
+    }
+
+    fn start(
+        parent: File,
+        pins: Pins,
+        proposal: &'a DownloadProposal,
+        now: u64,
+    ) -> Result<(Self, RequestChallengeResponse), Error> {
+        let lock = enrollment_store::exclusive_store_lock(&parent).map_err(|_| REJECT)?;
+        let directory = fresh(&parent)?;
+        let mut verifier = load(&parent, pins, now)?;
+        let challenge = verifier.begin_replacement(proposal, now)?;
+        Ok((
+            Self {
+                parent,
+                directory,
+                lock,
+                verifier,
+                proposal,
+                pins,
+            },
+            challenge,
+        ))
+    }
+
+    pub(crate) fn finish<'p>(
+        self,
+        response: &[u8],
+        reviewed: &Reviewed<'p>,
+        scope: ProposalScope,
+        before: &Readback<'_>,
+        now: u64,
+    ) -> Result<StepJournal<'p>, Error> {
+        self.complete(response, reviewed, scope, before, now, false)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn carries_credential(&self, value: &serde_json::Value) -> bool {
+        serde_json::to_value(&self.verifier.credential).is_ok_and(|actual| &actual == value)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn interrupt<'p>(
+        self,
+        response: &[u8],
+        reviewed: &Reviewed<'p>,
+        scope: ProposalScope,
+        before: &Readback<'_>,
+        now: u64,
+    ) -> Result<StepJournal<'p>, Error> {
+        self.complete(response, reviewed, scope, before, now, true)
+    }
+
+    fn complete<'p>(
+        mut self,
+        response: &[u8],
+        reviewed: &Reviewed<'p>,
+        scope: ProposalScope,
+        before: &Readback<'_>,
+        now: u64,
+        interrupt: bool,
+    ) -> Result<StepJournal<'p>, Error> {
+        self.proposal
+            .recheck(reviewed, scope, before, now)
+            .map_err(|_| Error::PlanMismatch)?;
+        let witness = self
+            .verifier
+            .store_replacement(self.proposal, response, now, |record| {
+                use assertion_store::Error as Store;
+                // Check again under the same lock after the operator interaction.
+                load(&self.parent, self.pins, now).map_err(|_| Store::ConfigurationChanged)?;
+                let current = fresh(&self.parent).map_err(|_| Store::Unavailable)?;
+                let old = self.directory.metadata().map_err(|_| Store::Io)?;
+                let new = current.metadata().map_err(|_| Store::Io)?;
+                if (old.dev(), old.ino()) != (new.dev(), new.ino()) {
+                    return Err(Store::ConfigurationChanged);
+                }
+                #[derive(serde::Serialize)]
+                struct Receipt<'r> {
+                    schema: u8,
+                    predecessor_sha256: [u8; 32],
+                    replacement_assertion: &'r super::VerifiedAssertionRecord<'r>,
+                }
+                let bytes = serde_json::to_vec(&Receipt {
+                    schema: 1,
+                    predecessor_sha256: self.pins.assertion,
+                    replacement_assertion: record,
+                })
+                .map_err(|_| Store::RecordRejected)?;
+                if bytes.len() > macos_config::MAX_CONFIGURATION_BYTES {
+                    return Err(Store::RecordRejected);
+                }
+                let mut file = step_journal::reserve(&self.directory, RECEIPT)
+                    .map_err(|_| Store::Unavailable)?;
+                if interrupt {
+                    return Err(Store::Io);
+                }
+                file.write_all(&bytes)
+                    .and_then(|_| file.sync_all())
+                    .and_then(|_| self.directory.sync_all())
+                    .map_err(|_| Store::Io)
+            })?;
+        witness
+            .successor_journal(reviewed, scope, before, now, self.directory, self.lock)
+            .map_err(|_| REJECT)
+    }
+}

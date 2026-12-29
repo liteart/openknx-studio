@@ -84,27 +84,24 @@ fn connected_peer_runs_only_on_loopback() {
             .as_secs();
         scope.expires_at_utc_seconds = now + 90;
         let proposal = reviewed.propose_replacement(scope, &before, now).unwrap();
-        let (mut verifier, mut authenticator) = verifier_fixture();
-        let response = sign(
-            &mut authenticator,
-            verifier.begin_replacement(&proposal, now).unwrap(),
-        );
-        let reservation = private_journal_directory();
-        let parent = std::fs::File::open(reservation.path()).unwrap();
-        let directory = private_journal_directory();
-        let dir = std::fs::File::open(directory.path()).unwrap();
-        let journal = verifier
-            .synthetic_replacement(&proposal, &response, now, &parent, false)
-            .unwrap()
-            .synthetic_journal(&reviewed, scope, &before, now, &dir, None)
+        let mut fixture = SuccessorFixture::new();
+        let (pending, challenge) =
+            Successor::synthetic(&fixture.parent, fixture.pins, &proposal, now).unwrap();
+        let response = sign(&mut fixture.authenticator, challenge);
+        let journal = pending
+            .finish(&response, &reviewed, scope, &before, now)
             .unwrap();
+        assert!(crate::enrollment_store::exclusive_store_lock(&fixture.parent).is_err());
         let cancel = AtomicBool::new(mode == "cancelled");
         let report = journal.run_loopback(
             &reviewed,
             &cancel,
             knust::protocol::AuthorizeRequest::new(0x1234_abcd),
         );
-        let path = directory.path().join("loopback-terminal.json");
+        fixture.unchanged();
+        assert!(crate::enrollment_store::exclusive_store_lock(&fixture.parent).is_ok());
+        let directory = fixture.directory.path().join("replacement-execution");
+        let path = directory.join("loopback-terminal.json");
         use std::os::unix::fs::MetadataExt;
         assert_eq!(path.metadata().unwrap().mode() & 0o777, 0o600);
         let terminal: serde_json::Value =
@@ -124,7 +121,7 @@ fn connected_peer_runs_only_on_loopback() {
         assert_eq!(terminal["proposal_sha256"], proposal.digest());
         assert_eq!(terminal["physical_success"], false);
         assert_eq!(terminal["functional_effect"], "not_tested");
-        let records = journal_records(directory.path());
+        let records = journal_records(&directory);
         let attempts = records.iter().filter(|r| r["kind"] == "attempted").count();
         eprintln!("connected proof {mode}: {report:?}, {attempts} attempts");
         match mode {

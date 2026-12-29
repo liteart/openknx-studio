@@ -90,6 +90,8 @@ pub(crate) struct StepJournal<'a> {
     target: knx_selected_product_parser::glass_lite_plan::Target,
     before_sha256: String,
     proposal_sha256: String,
+    // Keep cooperating enrollment and assertion writers excluded through cleanup.
+    _successor_lock: Option<File>,
     parent: File,
     file: File,
     index: usize,
@@ -106,7 +108,7 @@ pub(crate) struct StepJournal<'a> {
     expire_at_boundary: Option<usize>,
 }
 
-fn reserve(parent: &File, name: &str) -> Result<File, JournalError> {
+pub(super) fn reserve(parent: &File, name: &str) -> Result<File, JournalError> {
     let file = openat(
         parent,
         name,
@@ -147,6 +149,22 @@ impl PersistedReplacement<'_> {
         let parent = crate::macos_config::checked_fresh_execution_journal(Path::new(DIRECTORY))
             .map_err(|_| JournalError::Unavailable)?;
         StepJournal::create(self, reviewed, scope, before, now, parent, None)
+    }
+
+    pub(super) fn successor_journal<'a>(
+        self,
+        reviewed: &Reviewed<'a>,
+        scope: ProposalScope,
+        before: &Readback<'_>,
+        now: u64,
+        parent: File,
+        lock: File,
+    ) -> Result<StepJournal<'a>, JournalError> {
+        self.recheck(reviewed, scope, before, now)
+            .map_err(JournalError::Review)?;
+        let mut journal = StepJournal::create(self, reviewed, scope, before, now, parent, None)?;
+        journal._successor_lock = Some(lock);
+        Ok(journal)
     }
 
     #[cfg(test)]
@@ -223,6 +241,7 @@ impl<'a> StepJournal<'a> {
             target: before.target,
             before_sha256,
             proposal_sha256: witness.proposal.digest().to_owned(),
+            _successor_lock: None,
             parent,
             file,
             index: 0,

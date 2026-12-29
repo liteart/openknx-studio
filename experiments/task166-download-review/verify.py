@@ -63,12 +63,12 @@ def run(connected=False):
             shutil.copyfile(HERE / source, verifier / source)
         journal = verifier / "replacement"
         journal.mkdir()
-        for source in ("step_journal.rs", "step_journal_tests.rs"):
+        for source in ("step_journal.rs", "step_journal_tests.rs", "successor.rs", "successor_tests.rs"):
             shutil.copyfile(HERE / source, journal / source)
         with (broker / "src/root_passkey.rs").open("a") as source:
             source.write("\n#[allow(dead_code)]\npub(crate) mod replacement;\n")
         with (verifier / "tests.rs").open("a") as source:
-            source.write('\ninclude!("replacement_tests.rs");\ninclude!("replacement/step_journal_tests.rs");\n')
+            source.write('\ninclude!("replacement_tests.rs");\ninclude!("replacement/step_journal_tests.rs");\ninclude!("replacement/successor_tests.rs");\n')
 
         allowed = pinned_packages(BROKER / "Cargo.lock") | pinned_packages(PRODUCT / "Cargo.lock")
         lock = LOCK
