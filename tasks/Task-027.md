@@ -751,3 +751,10 @@ without the archive. The receipt passed and ten changed cases failed.
 local fork `7c444cb48a1960e967adb744180db5b35d0ea2ee` for passive
 observation only. No physical observation ran. The execution fork and
 plan digest are unchanged.
+
+### Functional observation policy · 2026-12-29
+
+[Task-174](Task-174.md#technical-acceptance--2026-12-29) passed
+offline and with a local peer at `4c2ace151572429bf589d0f1d4abef3728af6972`. Use the
+[functional procedure](../docs/POC-C-DOWNLOAD-PLAN.md#functional-switch-observation)
+for the comparison. No physical function was tested.
