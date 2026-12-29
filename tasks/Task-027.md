@@ -1008,3 +1008,12 @@ limited live session. The private trial matched all 54 steps and the
 original five files. Its route and executable pins were synthetic.
 The preview provides no assertion or extra time. Installation, live
 access, device checks and recovery remain unverified.
+
+### Foreground connection check · 2026-12-29
+
+[Task-192](Task-192.md) at `52d2ea82d5fa1c757e2ab80bf58ee29e6d99c249` added a dedicated diagnostic
+that can test the operator connection without a review or device
+read. Disposable same-account sockets passed. The installed host
+and actual root-to-operator connection remain unqualified. A
+diagnostic and any later review each require a new socket under the
+protected lease. Never reuse or automatically remove a retained name.
