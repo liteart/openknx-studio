@@ -295,6 +295,61 @@ issuing a challenge and before durable reservation. Tests substitute a
 private directory owned by the test user. The non-test entry requires
 root and wheel. This proof does not provision files or authorize a run.
 
+### Local preparation of the review files
+
+[Task-176](../tasks/Task-176.md) adds `task176-prepare-review` to the
+temporary macOS proof. Build with the [offline verifier](#reproduce-with-the-historical-writer)
+and an explicit private `CARGO_TARGET_DIR`. Run the following command
+as the login user in a new mode 0700 directory owned by that user.
+
+```sh
+"$CARGO_TARGET_DIR/debug/task176-prepare-review" --prepare-review
+```
+
+Supply the [product and material](#protected-replacement-material)
+and `preparation.json` as private, single-link regular files with mode
+0600. The same owner must hold all three. The reader rejects granting ACLs and symbolic
+links. It accepts no path overrides or credentials and opens no connection.
+The 16 KiB limit applies separately to each JSON input. Digests use
+arrays of 32 bytes. The preparation object contains exactly these fields.
+
+| Field | Source |
+|---|---|
+| `schema` | Integer 1 |
+| `property_plan_sha256`, `property_file_sha256`, `spent_assertion_sha256` | The three predecessor pins described above |
+| `property_manifest_sha256` | Expected digest of the preceding service manifest |
+| `executable_sha256`, `executable_cdhash` | Digest and 40 hexadecimal code identity digits of the intended checker |
+| `material_sha256` | Expected digest of the complete material file |
+| `gateway`, `expires_at_utc_seconds` | IPv4 address and port as one socket address string, exclusive UTC deadline as an unsigned integer |
+| `baseline` | Independent starting sample described below |
+
+The baseline contains `individual`, `serial`, `mask`, `application` and
+`secure_required` using the material field shapes. Supply three explicit
+`"loaded"` entries in `load_states` for objects 1 through 3 in order.
+Each of the five objects in `spans` contains an unsigned integer `address`
+and a byte array `data`. Memory at the gap is never inferred.
+
+| Address in decimal | Length |
+|---:|---:|
+| 16384 | 1 |
+| 16387 | 2 |
+| 16897 | 3 |
+| 17408 | 364 |
+| 17772 | 498 |
+
+The command checks the plan, distinct starting image and review texts.
+It creates `replacement-selection.json` and then `replacement-host.json`
+exclusively and syncs each file and its directory. A failed or interrupted
+run may leave files behind. Discard that directory as a candidate and
+prepare a fresh one. Never resume from partial files.
+
+The candidate binds the expected inputs. It cannot attest their origin,
+the installed binaries, the freshness of the sample or the preceding
+operation. Keep the baseline private and outside the protected store.
+The [checker](#replacement-host-check) must independently qualify the
+protected files and a fresh sample must match before operator approval.
+No installation, challenge, assertion or programming follows preparation.
+
 ### Replacement host check
 
 [Task-172](../tasks/Task-172.md) builds `task172-replacement-check`

@@ -12,7 +12,7 @@ use crate::{assertion_store, macos_config, root_passkey::unique_json};
 use knx_selected_product_parser::glass_lite_plan::OperatorReview;
 use nix::fcntl::{OFlag, openat};
 use nix::sys::stat::Mode;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::{fs::File, io::Write, os::unix::fs::MetadataExt};
 use webauthn_rs::prelude::Passkey;
 
@@ -24,6 +24,9 @@ pub(crate) mod material;
 pub(crate) mod presentation;
 #[path = "property_history.rs"]
 mod property_history;
+
+#[path = "preparation.rs"]
+pub(crate) mod preparation;
 
 const REJECT: Error = Error::ProtectedLedgerUnavailable;
 const NEXT: &str = "replacement-execution";
@@ -40,7 +43,7 @@ pub(crate) struct Pins {
 
 /// A protected selection limits review to one precomputed proposal.
 /// It carries neither the assertion itself nor a grant.
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Selection {
     schema: u8,

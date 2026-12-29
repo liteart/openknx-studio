@@ -52,7 +52,7 @@ pub(crate) struct Prepared {
 
 // The product is larger than the configuration limit. Never relax that
 // limit for JSON. Check the exact registered bytes before invoking the parser.
-fn archive(parent: &File) -> Result<Vec<u8>, Error> {
+pub(super) fn archive(parent: &File) -> Result<Vec<u8>, Error> {
     let file = File::from(
         openat(
             parent,
@@ -110,6 +110,83 @@ pub(super) fn checked_files(
     Ok((bytes, archive(parent)?))
 }
 
+fn compile(
+    bytes: &[u8],
+    archive: &[u8],
+    cancel: &AtomicBool,
+) -> Result<(Input, Plan, Target), Error> {
+    if bytes.iter().find(|byte| !byte.is_ascii_whitespace()) != Some(&b'{') {
+        return Err(REJECT);
+    }
+    let input: Input = unique_json(bytes).map_err(|_| REJECT)?;
+    let [area, line, device] = input.individual;
+    let address = IndividualAddress::try_new(area, line, device).map_err(|_| REJECT)?;
+    if input.schema != 1
+        || !input.direct_line_confirmed
+        || input.secure_required
+        || input.operation_id == [0; 16]
+        || input.firmware_record_sha256 == [0; 32]
+    {
+        return Err(REJECT);
+    }
+    let target = Target {
+        address: address.raw(),
+        serial: input.serial,
+        mask: input.mask,
+        application: input.application,
+        secure_required: input.secure_required,
+    };
+    let [main, middle, sub] = input.group;
+    let binding = GlassLiteBinding {
+        object_ref_id: "M-0083_A-0090-13-D12F_O-0_R-51".into(),
+        object_number: 0,
+        group_address: GroupAddress::try_new(main, middle, sub).map_err(|_| REJECT)?,
+        dpt: DptType::Switch,
+        secure_required: input.secure_required,
+    };
+    let plan = build(archive, target, 3, &binding, cancel).map_err(|_| Error::PlanMismatch)?;
+    plan.review(&input.plan_sha256)
+        .map_err(|_| Error::PlanMismatch)?;
+    Ok((input, plan, target))
+}
+
+fn scope(input: &Input, gateway: SocketAddrV4, expires: u64) -> ProposalScope<'_> {
+    ProposalScope {
+        operation_id: input.operation_id,
+        gateway,
+        direct_line_confirmed: input.direct_line_confirmed,
+        installed_firmware: &input.installed_firmware,
+        firmware_record_sha256: input.firmware_record_sha256,
+        effects_record_sha256: Sha256::digest(input.effects.as_bytes()).into(),
+        recovery_record_sha256: Sha256::digest(input.recovery.as_bytes()).into(),
+        expires_at_utc_seconds: expires,
+    }
+}
+
+/// Pure local preparation. This creates no protected material, lease or authority.
+pub(super) fn proposal_from_inputs(
+    bytes: &[u8],
+    archive: &[u8],
+    gateway: SocketAddrV4,
+    expires: u64,
+    before: &Readback<'_>,
+    now: u64,
+) -> Result<DownloadProposal, Error> {
+    let (input, plan, target) = compile(bytes, archive, &AtomicBool::new(false))?;
+    if target != before.target {
+        return Err(Error::PlanMismatch);
+    }
+    let proposal = plan
+        .review(&input.plan_sha256)
+        .map_err(|_| Error::PlanMismatch)?
+        .propose_replacement(scope(&input, gateway, expires), before, now)
+        .map_err(|_| Error::PlanMismatch)?;
+    proposal
+        .operator_review(&input.effects, &input.recovery)
+        .map_err(|_| Error::PlanMismatch)?;
+    Ok(proposal)
+}
+
 impl RouteLease {
     #[cfg(test)]
     pub(crate) fn prepared_fixture(
@@ -135,35 +212,11 @@ impl RouteLease {
             return Err(REJECT);
         }
         let (bytes, archive) = checked_files(&self.parent, hash)?;
-        let input: Input = unique_json(&bytes).map_err(|_| REJECT)?;
-        let [area, line, device] = input.individual;
-        let address = IndividualAddress::try_new(area, line, device).map_err(|_| REJECT)?;
+        let (input, plan, target) = compile(&bytes, &archive, cancel)?;
         let (gateway, prior) = self.route();
-        if input.schema != 1
-            || address.to_string() != prior
-            || !input.direct_line_confirmed
-            || input.secure_required
-            || input.operation_id == [0; 16]
-            || input.firmware_record_sha256 == [0; 32]
-        {
+        if IndividualAddress::from_raw(target.address).to_string() != prior {
             return Err(REJECT);
         }
-        let target = Target {
-            address: address.raw(),
-            serial: input.serial,
-            mask: input.mask,
-            application: input.application,
-            secure_required: input.secure_required,
-        };
-        let [main, middle, sub] = input.group;
-        let binding = GlassLiteBinding {
-            object_ref_id: "M-0083_A-0090-13-D12F_O-0_R-51".into(),
-            object_number: 0,
-            group_address: GroupAddress::try_new(main, middle, sub).map_err(|_| REJECT)?,
-            dpt: DptType::Switch,
-            secure_required: input.secure_required,
-        };
-        let plan = build(&archive, target, 3, &binding, cancel).map_err(|_| Error::PlanMismatch)?;
         let prepared = Prepared {
             selection,
             input,
@@ -199,16 +252,7 @@ impl Prepared {
     }
 
     pub(crate) fn scope(&self) -> ProposalScope<'_> {
-        ProposalScope {
-            operation_id: self.input.operation_id,
-            gateway: self.gateway,
-            direct_line_confirmed: self.input.direct_line_confirmed,
-            installed_firmware: &self.input.installed_firmware,
-            firmware_record_sha256: self.input.firmware_record_sha256,
-            effects_record_sha256: Sha256::digest(self.input.effects.as_bytes()).into(),
-            recovery_record_sha256: Sha256::digest(self.input.recovery.as_bytes()).into(),
-            expires_at_utc_seconds: self.expires,
-        }
+        scope(&self.input, self.gateway, self.expires)
     }
 
     // The input schema has no field for a stored image. A trusted caller

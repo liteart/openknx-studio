@@ -12,7 +12,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 const EXECUTABLE: &str = "/Library/PrivilegedHelperTools/org.openknxstudio.replacement";
 const DENIED: Error = Error::ManifestRejected;
 
-#[derive(Deserialize)]
+#[derive(Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 struct Pins {
     schema: u8,
@@ -20,6 +20,28 @@ struct Pins {
     executable_cdhash: String,
     property_manifest_sha256: [u8; 32],
     selection_sha256: [u8; 32],
+}
+
+/// Encode the actual host schema without qualifying any installed input.
+pub(crate) fn encode_preparation(
+    executable_sha256: [u8; 32],
+    executable_cdhash: String,
+    property_manifest_sha256: [u8; 32],
+    selection_sha256: [u8; 32],
+) -> Result<Vec<u8>, Error> {
+    if property_manifest_sha256 == [0; 32] || selection_sha256 == [0; 32] {
+        return Err(DENIED);
+    }
+    let bytes = serde_json::to_vec(&Pins {
+        schema: 1,
+        executable_sha256,
+        executable_cdhash,
+        property_manifest_sha256,
+        selection_sha256,
+    })
+    .map_err(|_| DENIED)?;
+    parse_pins(&bytes)?;
+    Ok(bytes)
 }
 
 // Only a successful comparison of the protected inputs and the observed
