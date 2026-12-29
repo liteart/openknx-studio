@@ -1771,6 +1771,327 @@ namespace Task201
                 + " original_input=NOT_READ runtime_execution=NOT_RUN";
         }
 
+        static void DialogBudget(int methods, int bytes, int instructions, int sites)
+        {
+            Need(methods >= 0 && methods <= 128 && bytes >= 0 && bytes <= 65536
+                && instructions >= 0 && instructions <= 8192 && sites >= 0 && sites <= 64,
+                "DIALOG_INSPECTION_LIMIT");
+        }
+
+        static string DialogName(MetadataReader r, int token, bool field)
+        {
+            string name = field
+                ? r.GetString(r.GetFieldDefinition(MetadataTokens.FieldDefinitionHandle(token & 0xffffff)).Name)
+                : r.GetString(r.GetMethodDefinition(MetadataTokens.MethodDefinitionHandle(token & 0xffffff)).Name);
+            Need(name.Length > 0 && name.Length <= 256 && name.All(c => c >= 32), "DIALOG_NAME_LIMIT");
+            return name;
+        }
+
+        static bool DialogLocalMethod(MetadataReader r, TypeDefinitionHandle owner, int token)
+        {
+            return (token & unchecked((int)0xff000000)) == 0x06000000
+                && r.GetMethodDefinition(MetadataTokens.MethodDefinitionHandle(token & 0xffffff)).GetDeclaringType() == owner;
+        }
+
+        static void DialogStartupLimit(int count)
+        {
+            Need(count >= 0 && count <= 24, "DIALOG_STARTUP_LIMIT");
+        }
+
+        static bool DialogBackgroundWorker(MetadataReader r, Ins instruction)
+        {
+            if ((instruction.Op != OpCodes.Call && instruction.Op != OpCodes.Callvirt
+                && instruction.Op != OpCodes.Newobj)
+                || (instruction.Token & unchecked((int)0xff000000)) != 0x0a000000) return false;
+            var member = r.GetMemberReference(MetadataTokens.MemberReferenceHandle(instruction.Token & 0xffffff));
+            if (member.Parent.Kind != HandleKind.TypeReference) return false;
+            var type = r.GetTypeReference((TypeReferenceHandle)member.Parent);
+            return type.ResolutionScope.Kind == HandleKind.AssemblyReference
+                && r.GetString(type.Namespace) == "System.ComponentModel"
+                && r.GetString(type.Name) == "BackgroundWorker";
+        }
+
+        static void DialogStartupAdd(MetadataReader r, int method, Ins instruction,
+            List<Dictionary<string, object>> startup)
+        {
+            if (startup.Any(x => (string)x["method"] == Hex(method) && (int)x["offset"] == instruction.Offset)) return;
+            DialogStartupLimit(startup.Count + 1);
+            var target = MetadataTokens.EntityHandle(instruction.Token);
+            string owner, name;
+            if (target.Kind == HandleKind.MethodDefinition)
+            {
+                var definition = r.GetMethodDefinition((MethodDefinitionHandle)target);
+                owner = TypeName(r, definition.GetDeclaringType());
+                name = DialogName(r, instruction.Token, false);
+            }
+            else
+            {
+                Need(target.Kind == HandleKind.MemberReference, "DIALOG_STARTUP_TARGET_KIND");
+                var member = r.GetMemberReference((MemberReferenceHandle)target);
+                Need(member.GetKind() == MemberReferenceKind.Method
+                    && (member.Parent.Kind == HandleKind.TypeReference || member.Parent.Kind == HandleKind.TypeDefinition),
+                    "DIALOG_STARTUP_TARGET_KIND");
+                owner = TypeName(r, member.Parent);
+                name = r.GetString(member.Name);
+            }
+            Need(owner.Length > 0 && owner.Length <= 512 && name.Length > 0 && name.Length <= 256
+                && name.All(c => c >= 32), "DIALOG_NAME_LIMIT");
+            startup.Add(Obj("method", Hex(method), "name", DialogName(r, method, false),
+                "offset", instruction.Offset, "kind", instruction.Op.Name, "target", Hex(instruction.Token),
+                "target_owner", owner, "target_name", name));
+        }
+
+        static Dictionary<string, object> DialogStartupScan(PEReader pe, MetadataReader r,
+            TypeDefinitionHandle owner, int constructor, int getter, int setter, int field, int loaded, int completed)
+        {
+            var declaration = r.GetTypeDefinition(owner);
+            DialogBudget(declaration.GetMethods().Count, 0, 0, 0);
+            Need(DialogLocalMethod(r, owner, constructor) && DialogLocalMethod(r, owner, getter)
+                && DialogLocalMethod(r, owner, setter) && DialogLocalMethod(r, owner, loaded)
+                && DialogLocalMethod(r, owner, completed)
+                && new[] { constructor, getter, setter, loaded, completed }.Distinct().Count() == 5
+                && (field & unchecked((int)0xff000000)) == 0x04000000
+                && r.GetFieldDefinition(MetadataTokens.FieldDefinitionHandle(field & 0xffffff)).GetDeclaringType() == owner,
+                "DIALOG_TARGET_OWNER");
+            Need(DialogName(r, constructor, false) == ".ctor", "DIALOG_CONSTRUCTOR_IDENTITY");
+            var sites = new List<object>();
+            var startup = new List<Dictionary<string, object>>();
+            int bodies = 0, bytes = 0, instructionCount = 0;
+            bool constructorInspected = false;
+            foreach (var handle in declaration.GetMethods().OrderBy(h => MetadataTokens.GetToken(h)))
+            {
+                int token = MetadataTokens.GetToken(handle);
+                var method = r.GetMethodDefinition(handle);
+                if (method.RelativeVirtualAddress == 0) continue;
+                var block = pe.GetMethodBody(method.RelativeVirtualAddress);
+                Need(block.ExceptionRegions.Length <= 32, "EXCEPTION_LIMIT");
+                byte[] il = block.GetILBytes();
+                bytes = checked(bytes + il.Length);
+                DialogBudget(declaration.GetMethods().Count, bytes, instructionCount, sites.Count);
+                var instructions = Decode(il);
+                instructionCount = checked(instructionCount + instructions.Count);
+                DialogBudget(declaration.GetMethods().Count, bytes, instructionCount, sites.Count);
+                bodies++;
+                if (token == constructor) constructorInspected = true;
+                for (int i = 0; i < instructions.Count; i++)
+                {
+                    var current = instructions[i];
+                    bool selected = current.Token == getter || current.Token == setter || current.Token == field;
+                    bool handlerPoint = current.Token == loaded || current.Token == completed;
+                    if (handlerPoint)
+                    {
+                        Need(current.Op.OperandType == OperandType.InlineMethod
+                            || current.Op.OperandType == OperandType.InlineTok, "DIALOG_SELECTED_OPERAND");
+                        DialogStartupAdd(r, token, current, startup);
+                        if ((current.Op == OpCodes.Ldftn || current.Op == OpCodes.Ldvirtftn)
+                            && i + 1 < instructions.Count && instructions[i + 1].Op == OpCodes.Newobj)
+                        {
+                            DialogStartupAdd(r, token, instructions[i + 1], startup);
+                            if (i + 2 < instructions.Count && (instructions[i + 2].Op == OpCodes.Call
+                                || instructions[i + 2].Op == OpCodes.Callvirt))
+                                DialogStartupAdd(r, token, instructions[i + 2], startup);
+                        }
+                    }
+                    bool loadedMethod = token == loaded && (IsCall(current) || current.Op == OpCodes.Ldftn
+                        || current.Op == OpCodes.Ldvirtftn) && DialogLocalMethod(r, owner, current.Token);
+                    if (loadedMethod || DialogBackgroundWorker(r, current))
+                        DialogStartupAdd(r, token, current, startup);
+                    bool constructorMethod = token == constructor
+                        && (IsCall(current) || current.Op == OpCodes.Ldftn || current.Op == OpCodes.Ldvirtftn)
+                        && DialogLocalMethod(r, owner, current.Token);
+                    if (!selected && !constructorMethod) continue;
+                    bool isField = current.Token == field;
+                    if (selected)
+                        Need(current.Op.OperandType == (isField ? OperandType.InlineField : OperandType.InlineMethod)
+                            || current.Op.OperandType == OperandType.InlineTok, "DIALOG_SELECTED_OPERAND");
+                    Ins previous = i == 0 ? null : instructions[i - 1];
+                    bool adjacent = (current.Token == getter || current.Token == setter)
+                        && (current.Op == OpCodes.Call || current.Op == OpCodes.Callvirt)
+                        && previous != null && (previous.Op == OpCodes.Call || previous.Op == OpCodes.Callvirt)
+                        && DialogLocalMethod(r, owner, previous.Token);
+                    DialogBudget(declaration.GetMethods().Count, bytes, instructionCount, sites.Count + 1);
+                    sites.Add(Obj("method", Hex(token), "name", DialogName(r, token, false), "body_bytes", il.Length,
+                        "offset", current.Offset, "kind", current.Op.Name, "target", Hex(current.Token),
+                        "target_name", DialogName(r, current.Token, isField),
+                        "previous", adjacent ? Hex(previous.Token) : null,
+                        "previous_name", adjacent ? DialogName(r, previous.Token, false) : null));
+                }
+            }
+            Need(constructorInspected, "DIALOG_CONSTRUCTOR_BODY");
+            return Obj("owner", TypeName(r, owner), "type", Hex(MetadataTokens.GetToken(owner)),
+                "constructor", Hex(constructor), "method_count", declaration.GetMethods().Count,
+                "body_count", bodies, "sites", sites,
+                "startup", startup.OrderBy(x => (string)x["method"], StringComparer.Ordinal)
+                    .ThenBy(x => (int)x["offset"]).ToArray(), "limitations", new[] {
+                    "Only declared method bodies of the selected main dialog are inspected.",
+                    "Sites cover direct references to the selected accessors and field plus constructor calls and method pointers to methods on the same type.",
+                    "Previous calls record immediate instruction adjacency only. They do not establish argument flow or a selected view.",
+                    "Indirect targets, string literal values, event delivery and branch reachability remain unexamined.",
+                    "Original execution, active content, UI navigation, bus mediation and isolation are NOT RUN.",
+                    "Startup entries cover direct references to the two selected handlers, contiguous constructor references "
+                        + "and following call sites, same-type calls and method pointers in the loaded handler, "
+                        + "and simple BackgroundWorker member references. They do not establish event registration, delivery or effects."
+                });
+        }
+
+        static object DialogStartupObservations(PEReader pe, MetadataReader r)
+        {
+            var owner = MetadataTokens.TypeDefinitionHandle(0x46);
+            Need(TypeName(r, owner) == "Dali.DcaApp.MainDialog"
+                && r.GetTypeDefinition(owner).GetDeclaringType().IsNil, "DIALOG_OWNER_IDENTITY");
+            Method(r, 0x0600042b, "Dali.DcaApp.MainDialog..ctor");
+            Method(r, 0x06000442, "Dali.DcaApp.MainDialog.get_CommissioningView");
+            Method(r, 0x06000441, "Dali.DcaApp.MainDialog.set_ContentView");
+            Method(r, 0x0600042d, "Dali.DcaApp.MainDialog.MainDialog_Loaded");
+            Method(r, 0x06000434, "Dali.DcaApp.MainDialog.BackgroundWorker_LoadDataCompleted");
+            return DialogStartupScan(pe, r, owner, 0x0600042b, 0x06000442, 0x06000441, 0x040001a5,
+                0x0600042d, 0x06000434);
+        }
+
+        public static string SelfTestDialogStartup()
+        {
+            int passed = 0;
+            DialogBudget(128, 65536, 8192, 64); passed++;
+            foreach (int axis in new[] { 0, 1, 2, 3 })
+            {
+                int[] values = { 128, 65536, 8192, 64 }; values[axis]++;
+                Reject(() => DialogBudget(values[0], values[1], values[2], values[3]), "DIALOG_INSPECTION_LIMIT");
+                passed++;
+            }
+            DialogStartupLimit(24); passed++;
+            Reject(() => DialogStartupLimit(25), "DIALOG_STARTUP_LIMIT"); passed++;
+            for (int profile = 0; profile < 8; profile++)
+            {
+                var metadata = new MetadataBuilder();
+                metadata.AddModule(0, metadata.GetOrAddString("Owned.DialogStartup"),
+                    metadata.GetOrAddGuid(Guid.Empty), default, default);
+                metadata.AddTypeDefinition(TypeAttributes.NotPublic, default, metadata.GetOrAddString("<Module>"),
+                    default, MetadataTokens.FieldDefinitionHandle(1), MetadataTokens.MethodDefinitionHandle(1));
+                var owner = metadata.AddTypeDefinition(TypeAttributes.Public, metadata.GetOrAddString("Owned"),
+                    metadata.GetOrAddString("Dialog"), default, MetadataTokens.FieldDefinitionHandle(1),
+                    MetadataTokens.MethodDefinitionHandle(1));
+                metadata.AddTypeDefinition(TypeAttributes.Public, metadata.GetOrAddString("Owned"),
+                    metadata.GetOrAddString("Other"), default, MetadataTokens.FieldDefinitionHandle(profile == 2 ? 1 : 2),
+                    MetadataTokens.MethodDefinitionHandle(7));
+                var dependency = metadata.AddAssemblyReference(metadata.GetOrAddString("Owned.External"),
+                    new Version(1, 0, 0, 0), default, default, 0, default);
+                var background = metadata.AddTypeReference(dependency,
+                    metadata.GetOrAddString("System.ComponentModel"), metadata.GetOrAddString("BackgroundWorker"));
+                var unrelated = metadata.AddTypeReference(dependency,
+                    metadata.GetOrAddString("Owned"), metadata.GetOrAddString("Unrelated"));
+                var signature = metadata.GetOrAddBlob(new byte[] { 0x20, 0, 1 });
+                var construct = metadata.AddMemberReference(background, metadata.GetOrAddString(".ctor"), signature);
+                var run = metadata.AddMemberReference(background, metadata.GetOrAddString("RunWorkerAsync"), signature);
+                var ignored = metadata.AddMemberReference(unrelated, default, metadata.GetOrAddBlob(new byte[] { 6, 2 }));
+                var opaqueType = metadata.AddTypeSpecification(metadata.GetOrAddBlob(new byte[] { 0xff }));
+                var ignoredSpec = metadata.AddMemberReference(opaqueType, default, metadata.GetOrAddBlob(new byte[] { 6, 2 }));
+                metadata.AddFieldDefinition(FieldAttributes.Private, metadata.GetOrAddString("OwnedContent"),
+                    metadata.GetOrAddBlob(new byte[] { 6, 0x1c }));
+                var stream = new BlobBuilder(); stream.WriteInt32(0);
+                string[] names = { ".ctor", "get_View", "set_Content", "AlternateView", "Handler", "NoBody", "Other" };
+                for (int method = 0; method < names.Length; method++)
+                {
+                    byte[] body = Bytes(w => {
+                        if (method == 0 && profile != 1)
+                        {
+                            w.Write((byte)0x28); w.Write(0x06000004);
+                            w.Write((byte)0x28); w.Write(0x06000003);
+                            w.Write((byte)0xfe); w.Write((byte)0x06); w.Write(0x06000005);
+                            if (profile == 6) w.Write((byte)0x00);
+                            w.Write((byte)0x73); w.Write(0x06000001);
+                            if (profile == 7) w.Write((byte)0x00);
+                            w.Write((byte)0x28); w.Write(0x06000007);
+                            w.Write((byte)0xfe); w.Write((byte)0x06); w.Write(0x06000007);
+                        }
+                        if (method == 1 || method == 2)
+                        {
+                            w.Write((byte)(method == 1 ? 0x7b : 0x7d)); w.Write(0x04000001);
+                        }
+                        if (method == (profile == 5 ? 3 : 4))
+                        {
+                            if (profile == 5)
+                                for (int i = 0; i < 65; i++) { w.Write((byte)0x28); w.Write(0x06000003); }
+                            else
+                            {
+                                w.Write((byte)0x28); w.Write(0x06000002); w.Write((byte)0x00);
+                                w.Write((byte)0x28); w.Write(0x06000003);
+                                w.Write((byte)(profile == 4 ? 0x72 : 0xd0)); w.Write(0x04000001);
+                                w.Write((byte)0x20); w.Write(0x06000003); w.Write((byte)0x26);
+                                w.Write((byte)0x28); w.Write(0x06000004);
+                                w.Write((byte)0x73); w.Write(MetadataTokens.GetToken(construct));
+                                w.Write((byte)0x6f); w.Write(MetadataTokens.GetToken(run));
+                                w.Write((byte)0x28); w.Write(MetadataTokens.GetToken(ignored));
+                                w.Write((byte)0x28); w.Write(MetadataTokens.GetToken(ignoredSpec));
+                            }
+                        }
+                        w.Write((byte)0x2a);
+                    });
+                    stream.Align(4);
+                    int offset = stream.Count;
+                    if (body.Length < 64) stream.WriteByte((byte)((body.Length << 2) | 2));
+                    else { stream.WriteUInt16(0x3003); stream.WriteUInt16(8); stream.WriteInt32(body.Length); stream.WriteInt32(0); }
+                    stream.WriteBytes(body);
+                    metadata.AddMethodDefinition(MethodAttributes.Public, MethodImplAttributes.IL,
+                        metadata.GetOrAddString(names[method]), metadata.GetOrAddBlob(new byte[] { 0x20, 0, 1 }),
+                        method == 5 || profile == 3 && method == 0 ? -1 : offset, MetadataTokens.ParameterHandle(1));
+                }
+                var image = new BlobBuilder();
+                new ManagedPEBuilder(new PEHeaderBuilder(), new MetadataRootBuilder(metadata), stream,
+                    flags: CorFlags.ILOnly).Serialize(image);
+                using (var pe = new PEReader(ImmutableArray.Create(image.ToArray())))
+                {
+                    var reader = pe.GetMetadataReader();
+                    Action inspect = () => DialogStartupScan(pe, reader, owner, 0x06000001, 0x06000002, 0x06000003, 0x04000001, 0x06000005, 0x06000004);
+                    if (profile >= 2 && profile <= 5)
+                    {
+                        string[] codes = { "DIALOG_TARGET_OWNER", "DIALOG_CONSTRUCTOR_BODY",
+                            "DIALOG_SELECTED_OPERAND", "DIALOG_INSPECTION_LIMIT" };
+                        Reject(inspect, codes[profile - 2]); passed++; continue;
+                    }
+                    var result = DialogStartupScan(pe, reader, owner, 0x06000001, 0x06000002, 0x06000003, 0x04000001, 0x06000005, 0x06000004);
+                    var sites = ((List<object>)result["sites"]).Cast<Dictionary<string, object>>().ToArray();
+                    Need((int)result["method_count"] == 6 && (int)result["body_count"] == 5
+                        && sites.Length == (profile == 1 ? 5 : 9), "DIALOG_SELFTEST"); passed++;
+                    if (profile == 0)
+                    {
+                        Need((string)sites[1]["previous"] == "06000004"
+                            && (string)sites[1]["previous_name"] == "AlternateView"
+                            && (string)sites[2]["kind"] == "ldftn"
+                            && (string)sites[3]["kind"] == "newobj", "DIALOG_SELFTEST"); passed++;
+                        Need(sites.Where(x => (string)x["method"] == "06000005").All(x => x["previous"] == null)
+                            && (string)sites[8]["kind"] == "ldtoken"
+                            && sites.All(x => (string)x["target"] != "06000007"), "DIALOG_SELFTEST"); passed++;
+                        Reject(() => DialogStartupScan(pe, reader, owner, 0x06000001, 0x06000007,
+                            0x06000003, 0x04000001, 0x06000005, 0x06000004), "DIALOG_TARGET_OWNER"); passed++;
+                        Reject(() => DialogStartupScan(pe, reader, owner, 0x06000001, 0x06000002,
+                            0x06000002, 0x04000001, 0x06000005, 0x06000004), "DIALOG_TARGET_OWNER"); passed++;
+                        Reject(() => DialogStartupScan(pe, reader, owner, 0x06000001, 0x06000002,
+                            0x06000003, 0x04000001, 0x06000007, 0x06000004), "DIALOG_TARGET_OWNER"); passed++;
+                        var capacity = new List<Dictionary<string, object>>();
+                        for (int i = 0; i < 24; i++)
+                            DialogStartupAdd(reader, 0x06000001, new Ins { Offset = i, Token = 0x06000002,
+                                Op = OpCodes.Call }, capacity);
+                        Need(capacity.Count == 24, "DIALOG_SELFTEST"); passed++;
+                        DialogStartupAdd(reader, 0x06000001, new Ins { Offset = 0, Token = 0x06000002,
+                            Op = OpCodes.Call }, capacity);
+                        Need(capacity.Count == 24, "DIALOG_SELFTEST"); passed++;
+                        Reject(() => DialogStartupAdd(reader, 0x06000001, new Ins { Offset = 24,
+                            Token = 0x06000002, Op = OpCodes.Call }, capacity), "DIALOG_STARTUP_LIMIT"); passed++;
+                    }
+                    var startup = (Dictionary<string, object>[])result["startup"];
+                    Need(startup.Length == (profile == 0 ? 9 : profile == 1 ? 5 : profile == 6 ? 7 : 8)
+                        && startup.Count(x => (string)x["target_owner"] == "System.ComponentModel.BackgroundWorker") == 2
+                        && startup.All(x => (string)x["target_name"] != String.Empty), "DIALOG_SELFTEST"); passed++;
+                    Need(startup.Select(x => (string)x["method"] + ":" + x["offset"]).Distinct().Count() == startup.Length,
+                        "DIALOG_SELFTEST"); passed++;
+                    QueryOutputLimit(JsonSerializer.Serialize(result)); passed++;
+                    Need(JsonSerializer.Serialize(result) == JsonSerializer.Serialize(DialogStartupScan(pe, reader,
+                        owner, 0x06000001, 0x06000002, 0x06000003, 0x04000001, 0x06000005, 0x06000004)), "DIALOG_SELFTEST"); passed++;
+                }
+            }
+            return "PASS owned_dialog_startup_cases=" + passed + " original_input=NOT_READ runtime_execution=NOT_RUN";
+        }
+
         public static string Read(string path, string suppliedHash)
         {
             return ReadProfile(path, suppliedHash, 0);
@@ -1784,6 +2105,11 @@ namespace Task201
         public static string ReadViewSelection(string path, string suppliedHash)
         {
             return ReadProfile(path, suppliedHash, 2);
+        }
+
+        public static string ReadDialogStartup(string path, string suppliedHash)
+        {
+            return ReadProfile(path, suppliedHash, 3);
         }
 
         static string ReadProfile(string path, string suppliedHash, int profile)
@@ -1842,8 +2168,11 @@ namespace Task201
                     observations.Add("query", QueryObservations(pe, r));
                 if (profile == 2)
                     observations = (Dictionary<string, object>)ViewSelectionObservations(pe, r);
+                if (profile == 3)
+                    observations = (Dictionary<string, object>)DialogStartupObservations(pe, r);
                 string result = JsonSerializer.Serialize(Obj(
-                    "schema_version", 1, "operation", profile == 2 ? "static_dca_view_selection"
+                    "schema_version", 1, "operation", profile == 3 ? "static_dca_dialog_startup"
+                        : profile == 2 ? "static_dca_view_selection"
                         : profile == 1 ? "static_dca_group_query" : "static_dca_group_availability",
                     "runtime_execution", "NOT_RUN", "rights", "UNRESOLVED",
                     "inputs", new[] { Obj("filename", "MDT-DaliDcaPlus.dll",

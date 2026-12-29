@@ -13,3 +13,12 @@ if (-not ('Task201.GroupAvailabilityMetadata' -as [type])) {
 [Task201.GroupAvailabilityMetadata]::SelfTest()
 [Task201.GroupAvailabilityMetadata]::SelfTestQuery()
 [Task201.GroupAvailabilityMetadata]::SelfTestViewSelection()
+[Task201.GroupAvailabilityMetadata]::SelfTestDialogStartup()
+foreach ($selection in @(@{Query=$true;ViewSelection=$true},@{Query=$true;DialogStartup=$true},
+                         @{ViewSelection=$true;DialogStartup=$true},@{Query=$true;ViewSelection=$true;DialogStartup=$true})) {
+ $denied=$false
+ try { & (Join-Path $PSScriptRoot 'Read-GroupAvailabilityMetadata.ps1') -InputPath 'owned-not-read' -InputSha256 'owned-not-read' @selection }
+ catch { if ($_.Exception.Message -notmatch 'DCAGROUP_PROFILE:') { throw }; $denied=$true }
+ if (-not $denied) { throw 'DCAGROUP_SELFTEST_MIXED_PROFILE' }
+}
+'PASS owned_mixed_profile_cases=4 original_input=NOT_READ runtime_execution=NOT_RUN'

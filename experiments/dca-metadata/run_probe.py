@@ -48,6 +48,7 @@ EXPERIMENTS = (
     "group-availability",
     "group-query",
     "view-selection",
+    "dialog-startup",
     "sdk-address",
 )
 PINS = (
@@ -460,6 +461,109 @@ def check_view_selection(report):
         raise ProbeError("DCAPROBE_REPORT_DRIFT")
 
 
+DIALOG_STARTUP_LIMITATIONS = [
+    "Only declared method bodies of the selected main dialog are inspected.",
+    "Sites cover direct references to the selected accessors and field plus constructor calls and method pointers to methods on the same type.",
+    "Previous calls record immediate instruction adjacency only. They do not establish argument flow or a selected view.",
+    "Indirect targets, string literal values, event delivery and branch reachability remain unexamined.",
+    "Original execution, active content, UI navigation, bus mediation and isolation are NOT RUN.",
+    "Startup entries cover direct references to the two selected handlers, contiguous constructor references "
+    "and following call sites, same-type calls and method pointers in the loaded handler, and simple "
+    "BackgroundWorker member references. They do not establish event registration, delivery or effects.",
+]
+DIALOG_STARTUP_DIGEST = "190bc9d7e5e9fdcb2991e22d17bd904bdd5eb0f3a7bce1aa6e7669ed65a14ea2"
+
+
+def check_dialog_startup(report):
+    """Bind direct sites and their order to one previously examined type."""
+    def need(value):
+        if not value:
+            raise ProbeError("DCAPROBE_REPORT_SHAPE")
+
+    def method(token, prefix="06"):
+        return (type(token) is str and len(token) == 8 and token.startswith(prefix)
+                and all(c in "0123456789ABCDEF" for c in token)
+                and 0 < int(token[2:], 16) <= 32768)
+
+    def name(value):
+        return type(value) is str and 0 < len(value) <= 256 and value.isprintable()
+
+    filename, size, pin = PINS[0]
+    expected = [{"filename": filename, "bytes": size, "sha256": pin, "identity": GROUP_IDENTITY}]
+    need(type(report) is dict and report.keys() == {
+        "schema_version", "operation", "runtime_execution", "rights", "inputs", "observations",
+    })
+    need(type(report["schema_version"]) is int and report["schema_version"] == 1)
+    need(report["operation"] == "static_dca_dialog_startup" and report["runtime_execution"] == "NOT_RUN"
+         and report["rights"] == "UNRESOLVED")
+    need(json.dumps(report["inputs"], sort_keys=True) == json.dumps(expected, sort_keys=True))
+    obs = report["observations"]
+    need(type(obs) is dict and obs.keys() == {
+        "type", "owner", "constructor", "method_count", "body_count", "sites", "startup", "limitations",
+    })
+    need(obs["type"] == "02000046" and obs["owner"] == "Dali.DcaApp.MainDialog"
+         and obs["constructor"] == "0600042B" and obs["limitations"] == DIALOG_STARTUP_LIMITATIONS)
+    need(type(obs["method_count"]) is int and type(obs["body_count"]) is int
+         and 1 <= obs["body_count"] <= obs["method_count"] <= 128)
+    sites = obs["sites"]
+    need(type(sites) is list and 1 <= len(sites) <= 64)
+    prior = ("", -1)
+    definitions = {"0600042B": ".ctor", "06000447": "ToolStripButtonCommissioning_Click",
+                   "0600042D": "MainDialog_Loaded", "06000434": "BackgroundWorker_LoadDataCompleted",
+                   "06000442": "get_CommissioningView", "06000441": "set_ContentView"}
+    lengths = {}
+    toolbar = []
+    for site in sites:
+        need(type(site) is dict and site.keys() == {
+            "method", "name", "body_bytes", "offset", "kind", "target", "target_name",
+            "previous", "previous_name",
+        })
+        caller, target, kind = site["method"], site["target"], site["kind"]
+        offset, length = site["offset"], site["body_bytes"]
+        need(method(caller) and name(site["name"]) and name(site["target_name"]))
+        need(type(length) is int and 1 <= length <= 32768 and type(offset) is int and 0 <= offset < length)
+        need((caller, offset) > prior and lengths.setdefault(caller, length) == length)
+        prior = (caller, offset)
+        need(definitions.setdefault(caller, site["name"]) == site["name"])
+        if target == "040001A5":
+            need(kind in ("ldfld", "stfld", "ldflda", "ldtoken"))
+        else:
+            need(method(target) and kind in ("call", "callvirt", "newobj", "ldftn", "ldvirtftn", "ldtoken"))
+            need(caller == obs["constructor"] or target in ("06000441", "06000442"))
+        need(definitions.setdefault(target, site["target_name"]) == site["target_name"])
+        previous, previous_name = site["previous"], site["previous_name"]
+        if previous is None:
+            need(previous_name is None)
+        else:
+            need(target in ("06000441", "06000442") and kind in ("call", "callvirt")
+                 and method(previous) and name(previous_name) and offset >= 5)
+            need(definitions.setdefault(previous, previous_name) == previous_name)
+        if caller == "06000447":
+            toolbar.append((offset, target, previous))
+    need(len(lengths) <= obs["body_count"] and sum(lengths.values()) <= 65536)
+    need(toolbar == [(2, "06000442", None), (7, "06000441", "06000442")])
+    startup = obs["startup"]
+    need(type(startup) is list and 1 <= len(startup) <= 24)
+    prior = ("", -1)
+    for site in startup:
+        need(type(site) is dict and site.keys() == {
+            "method", "name", "offset", "kind", "target", "target_owner", "target_name",
+        })
+        caller, offset, target = site["method"], site["offset"], site["target"]
+        need(method(caller) and name(site["name"]) and name(site["target_owner"]) and name(site["target_name"]))
+        need(type(offset) is int and 0 <= offset < lengths.get(caller, 32768) and (caller, offset) > prior)
+        prior = (caller, offset)
+        need(definitions.setdefault(caller, site["name"]) == site["name"])
+        need(site["kind"] in ("ldftn", "ldvirtftn", "call", "callvirt", "newobj", "ldtoken"))
+        if method(target):
+            need(site["target_owner"] == obs["owner"])
+            need(definitions.setdefault(target, site["target_name"]) == site["target_name"])
+        else:
+            need(method(target, "0A") and site["kind"] in ("call", "callvirt", "newobj"))
+    if typed_digest(obs) != DIALOG_STARTUP_DIGEST:
+        raise ProbeError("DCAPROBE_REPORT_DRIFT")
+
+
 def check_sdk_address(report):
     """Validate the fixed schema and the independently observed typed report."""
     def need(value):
@@ -548,7 +652,7 @@ def run(stage_value, pwsh_value, output_value=None, *, experiment="reference-map
         raise ProbeError("DCAPROBE_EXPERIMENT")
     if sys.platform != "darwin":
         raise ProbeError("DCAPROBE_MACOS_REQUIRED")
-    group = experiment in ("group-availability", "group-query", "view-selection")
+    group = experiment in ("group-availability", "group-query", "view-selection", "dialog-startup")
     if (group or experiment == "sdk-address") and output_value is None:
         raise ProbeError("DCAPROBE_OUTPUT_PATH")
     stage = checked_path(stage_value)
@@ -567,6 +671,7 @@ def run(stage_value, pwsh_value, output_value=None, *, experiment="reference-map
         "group-availability": worker_base.parent / "dca-integration" / "Read-GroupAvailabilityMetadata.ps1",
         "group-query": worker_base.parent / "dca-integration" / "Read-GroupAvailabilityMetadata.ps1",
         "view-selection": worker_base.parent / "dca-integration" / "Read-GroupAvailabilityMetadata.ps1",
+        "dialog-startup": worker_base.parent / "dca-integration" / "Read-GroupAvailabilityMetadata.ps1",
         "reference-map": worker_base / "Read-ReferenceMetadata.ps1",
         "member-map": worker_base.parent / "dca-member-map" / "Read-MemberMetadata.ps1",
         "entrypoint-map": worker_base.parent / "dca-integration" / "Read-EntrypointMetadata.ps1",
@@ -642,6 +747,8 @@ def run(stage_value, pwsh_value, output_value=None, *, experiment="reference-map
         command = PROJECT_ID_COMMAND.rstrip() + " -Query\n"
     if experiment == "view-selection":
         command = PROJECT_ID_COMMAND.rstrip() + " -ViewSelection\n"
+    if experiment == "dialog-startup":
+        command = PROJECT_ID_COMMAND.rstrip() + " -DialogStartup\n"
     if experiment == "project-undo-manager":
         command = PROJECT_ID_COMMAND
     if experiment == "project-undo-store-provider":
@@ -668,7 +775,7 @@ def run(stage_value, pwsh_value, output_value=None, *, experiment="reference-map
     if group:
         # Count opening delimiters even inside strings before decoding.
         output = raw[1]
-        containers = 96 if experiment in ("group-query", "view-selection") else 24
+        containers = 96 if experiment in ("group-query", "view-selection", "dialog-startup") else 24
         if len(output) > 16384 or output.count(b"{") + output.count(b"[") > containers:
             raise ProbeError("DCAPROBE_OUTPUT_LIMIT")
     if experiment == "sdk-address":
@@ -687,6 +794,7 @@ def run(stage_value, pwsh_value, output_value=None, *, experiment="reference-map
                 "group-availability": "static_dca_group_availability",
                 "group-query": "static_dca_group_query",
                 "view-selection": "static_dca_view_selection",
+                "dialog-startup": "static_dca_dialog_startup",
                 "reference-map": "static_candidate_contract_map",
                 "member-map": "static_candidate_member_map",
                 "entrypoint-map": "static_dca_entrypoint_map",
@@ -718,6 +826,8 @@ def run(stage_value, pwsh_value, output_value=None, *, experiment="reference-map
         check_sdk_address(report)
     if experiment == "view-selection":
         check_view_selection(report)
+    elif experiment == "dialog-startup":
+        check_dialog_startup(report)
     elif group:
         check_group_availability(report, query=experiment == "group-query")
     if experiment in ("project-construction", "project-services", "project-providers", "project-constructors") and observed[3].get("identity") != OBJECT_MODEL_IDENTITY:
