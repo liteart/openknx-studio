@@ -55,14 +55,45 @@ impl Operator {
     }
 
     fn admit(stream: UnixStream, policy: &ExpectedOperator) -> Result<Self, Error> {
+        Self::admit_until(
+            stream,
+            policy,
+            Instant::now()
+                .checked_add(SESSION_TIMEOUT)
+                .ok_or(Error::Timeout)?,
+            None,
+        )
+    }
+
+    #[cfg(test)]
+    pub(crate) fn synthetic_until(
+        stream: UnixStream,
+        policy: &ExpectedOperator,
+        deadline: Instant,
+        cancellation: &Cancellation,
+    ) -> Result<Self, Error> {
+        Self::admit_until(stream, policy, deadline, Some(cancellation))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn fixture_deadline() -> Result<Instant, Error> {
+        Instant::now()
+            .checked_add(SESSION_TIMEOUT)
+            .ok_or(Error::Timeout)
+    }
+
+    fn admit_until(
+        stream: UnixStream,
+        policy: &ExpectedOperator,
+        deadline: Instant,
+        cancellation: Option<&Cancellation>,
+    ) -> Result<Self, Error> {
         let peer = require_operator_peer(&stream, policy)?;
         if !policy.permits_assertion(&peer) {
             return Err(Error::OperatorPeerDenied);
         }
         crate::macos_service::prepare_accepted_stream(&stream).map_err(|_| Error::Io)?;
-        let deadline = Instant::now()
-            .checked_add(SESSION_TIMEOUT)
-            .ok_or(Error::Timeout)?;
+        remaining(deadline)?;
         let mut session = Self {
             account: (peer.uid(), peer.gid()),
             stream,
@@ -70,8 +101,8 @@ impl Operator {
             #[cfg(test)]
             interrupt_receipt: false,
         };
-        let request: serde_json::Value =
-            unique_json(&session.read_body()?).map_err(|_| Error::InvalidRequest)?;
+        let request: serde_json::Value = unique_json(&session.read_body_until(cancellation)?)
+            .map_err(|_| Error::InvalidRequest)?;
         if request != serde_json::json!({"schema": 1, "operation": "begin_replacement"}) {
             return Err(Error::InvalidRequest);
         }
@@ -79,14 +110,55 @@ impl Operator {
     }
 
     fn read_body(&mut self) -> Result<Vec<u8>, Error> {
+        self.read_body_until(None)
+    }
+
+    fn read_part(
+        &mut self,
+        bytes: &mut [u8],
+        cancellation: Option<&Cancellation>,
+    ) -> Result<(), Error> {
+        let Some(cancellation) = cancellation else {
+            return read_exact(&mut self.stream, bytes, self.deadline);
+        };
+        let mut remaining_bytes = bytes;
+        while !remaining_bytes.is_empty() {
+            if cancellation.cancelled() {
+                return Err(Error::Timeout);
+            }
+            self.stream
+                .set_read_timeout(Some(
+                    remaining(self.deadline)?.min(std::time::Duration::from_millis(10)),
+                ))
+                .map_err(|_| Error::Io)?;
+            match self.stream.read(remaining_bytes) {
+                Ok(0) => return Err(Error::InvalidFrame),
+                Ok(size) => remaining_bytes = &mut remaining_bytes[size..],
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        std::io::ErrorKind::WouldBlock
+                            | std::io::ErrorKind::TimedOut
+                            | std::io::ErrorKind::Interrupted
+                    ) => {}
+                Err(_) => return Err(Error::Io),
+            }
+        }
+        if cancellation.cancelled() {
+            return Err(Error::Timeout);
+        }
+        remaining(self.deadline).map(|_| ())
+    }
+
+    fn read_body_until(&mut self, cancellation: Option<&Cancellation>) -> Result<Vec<u8>, Error> {
         let mut size = [0; 4];
-        read_exact(&mut self.stream, &mut size, self.deadline)?;
+        self.read_part(&mut size, cancellation)?;
         let len = u32::from_be_bytes(size) as usize;
         if len == 0 || len > MAX_FRAME {
             return Err(Error::InvalidFrame);
         }
         let mut body = vec![0; len];
-        read_exact(&mut self.stream, &mut body, self.deadline)?;
+        self.read_part(&mut body, cancellation)?;
         Ok(body)
     }
 
@@ -160,7 +232,7 @@ impl Cancellation {
     pub(crate) fn cancel(&self) {
         self.0.store(true, Ordering::Release);
     }
-    fn cancelled(&self) -> bool {
+    pub(crate) fn cancelled(&self) -> bool {
         self.0.load(Ordering::Acquire)
     }
 }

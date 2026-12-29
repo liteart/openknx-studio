@@ -821,9 +821,7 @@ fn replacement_handler_denies_expiry_cancel_and_changed_inputs_before_contact() 
 fn replacement_handler_composes_review_and_preserves_terminal_on_cancel_or_lost_receipt() {
     use crate::{
         operator_browser::review_client::Client,
-        operator_connection::review_channel::{
-            Cancellation, Handler, HandlerFailure, Operator, Recording,
-        },
+        operator_connection::review_channel::{Cancellation, HandlerFailure, Recording},
     };
     use knx_selected_product_parser::glass_lite_plan::ReadbackOutcome;
     use std::{
@@ -850,14 +848,40 @@ fn replacement_handler_composes_review_and_preserves_terminal_on_cancel_or_lost_
         assert_eq!(*gateway.ip(), std::net::Ipv4Addr::LOCALHOST);
         assert!(parts.next().is_none());
         let (mut fixture, lease, material, policy) = handler_material(gateway);
-        let (server, client) = review_sockets();
+        let endpoint_directory = private_journal_directory();
+        let decoy =
+            std::os::unix::net::UnixListener::bind(endpoint_directory.path().join("operator.sock"))
+                .unwrap();
+        decoy.set_nonblocking(true).unwrap();
         let cancellation = Cancellation::default();
         let signal = cancellation.clone();
         let parent = fixture.parent.try_clone().unwrap();
+        let mut endpoint = crate::macos_service::review_endpoint::Endpoint::fixture(
+            endpoint_directory.path(),
+            lease,
+            material,
+            policy,
+            cancellation,
+            Instant::now() + Duration::from_secs(110),
+        )
+        .unwrap();
+        endpoint.interrupt_receipt = outcome == "lost";
+        let client_directory = endpoint_directory.path();
         let key = &mut fixture.authenticator;
         let report = std::thread::scope(|threads| {
             let page = threads.spawn(move || {
-                let (link, ready) = Client::synthetic(client).unwrap();
+                let (link, ready) = Client::fixture_connect(
+                    client_directory,
+                    Instant::now() + Duration::from_secs(110),
+                    false,
+                )
+                .unwrap();
+                assert!(
+                    std::os::unix::net::UnixStream::connect(
+                        client_directory.join("replacement.sock")
+                    )
+                    .is_err()
+                );
                 let (submission, page) = submit_in_simulated_page(&ready, key);
                 if outcome == "cancelled" {
                     signal.cancel();
@@ -876,13 +900,18 @@ fn replacement_handler_composes_review_and_preserves_terminal_on_cancel_or_lost_
                         .is_err()
                 );
             });
-            let mut operator = Operator::synthetic(server, &policy).unwrap();
-            operator.interrupt_receipt = outcome == "lost";
-            let report = Handler::new(operator, lease, material, cancellation)
+            let report = endpoint
+                .admit()
+                .unwrap()
                 .run_loopback(knust::protocol::AuthorizeRequest::new(0x1234_abcd));
             page.join().unwrap();
             report
         });
+        assert_eq!(
+            decoy.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+        assert!(endpoint_directory.path().join("replacement.sock").exists());
         assert!(
             report
                 .sampling

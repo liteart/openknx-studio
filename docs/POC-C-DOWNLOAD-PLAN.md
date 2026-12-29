@@ -493,6 +493,31 @@ processes by the normal privilege checks is tested separately. The
 test makes no connection to the installed endpoint. The installed
 property service still has no replacement operation.
 
+### Dedicated replacement endpoint
+
+[Task-178](../tasks/Task-178.md) routes the replacement browser only
+to `replacement.sock` in the fixed protected operator directory.
+The property client keeps `operator.sock`. There is no fallback, path
+argument or environment override. The normal client verifies the root
+service peer before sending its first frame. An unavailable or untrusted
+endpoint ends the attempt without sending a command.
+
+The connected test creates a private directory with a property listener
+and a separate one-use replacement listener. It checks the lease, the
+selected account and prepared inputs, binds exclusively, applies the
+existing native socket ACL policy and checks the socket identity.
+It closes admission on the first accepted connection, before reading
+the command. An invalid or stalled request cannot create a second
+admission window. The original deadline, session cap and selection
+expiry limit admission. Cancellation also stops an incomplete frame.
+
+The test uses the real client connection and frame exchange, with a
+test-only same-account peer policy. It checks the kernel credentials
+and the native ACL on a socket owned by the test user. It cannot
+prove access across different UIDs. The test directory and both
+listeners are confined to the synthetic proof. Nothing installs,
+starts or changes a service. The check-only helper has no listener.
+
 ### One-use replacement browser
 
 [Task-169](../tasks/Task-169.md) builds a separate macOS client inside

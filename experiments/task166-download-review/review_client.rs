@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 //! One service-side challenge per operator bridge. No caller-supplied plan.
 use super::{
-    Error, MAX_COMMAND, SOCKET, connect_service, exchange, geteuid, json, read_exact, remaining,
+    Error, MAX_COMMAND, connect_service, exchange, geteuid, json, read_exact, remaining,
     require_root_server, unique_json, write_all,
 };
+
+pub(crate) const REPLACEMENT_SOCKET: &str =
+    "/private/var/db/org.openknxstudio.operator/replacement.sock";
 use std::{
     net::Shutdown,
     os::unix::net::UnixStream,
@@ -26,11 +29,16 @@ impl Client {
         if geteuid().as_raw() == 0 {
             return Err(Error::OperatorRequired);
         }
-        let stream = connect_service(
-            Path::new(SOCKET),
-            deadline.min(Instant::now() + Duration::from_secs(2)),
-        )?;
-        if !trusted_service(&stream) {
+        Self::connect_at(Path::new(REPLACEMENT_SOCKET), deadline, trusted_service)
+    }
+
+    fn connect_at(
+        path: &Path,
+        deadline: Instant,
+        trusted: impl FnOnce(&UnixStream) -> bool,
+    ) -> Result<(Self, Vec<u8>), Error> {
+        let stream = connect_service(path, deadline.min(Instant::now() + Duration::from_secs(2)))?;
+        if !trusted(&stream) {
             return Err(Error::ServiceUnavailable);
         }
         Self::start(stream, deadline)

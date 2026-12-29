@@ -93,6 +93,9 @@ features = ["rt", "net", "time"]
     verify.copy_review_source("review_channel.rs", broker / "src/operator_connection/review_channel.rs")
     with (broker / "src/operator_connection.rs").open("a") as target:
         target.write("\n#[allow(dead_code)]\npub(crate) mod review_channel;\n")
+    verify.copy_review_source("review_endpoint.rs", broker / "src/macos_service/review_endpoint.rs")
+    with (broker / "src/macos_service.rs").open("a") as target:
+        target.write("\n#[cfg(test)]\npub(crate) mod review_endpoint;\n")
     # Only the explicitly connected rehearsal includes tests that bind real
     # ephemeral loopback TCP or create UnixStream software pairs.
     browser = broker / "src/operator_browser"
@@ -103,6 +106,29 @@ features = ["rt", "net", "time"]
                      '        Self::start(stream, Instant::now() + super::LIFETIME)\n    }\n'
                      '    pub(super) fn synthetic_until(stream: UnixStream, deadline: Instant) -> Result<(Self, Vec<u8>), Error> {\n'
                      '        Self::start(stream, deadline)\n    }\n}\n')
+    with (browser / "review_client.rs").open("a") as source:
+        source.write("""
+#[cfg(test)]
+impl Client {
+    pub(crate) fn fixture_connect(directory: &Path, deadline: Instant, require_root: bool) -> Result<(Self, Vec<u8>), Error> {
+        use std::os::unix::fs::MetadataExt;
+        let metadata = std::fs::symlink_metadata(directory).map_err(|_| Error::ServiceUnavailable)?;
+        if !metadata.is_dir() || metadata.uid() != geteuid().as_raw() || metadata.mode() & 0o7777 != 0o700 {
+            return Err(Error::ServiceUnavailable);
+        }
+        let file = std::fs::File::open(directory).map_err(|_| Error::ServiceUnavailable)?;
+        crate::macos_config::no_granting_acl(&file).map_err(|_| Error::ServiceUnavailable)?;
+        let leaf = Path::new(REPLACEMENT_SOCKET).file_name().ok_or(Error::ServiceUnavailable)?;
+        let path = directory.join(leaf);
+        Self::connect_at(&path, deadline, |stream| {
+            if require_root { trusted_service(stream) } else {
+                crate::macos_peer::inspect_peer(stream).is_ok_and(|peer|
+                    peer.uid() == geteuid().as_raw() && peer.gid() == nix::unistd::getegid().as_raw())
+            }
+        })
+    }
+}
+""")
     with (browser / "review_browser.rs").open("a") as source:
         source.write('\n#[cfg(test)]\n#[path = "review_browser_tests.rs"]\nmod transport_tests;\n')
     bootstrap = browser / "bootstrap.rs"
@@ -122,8 +148,9 @@ features = ["rt", "net", "time"]
     with (journal / "step_journal.rs").open("a") as src:
         src.write("\npub(crate) mod connected;\n")
     shutil.copyfile(verify.HERE / "connected_tests.rs", journal / "connected_tests.rs")
+    verify.copy_review_source("endpoint_tests.rs", journal / "endpoint_tests.rs")
     with (journal.parent / "tests.rs").open("a") as src:
-        src.write('\ninclude!("replacement/connected_tests.rs");\n')
+        src.write('\ninclude!("replacement/connected_tests.rs");\ninclude!("replacement/endpoint_tests.rs");\n')
     return pinned / "Cargo.lock"
 
 
