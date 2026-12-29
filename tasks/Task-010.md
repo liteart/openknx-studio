@@ -9,7 +9,7 @@ Initialize and display the unchanged original MDT DCA
 | Field | Value |
 |---|---|
 | Task ID | Task-010 |
-| Status | In progress |
+| Status | Blocked |
 | Stage | PoC |
 | Priority within stage | P0 |
 | Component / Git project | knx-editor / poc/dca-host (C#/.NET) |
@@ -40,9 +40,9 @@ The current SDK context/device probe boundaries are recorded in
 
 ## Acceptance Criteria
 
-- [ ] AC-001: The original vendor window/control renders and remains responsive to a benign UI action.
+- [x] AC-001: The original vendor window/control renders and remains responsive to a benign UI action.
 - [ ] AC-002: A recording/log identifies the original package hash and clean-machine environment.
-- [ ] AC-003: Assembly loading alone is not reported as UI success.
+- [x] AC-003: Assembly loading alone is not reported as UI success.
 
 ## Dependencies to Other Tasks
 
@@ -77,8 +77,8 @@ No configuration persistence, DALI commissioning, firmware update, or general DC
 
 ## Risks and Blockers
 
-The original DCA initialized and rendered on Windows host 192.168.1.60, the dev
-host without ETS; 192.168.1.94 is the ETS source/provisioning host and was not the
+The original DCA initialized and rendered on the Windows development
+host. The separate ETS provisioning host was never the
 runtime host. Simon previously reported that the visible UI interacted and
 dialogs opened. The available machine inventory is limited to selected roots,
 registry entries, named services and processes; it does not establish absence of
@@ -86,11 +86,74 @@ all ETS components. Task011 qualified one bounded offline application context;
 the original ETS selector and physical device identity were not qualified.
 Latest run `dca012a13301` restored a synthetic offline value into the
 original UI and closed with exit 0, but this is not a human interaction test,
-accepted configuration, or device qualification. Network isolation, descendant
-containment, and absence of direct vendor network paths remain unproven. No live
+accepted configuration, or device qualification. Network isolation, existing service
+access and absence of direct vendor network paths remain unproven. No live
 device connection or hardware test is claimed. See the latest checkpoint below.
 
 ## Completion Record
+
+### Remaining work — 2026-12-29
+
+Task-009 and Task-011 are accepted. AC-001 and AC-003 are supported for
+the original reference control. AC-002 and DR-004 still lack a qualified
+Windows environment. The earlier automatic approval review rejected the
+original runtime start while its isolation was unverified. No new vendor,
+Windows, firewall or device operation was attempted.
+
+**TEST-001 — PASS for the automated interaction.** The [Task-012](Task-012.md)
+run `dca012e12701` records genuine UI creation and rendering, an in-memory
+fixture edit through the original WPF text box, Enter and Tab, validated
+cell and row commits, matching SDK readback without a direct setter, a normal
+window close and exit zero. No device write was selected. This meets the
+integration alternative for a benign UI action. The owner's separate report
+of responsive dialogs remains historical. Assembly load and automated
+restore alone do not establish responsiveness.
+
+The SHA-256 pins for the log and source audit match Task-012. For each
+audited source path, the SHA-256 of `git show <commit>:experiments/<path>`
+matches the corresponding private audit entry for these two runs.
+
+| Windows run | Matching later editor revision | Files |
+|---|---|---|
+| `dca012e12701` | `2f56e6a99af404b4b379d9e04db5593e81d0c1e0` | 15/15 |
+| `dca012a13301` | `61a5314c588f496c42d1c6ac33d36f46edbf932f` | 17/17 |
+
+The separate intermediate capture `dca012c12801` has a different audited
+source set. Neither `433ae95` nor `26bdef1` matches every file in that
+capture. It is excluded from this commit attribution and acceptance proof.
+
+**TEST-002 — INCONCLUSIVE.** The November inventory (SHA-256
+`1d9fa1934594554b12fa747568844f10803f0eb39e118d1b5ccf78a2dbf32dca`)
+checks selected roots, services and registry entries. The later
+[process tests](../experiments/dca-constructor/TASK013-PROCESS-CONTAINMENT.md)
+prove a bounded job limit for the owned host. They cannot establish that
+the original session lacked ETS or access to its services.
+
+**TEST-003 — partial.** Two profile admission negatives and the local
+policy tests pass. The [late CvNext denial](../experiments/dca-constructor/TASK010-RUNTIME-DEPENDENCY-NEGATIVE.md)
+has not run on the original Windows import path. The latest build report
+hash matches and records no vendor execution.
+
+Next, establish a clean Windows guest with no ETS service access and
+verify the isolation controls described in [Task-013](Task-013.md).
+Bind the package and dependency pins, installation and service inventory,
+network observations and UI lifecycle to that session. Collect a separate
+named dependency denial before any UI creation. No live bus test is needed.
+
+Checks passed on macOS arm64 at `efa414fd664868acab5f8bd473cffc695e5dda98`
+with PowerShell 7.6.7 and Rust 1.99.1. Two owned policy tests and 56 root
+workspace tests passed. Private logs are in `private/evidence/open-tasks-20261229/`
+under `010.log` and `010-confirmed.log`.
+
+```sh
+python3 -B private/evidence/open-tasks-20261229/verify_ui_sources.py
+python3 -B -m unittest discover -s experiments/dca-constructor -p test_runtime_dependency_negative.py -v
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked --offline -- -D warnings
+cargo test --workspace --locked --offline
+```
+
+### Earlier evidence
 
 ### Windows negative build attempt — 2026-11-13
 
@@ -137,11 +200,11 @@ absence of UI remain NOT RUN. TEST-003 and task acceptance remain open.
 
 | Field | Current value |
 |---|---|
-| Implementation / report status | In progress; original UI clean-close and state-restore display evidence exist; Task010 clean-machine, network-isolation, responsive human interaction, and direct-vendor-path evidence remain incomplete |
+| Implementation / report status | Blocked on clean Windows isolation and the late dependency test |
 | Source commit(s) | Source89 baseline `09cd05bf19636bb872f0c11ae24798a32d3f7c68`; latest Task012 restore host based on `26bdef14b3518746f51caf3efdc416dae6156a14` with audited uncommitted source (`source-audit.json` SHA-256 `a2bf71cfde34741b44d63540ceab6614a532c37d6b0f78d3bdb48e4f503c0d61`) |
 | Tests executed | Source89 original UI/clean close PASS; owned Windows suite 423 cases PASS; two missing-profile negatives PASS; `dca012a13301` original UI restore/display/close and child exit 0 PASS for synthetic fixture; limited ETS inventory found no selected install roots, registry entries, named services or processes; comprehensive clean-host audit and network isolation NOT ESTABLISHED |
 | Evidence location | `private/evidence/task010-sdk-wrapper/iteration01/run-56aa362ec007`; `run-60e2151ed943`; `missing-original89-a15c9e8376d2`; latest `run-dca012a13301` (private Windows log SHA-256 `f00fb9605f0ebef5ec04626a5dd47c73f3f176b5319714d17ea316eef572ac03`); inventory `private/evidence/task010-readiness/windows-clean-readiness02-stdout.txt` |
-| Acceptance criteria met | AC-001 render and clean close observed; manual interaction remains user-reported historical evidence and is not reproduced by the automated restore. AC-002 exact per-file pins and limited host inventory recorded, but complete clean-machine condition NOT ESTABLISHED. AC-003 fail-closed profile admission negatives PASS; late runtime dependency-resolution negative NOT RUN. Full task acceptance pending. |
+| Acceptance criteria met | AC-001 and AC-003 for the bounded UI observation. AC-002 remains open. |
 | Technical outcome | Original DCA rendered and closed cleanly in `dca012a13301`; it displayed a synthetic restored value. Task011 qualified the bounded offline application context; physical device identity and runtime/network isolation are not established. |
 | Gate outcome, when applicable | Not evaluated |
 | Reviewer | Independent agent review of Source88 and Source89 fixes completed; maintainer acceptance pending |
@@ -173,7 +236,7 @@ source-audit01/02 and run-b904e7ac1263 (owned failure, original NOT_RUN),
 run-7ce94a6f3182 (owned PASS, original wrapper FAIL_EMPTY_COLLECTION). The next
 step is the genuine typed collection-attachment operation for this explicit
 offline fixture. No fabricated SDKProject, device or collection entry is supplied.
-Task010 remains In progress; Initialize/UI/hardware NOT_RUN.
+At this checkpoint initialization, UI and hardware were NOT RUN.
 
 
 ### SDK context and root follow-up checkpoints
@@ -682,7 +745,7 @@ the source audit is the Source89 audit above.
 ### Latest original UI state-restore observation — 2026-11-03
 
 Task012's fresh Windows run `dca012a13301` is also relevant to Task010's original
-UI evidence. It ran on `192.168.1.60` (dev host without ETS); `192.168.1.94` was
+UI evidence. The development host ran the test. The separate ETS host was
 used as source/provisioning only. Its source audit records base commit
 `26bdef14b3518746f51caf3efdc416dae6156a14` plus audited uncommitted source; the
 audit file is `private/evidence/task010-sdk-wrapper/iteration01/run-dca012a13301/source-audit.json`.
@@ -698,9 +761,9 @@ used automated restore, not human UI input, and does not prove accepted project
 configuration or a product/device match.
 
 The 2026-11-02 inventory in `private/evidence/task010-readiness/windows-clean-readiness02-stdout.txt`
-was a bounded name/root check only. The DCA contract still records SDK internals,
-network paths and descendants as `NOT_CONTAINED`; selected body inspection is not
-a whole-runtime isolation proof. Therefore DR-004 remains NOT ESTABLISHED and
-Task010 remains In progress. Direct vendor network behavior, a comprehensive ETS
-absence audit, the late missing-runtime-dependency negative, and Task010's
-responsive benign human interaction proof remain unresolved.
+was a bounded name/root check only. The earlier record classified SDK internals,
+network paths and descendants as `NOT_CONTAINED`. The newer job evidence covers
+processes only. DR-004 remains NOT ESTABLISHED and
+the earlier run left open direct vendor network behavior, a comprehensive ETS
+absence audit and the late missing-runtime-dependency negative. The
+automated interaction is evaluated in the December record above.
