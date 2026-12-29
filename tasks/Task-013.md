@@ -264,3 +264,13 @@ observations failed evidence checks. Both original entry guards still
 refused. This separates routing evidence from the direct diagnostic.
 It does not establish original UI behavior or isolation. AC-001 and
 AC-002 remain open.
+
+### Availability query effects · 2026-12-29
+
+[Task-205](Task-205.md) at `66077f9c89fdb546fcd0a2235f57f73bd93d19c5` documents
+[the direct calls and exception coverage](../docs/DCA-GROUP-AVAILABILITY.md#direct-effects-of-the-selected-query).
+The manager can update its cache. The selected handler, busy getter,
+availability getter and inspected SDK wrapper have no local exception
+regions. An original callback and its denial still require positive
+runtime attribution. A direct SDK call or a disabled control cannot
+meet AC-002. Neither entry guard changed.
