@@ -72,6 +72,7 @@ Prove the end-to-end KNXPROD-to-device chain on the approved reference device, w
 - [Task-188](Task-188.md) exercises the recorded device plan through a single protected simulated dispatch and fresh comparison.
 - [Task-189](Task-189.md) requires a complete pinned writer journal for the independent After check.
 - [Task-190](Task-190.md) connects one admitted device review to a foreground dispatcher with independent completion evidence.
+- [Task-191](Task-191.md) supports an offline preview of the exact prepared device review.
 
 **Required phase gate:** None; execute only satisfied prerequisites and approved lab actions.
 
