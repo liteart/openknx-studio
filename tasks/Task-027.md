@@ -121,15 +121,44 @@ The consumed property grant cannot authorize this download.
 uses the new pin. Reproducing the original TEST-003 above requires editor
 `3b26967` and the original Task-021 fork.
 
-The private review reused the pinned Task-158 trace checks and the Task-025
-sparse address and association checks. The earlier trace gives a six-byte
-serial with matching manufacturer prefix. Require the same serial on a
-fresh physical read. The former object 0 operated blinds. Never transfer its
-old address to the new switch output. The earlier linked switch and the
-home automation ceiling light use different addresses. Confirm the intended
-recipients before binding. A temporary one-link image removes the other
-associations, including blind control and temperature reporting. Record
-these effects and verify the restore source with the operator.
+Historical evidence and the complete list of affected bindings belong in
+the private operation record. Verify the actual device, intended recipients,
+other affected functions and the recovery source before a physical run.
 
 This review supplied no live identity, new operation grant or executor.
 The hardware tests remain blocked. Task-028 remains closed.
+
+### Readback comparison and selected offline rehearsal · 2026-12-29
+
+Editor `c462bf79875cf8aa39743251e3caa7aa1ae097db`, local fork
+`a494c9e1d3c4fcf6ca27aa04cdf2f898380061f0`, macOS 27.2.1 arm64,
+Rust 1.99.1. The [current reproduction commands](../docs/POC-C-DOWNLOAD-PLAN.md#reproduction)
+passed including formatting, Clippy, 85 tests with private fixtures,
+three in-memory peer tests, scope and whitespace checks. Independent
+static review passed for this offline increment.
+
+`Reviewed::compare_readback` checks identity and three load states. It
+requires all five ordered spans (868 bytes). Unknown states and incomplete
+or shifted spans are errors. The test separately changes every selected
+byte. A matching starting state stops the peer before unload. The final
+comparison uses the peer's storage, including the two table counts and
+the association itself. The simulator reads unwritten cells as zeros.
+Its supplied identity and memory are synthetic, with no claim about the
+physical device. The plan and sparse image have separate digests. The
+image uses the ASCII domain `glass_lite_sparse_image.v1`, NUL and the five
+address/length/data records. Each address and length is unsigned 16-bit
+big-endian. Identity and states remain separate evidence.
+
+An additional rehearsal passed the same three tests with private inputs
+and a fresh plan digest. The private input inventory, comparison results,
+plan and image digests remain outside the source repository. No external
+evidence parser was added as a product dependency.
+
+The read-only fork examples were built with `--locked --offline --no-default-features --features dpt`.
+All three default invocations stayed offline. The same flags with
+`cargo test`, `--example readonly_connected_property --example readonly_memory_snapshot --example readonly_tunnel_capacity -- --test-threads=1`
+passed 30 synthetic tests on loopback.
+
+Physical TEST-001 and TEST-002 remain NOT RUN. An authenticated download
+executor, fresh before-state, operation-specific approval, controlled
+recovery and actual functional observations are still required.
