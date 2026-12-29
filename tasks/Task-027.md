@@ -124,9 +124,9 @@ by the backend or dispatched.
 
 1. Qualify the [foreground host](Task-196.md) and the operator tools
    identified by [Task-197](Task-197.md). The [Task-177](Task-177.md)
-   helper remains diagnostic. An authorized installation, protected
-   input placement, cross-account verification and reconciliation of
-   the retained endpoint are still required.
+   helper remains diagnostic. The [owner installation and static checks](#owner-installation-and-static-checks--2026-12-29)
+   passed. Protected input placement, cross-account verification and
+   reconciliation of the retained endpoint are still required.
    The property service and spent assertion cannot be reused.
 2. Confirm actual device access and acceptable session timing. Refresh
    the direct route, identity and differing starting image under one
@@ -1101,3 +1101,36 @@ host or access to the protected operator store. Follow the
 Owner installation, installed checks, fresh data selection, placement,
 cross-account and timing evidence, the physical approval and both
 hardware tests remain open.
+
+### Owner installation and static checks · 2026-12-29
+
+The owner explicitly approved the Task-200 product with SHA-256
+`ac72c4f6a365b0d0fcb7adf8ec412dc21a753603715f26b719f0a0e0a1e9f8b1`
+and reported completing the installation personally. Before handoff
+the ordinary account ran the [exact inventory check](Task-200.md#technical-acceptance--2026-12-29)
+again, verified the parent metadata and absence of all three targets,
+and rehashed the product. The operator installation is separate from
+the preparer's completed offline acceptance.
+
+At 21:29:04 UTC a non-root observer checked
+`org.openknxstudio.operator.development.replacement` using
+`pkgutil --pkg-info` and `pkgutil --files`. Its version 0.0.0 receipt
+recorded 21:28:29 UTC and only the three expected helper leaves.
+`/bin/ls -ldne`, Python `lstat` and SHA-256, `codesign --verify --strict`,
+`codesign --display --verbose=4 --entitlements -`, `lipo -archs` and
+`otool -L` confirmed each fixed arm64 image. All had one link,
+root/wheel ownership and mode 0755. All three SHA-256 values and
+CDHashes matched the retained Task-200 inventory. File identities and
+SHA-256 values were checked before and after code inspection.
+No entitlements were returned. Each linked only
+four system libraries. The helper directory retained mode 01755.
+The other two checked parent modes remained 0755. All three directories
+were root/wheel with no listed ACL entries.
+
+The private Task-166 logs are `200-ready.log`
+(`bf77de9b20403f4d109a5ea0a10f75ad3ed6dba677f630f203a1ada108c07eeb`)
+and `200-installed.log`
+(`b3d97b69eb845c7ccd5c86f7f24a503f7eec302061f740784f00c3b5d6584ae9`).
+The checks ran no installed program and accessed no protected material
+or device. Placement, installed execution, operator admission, timing,
+fresh physical evidence and authorization remain open.
