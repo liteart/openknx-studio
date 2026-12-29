@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 //! One service-side challenge per operator bridge. No caller-supplied plan.
 use super::{
-    Error, LIFETIME, MAX_COMMAND, SOCKET, connect_service, exchange, geteuid, json, read_exact,
-    remaining, require_root_server, unique_json, write_all,
+    Error, MAX_COMMAND, SOCKET, connect_service, exchange, geteuid, json, read_exact, remaining,
+    require_root_server, unique_json, write_all,
 };
 use std::{
     net::Shutdown,
     os::unix::net::UnixStream,
     path::Path,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 pub(crate) fn trusted_service(stream: &UnixStream) -> bool {
@@ -22,25 +22,21 @@ pub(crate) struct Client {
 }
 
 impl Client {
-    pub(super) fn connect() -> Result<(Self, Vec<u8>), Error> {
+    pub(super) fn connect(deadline: Instant) -> Result<(Self, Vec<u8>), Error> {
         if geteuid().as_raw() == 0 {
             return Err(Error::OperatorRequired);
         }
-        let deadline = Instant::now() + Duration::from_secs(2);
-        let stream = connect_service(Path::new(SOCKET), deadline)?;
+        let stream = connect_service(
+            Path::new(SOCKET),
+            deadline.min(Instant::now() + Duration::from_secs(2)),
+        )?;
         if !trusted_service(&stream) {
             return Err(Error::ServiceUnavailable);
         }
-        Self::start(stream)
+        Self::start(stream, deadline)
     }
 
-    #[cfg(test)]
-    pub(crate) fn synthetic(stream: UnixStream) -> Result<(Self, Vec<u8>), Error> {
-        Self::start(stream)
-    }
-
-    fn start(mut stream: UnixStream) -> Result<(Self, Vec<u8>), Error> {
-        let deadline = Instant::now().checked_add(LIFETIME).ok_or(Error::Timeout)?;
+    fn start(mut stream: UnixStream, deadline: Instant) -> Result<(Self, Vec<u8>), Error> {
         let ready = exchange(
             &mut stream,
             &json!({"schema":1,"operation":"begin_replacement"}),
@@ -57,6 +53,21 @@ impl Client {
         {
             return Err(Error::InvalidReply);
         }
+        let expires = ready["expires_at_utc_seconds"]
+            .as_u64()
+            .ok_or(Error::InvalidReply)?;
+        // Sample monotonic time first so the wall-clock conversion cannot
+        // extend the effective service deadline through sampling latency.
+        let sampled = Instant::now();
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|_| Error::Timeout)?;
+        let until_expiry = Duration::from_secs(expires)
+            .checked_sub(now)
+            .filter(|duration| !duration.is_zero())
+            .ok_or(Error::Timeout)?;
+        let deadline = deadline.min(sampled.checked_add(until_expiry).ok_or(Error::Timeout)?);
+        remaining(deadline)?;
         let body = serde_json::to_vec(&ready).map_err(|_| Error::InvalidReply)?;
         Ok((
             Self {
@@ -66,6 +77,10 @@ impl Client {
             },
             body,
         ))
+    }
+
+    pub(super) fn deadline(&self) -> Instant {
+        self.deadline
     }
 
     pub(crate) fn finish(mut self, body: &[u8]) -> Result<Vec<u8>, Error> {

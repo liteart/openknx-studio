@@ -90,13 +90,30 @@ version = "=1.54.1"
 default-features = false
 features = ["rt", "net", "time"]
 """)
-    for parent, name in (("operator_connection", "review_channel"), ("operator_browser", "review_client")):
-        src = verify.HERE / (name + ".rs")
-        if src.is_symlink() or not src.is_file() or src.stat().st_size > 65536:
-            raise ValueError("Invalid review channel source")
-        shutil.copyfile(src, broker / "src" / parent / src.name)
-        with (broker / "src" / (parent + ".rs")).open("a") as target:
-            target.write(f"\n#[allow(dead_code)]\npub(crate) mod {name};\n")
+    verify.copy_review_source("review_channel.rs", broker / "src/operator_connection/review_channel.rs")
+    with (broker / "src/operator_connection.rs").open("a") as target:
+        target.write("\n#[allow(dead_code)]\npub(crate) mod review_channel;\n")
+    # Only the explicitly connected rehearsal includes tests that bind real
+    # ephemeral loopback TCP or create UnixStream software pairs.
+    browser = broker / "src/operator_browser"
+    verify.copy_review_source("review_browser_tests.rs", browser / "review_browser_tests.rs")
+    with (browser / "review_client.rs").open("a") as source:
+        source.write('\n#[cfg(test)]\nimpl Client {\n'
+                     '    pub(crate) fn synthetic(stream: UnixStream) -> Result<(Self, Vec<u8>), Error> {\n'
+                     '        Self::start(stream, Instant::now() + super::LIFETIME)\n    }\n'
+                     '    pub(super) fn synthetic_until(stream: UnixStream, deadline: Instant) -> Result<(Self, Vec<u8>), Error> {\n'
+                     '        Self::start(stream, deadline)\n    }\n}\n')
+    with (browser / "review_browser.rs").open("a") as source:
+        source.write('\n#[cfg(test)]\n#[path = "review_browser_tests.rs"]\nmod transport_tests;\n')
+    bootstrap = browser / "bootstrap.rs"
+    source = bootstrap.read_text()
+    marker = "#[cfg(test)]\nmod tests {"
+    if source.count(marker) != 1:
+        raise ValueError("Unexpected bootstrap test module")
+    accessor = ('#[cfg(test)]\nimpl Bootstrap {\n'
+                '    pub(crate) fn fixture_path(&self) -> PathBuf {\n'
+                '        self.directory.join("bootstrap.html")\n    }\n}\n')
+    bootstrap.write_text(source.replace(marker, accessor + marker))
     module = journal / "step_journal"
     module.mkdir()
     shutil.copyfile(verify.HERE / "connected.rs", module / "connected.rs")

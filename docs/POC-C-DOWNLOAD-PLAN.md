@@ -309,6 +309,38 @@ processes by the normal privilege checks is tested separately. The
 test makes no connection to the installed endpoint. The installed
 property service still has no replacement operation.
 
+### One-use replacement browser
+
+[Task-169](../tasks/Task-169.md) builds a separate macOS client inside
+the temporary proof. The offline build uses the ordinary product
+dependency without management writes. The connected build adds only
+test peers for this client. Neither build installs a service.
+
+The only accepted invocation is `task169-replacement-review --review`.
+It requires a qualified operator session, a clean Safari profile and a
+replacement-capable service at the fixed endpoint. The installed
+property service does not meet this requirement. Do not run the client
+against it. No plan, socket name, URL or credential is accepted on the
+command line.
+
+After checking the service peer, the client requests a replacement
+review and caps the remaining local session at the earlier of its
+original monotonic deadline and the returned challenge expiry. It binds
+only the Task-153 IPv4 loopback address. The bootstrap opens the fixed
+localhost origin and passes the session secret in the fragment. Static
+page and script responses contain no review data. The first valid
+ceremony request consumes the view. The client must remove its bootstrap
+file before sending the view. It forwards the original submission bytes
+once, half-closes the Unix stream and accepts only a matching recording
+receipt. Loss of the receipt leaves the outcome uncertain. Check the
+protected journal before considering any further action.
+
+The transport tests use ephemeral loopback ports with the fixed Host
+and Origin headers, a private bootstrap file and Unix socket pairs.
+They exercise the HTTP parser, response headers and one-use exchange.
+They do not open Safari, check an installed root peer, use an actual
+credential or establish what an operator saw.
+
 ## Prior property journal
 
 The successor checks the Task-153 property plan against the spent assertion,

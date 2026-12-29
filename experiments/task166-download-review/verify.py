@@ -29,6 +29,13 @@ def pinned_packages(path):
             for p in tomllib.loads(path.read_text())["package"]}
 
 
+def copy_review_source(name, target):
+    path = HERE / name
+    if path.is_symlink() or not path.is_file() or path.stat().st_size > 65536:
+        raise ValueError("Invalid replacement browser source")
+    shutil.copyfile(path, target)
+
+
 def run(connected=False):
     if sys.platform != "darwin" or os.geteuid() == 0:
         raise SystemExit("Run unprivileged on macOS.")
@@ -76,6 +83,8 @@ def run(connected=False):
             source.write('\n#[cfg(test)] #[allow(dead_code)] #[path="guard/guard.rs"] mod guard;\n')
 
         with (broker / "Cargo.toml").open("a") as manifest:
+            manifest.write('\n[[bin]]\nname = "task169-replacement-review"\n'
+                           'path = "src/review_main.rs"\n')
             manifest.write('\n[dependencies.knx-selected-product-parser]\n'
                            'path = "../../poc/product-download"\n'
                            'default-features = false\n')
@@ -94,13 +103,14 @@ def run(connected=False):
                        "presentation.rs", "review_tests.rs"):
             shutil.copyfile(HERE / source, journal / source)
         browser = broker / "src/operator_browser"
-        for name in ("review_bridge.rs", "review.html", "review.js", "review_test.mjs"):
-            path = HERE / name
-            if path.is_symlink() or not path.is_file() or path.stat().st_size > 65536:
-                raise ValueError("Invalid replacement page input")
-            shutil.copyfile(path, browser / name)
+        for name in ("review_bridge.rs", "review_client.rs", "review_browser.rs", "review.html", "review.js", "review_test.mjs"):
+            copy_review_source(name, browser / name)
         with (broker / "src/operator_browser.rs").open("a") as source:
-            source.write("\n#[allow(dead_code)]\npub(crate) mod review_bridge;\n")
+            source.write("\n#[allow(dead_code)]\npub(crate) mod review_bridge;\n"
+                         "pub(crate) mod review_client;\nmod review_browser;\n"
+                         "pub fn run_replacement_review(arguments: Vec<OsString>) -> Result<(), Error> {\n"
+                         "    review_browser::run(arguments)\n}\n")
+        copy_review_source("review_main.rs", broker / "src/review_main.rs")
         with (broker / "src/root_passkey.rs").open("a") as source:
             source.write("\n#[allow(dead_code)]\npub(crate) mod replacement;\n")
         with (verifier / "tests.rs").open("a") as source:
@@ -128,10 +138,11 @@ def run(connected=False):
         if connected:
             verify_connected.check_metadata(json.loads(result.stdout))
             verify_connected.compile_peer(base)
-        cargo("build", "--locked", "--offline", "--lib")
-        cargo("clippy", "--locked", "--offline", "--lib", "--tests", "--", "-D", "warnings")
+        cargo("build", "--locked", "--offline", "--lib", "--bin", "task169-replacement-review")
+        cargo("clippy", "--locked", "--offline", "--lib", "--tests", "--bin", "task169-replacement-review", "--", "-D", "warnings")
         cargo("test", "--locked", "--offline", "--lib", "--", "--show-output", "root_passkey::tests::", "assertion_store::tests::",
               "root_passkey::replacement::step_journal::tests::")
+        cargo("test", "--locked", "--offline", "--lib", "operator_browser::review_browser::", "--", "--show-output")
 
 
 if __name__ == "__main__":
