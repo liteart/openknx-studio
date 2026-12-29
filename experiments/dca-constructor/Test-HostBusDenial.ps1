@@ -7,7 +7,45 @@ param(
  [Parameter(Mandatory,ParameterSetName='Windows')][string]$EvidenceDirectory
 )
 $ErrorActionPreference='Stop'
+function Test-OwnedBusDenialReceipt([string[]]$Lines) {
+ # Match the ordered callback/denial pairs from OwnedHostBusDenial. An
+ # aggregate case count cannot establish that the unknown member was logged.
+ $cases = 'start-download','query-device','query-segment','query-address','availability','unregistered'
+ $members = 'StartDownload','QueryFalconConnection','QueryFalconConnection','QueryFalconConnection','IsConnectionAvailable','UnregisteredCallback'
+ $events = @(
+  foreach ($line in $Lines) {
+   if ($line -cnotmatch '\b(DCA_BUS_OFFLINE_DENIED|OWNED_HOST_BUS_DENIAL_CASE_PASS|OWNED_HOST_BUS_DENIAL_SUITE_PASS|PROJECT_RESULT)\b') { continue }
+   $line -creplace '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,7})?Z ', ''
+  }
+ )
+ if ($events.Count -ne 14) { return $false }
+ for ($i = 0; $i -lt $cases.Count; $i++) {
+  $pattern = '^DCA_BUS_OFFLINE_DENIED category=TRUSTED_CONTENT_MEMBER owner=Owned\.Task013\.IHostBusContextFixture token=06[0-9A-Fa-f]{6} name=' +
+   $members[$i] + ' value=NOT_PROVIDED arguments=NOT_INSPECTED driver=NOT_CREATED$'
+  if ($events[2*$i] -cnotmatch $pattern) { return $false }
+  if ($events[2*$i+1] -cne "OWNED_HOST_BUS_DENIAL_CASE_PASS case=$($cases[$i]) typed-CLR=True returned-value=NONE sticky-denial=True") { return $false }
+ }
+ return ($events[12] -ceq 'OWNED_HOST_BUS_DENIAL_SUITE_PASS typed-cases=6 synthetic-cases=3 vendor-runtime=NOT_RUN driver=NOT_CREATED network-isolation=NOT_PROVEN' -and
+         $events[13] -ceq 'PROJECT_RESULT exit=0 metadata-only=False qualification=NOT_ESTABLISHED ui=NOT_RUN state=NOT_RUN hardware=NOT_RUN')
+}
 if($PSCmdlet.ParameterSetName -eq 'SelfTest'){
+ $fixture = @(
+  foreach ($pair in 'StartDownload start-download','QueryFalconConnection query-device','QueryFalconConnection query-segment','QueryFalconConnection query-address','IsConnectionAvailable availability','UnregisteredCallback unregistered') {
+   $member,$caseName = $pair.Split(' ')
+   "2026-01-01T00:00:00Z DCA_BUS_OFFLINE_DENIED category=TRUSTED_CONTENT_MEMBER owner=Owned.Task013.IHostBusContextFixture token=06000001 name=$member value=NOT_PROVIDED arguments=NOT_INSPECTED driver=NOT_CREATED"
+   "2026-01-01T00:00:00Z OWNED_HOST_BUS_DENIAL_CASE_PASS case=$caseName typed-CLR=True returned-value=NONE sticky-denial=True"
+  }
+  '2026-01-01T00:00:00Z OWNED_HOST_BUS_DENIAL_SUITE_PASS typed-cases=6 synthetic-cases=3 vendor-runtime=NOT_RUN driver=NOT_CREATED network-isolation=NOT_PROVEN'
+  '2026-01-01T00:00:00Z PROJECT_RESULT exit=0 metadata-only=False qualification=NOT_ESTABLISHED ui=NOT_RUN state=NOT_RUN hardware=NOT_RUN'
+ )
+ if (-not (Test-OwnedBusDenialReceipt $fixture)) { throw 'BUS_DENIAL_VALID_RECEIPT_REFUSED' }
+ if ((Test-OwnedBusDenialReceipt ($fixture -cnotmatch 'name=UnregisteredCallback')) -or
+     (Test-OwnedBusDenialReceipt ($fixture -creplace 'case=unregistered','case=availability')) -or
+     (Test-OwnedBusDenialReceipt ($fixture -creplace 'name=UnregisteredCallback','name=IsConnectionAvailable')) -or
+     (Test-OwnedBusDenialReceipt ($fixture -creplace 'exit=0','exit=01')) -or
+     (Test-OwnedBusDenialReceipt ($fixture + $fixture[13])) -or
+     (Test-OwnedBusDenialReceipt ($fixture + 'PROJECT_RESULT exit=2'))) { throw 'BUS_DENIAL_INVALID_RECEIPT_ACCEPTED' }
+ Write-Output 'HOST_BUS_DENIAL_RECEIPT PASS positive=1 negatives=6'
  $source=[IO.File]::ReadAllText((Join-Path $PSScriptRoot 'ProjectConstructorProbe.cs'))
  $shared=[IO.File]::ReadAllText((Join-Path $PSScriptRoot 'ConstructorProbe.cs'));$launcherSource=[IO.File]::ReadAllText((Join-Path $PSScriptRoot 'ProbeLauncher.cs'))
  $begin=$shared.IndexOf('    internal static bool OriginalBusProbeBlocked(');$finish=$shared.IndexOf('    internal const string ConfigText',$begin)
@@ -52,8 +90,7 @@ $log=Join-Path $EvidenceDirectory 'owned-host-bus.log';$stdout=Join-Path $Eviden
 foreach($path in @($log,$stdout,$stderr)){if(Test-Path -LiteralPath $path){throw 'BUS_DENIAL_FRESH_OUTPUT_REQUIRED'}}
 & $Launcher --seconds 15 --mode owned-sdk-project-fixture --input $InputDirectory --log $log --owned-host-bus-denial check > $stdout 2> $stderr
 if($LASTEXITCODE -ne 0){throw ('BUS_DENIAL_OWNED_CHILD_EXIT '+$LASTEXITCODE)}
-$raw=[IO.File]::ReadAllText($log)
-if([regex]::Matches($raw,'OWNED_HOST_BUS_DENIAL_CASE_PASS case=').Count -ne 6 -or -not $raw.Contains('OWNED_HOST_BUS_DENIAL_SUITE_PASS typed-cases=6 synthetic-cases=3') -or -not $raw.Contains('PROJECT_RESULT exit=0')){throw 'BUS_DENIAL_OWNED_RECEIPT'}
+if (([IO.FileInfo]$log).Length -gt 1MB -or -not (Test-OwnedBusDenialReceipt ([IO.File]::ReadAllLines($log)))) { throw 'BUS_DENIAL_OWNED_RECEIPT' }
 Write-Output 'HOST_BUS_DENIAL_WINDOWS_PASS typed-denials=6 synthetic-negative-cases=3 unregistered-callback=DENIED SDK-runtime=NOT_RUN network-isolation=NOT_PROVEN'
 
 # This is an owned entry rejection, not an original SDK/connection test.
