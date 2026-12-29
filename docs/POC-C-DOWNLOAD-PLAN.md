@@ -730,6 +730,84 @@ Keep other installations and privileged writers idle through any
 separately approved installation. Never install the outputs of this
 development build directly.
 
+### Prepare and reopen the local installation package
+
+Run as the ordinary operator on arm64 macOS. Use the provisioned
+toolchain, caches and Apple tools with the account's standard `TMPDIR`.
+Choose a new short lowercase `set_name`. Set `foreground` to the
+[Task-197 candidate name](#local-foreground-candidate) and
+`foreground_pin` to its independently retained inventory digest.
+
+```sh
+proof=experiments/task166-download-review
+python3 -IB "$proof/test_administration_contents.py"
+python3 -IB "$proof/test_administration_package.py"
+python3 -IB "$proof/administration_package.py" --stage-administration "$set_name" "$foreground" "$foreground_pin"
+```
+
+Keep both returned SHA-256 values and the identities of all four
+embedded programs independently. Do not obtain substitute values from
+the output directory. Use the returned `inventory_sha256` as
+`package_pin`. A new check reopens both inventories, even when the
+package has already passed an initial inspection.
+
+```sh
+python3 -IB "$proof/administration_package.py" --check-administration "$set_name" "$foreground" "$foreground_pin" "$package_pin"
+python3 -IB "$proof/test_administration_package.py" --with-candidate "$set_name" "$foreground" "$foreground_pin" "$package_pin"
+```
+
+The directory `private/evidence/task200-administration-<set_name>`
+must have mode 0700. Only `build.log`, `administration-inventory.json`
+and `OpenKNX-Studio-Replacement-Review.pkg` belong there, each with
+mode 0600. Retain failed directories for investigation. Never reuse
+their names, install partial output or distribute the package.
+
+The preparer exports editor `8637fe9728e57cdfb09d5319b78784662c225c2d`
+from Git blobs. It checks the pinned compiler, Cargo, both Git
+dependency trees, offline lock, graph and target selection. It builds
+the three administration commands in a new target directory. It adds
+only the signed foreground host from the identified Task-197 set.
+The host's SHA-256 and CDHash must match that set after staging and
+after product expansion. The remaining three staged executables
+must match their own retained identities. Every executable must be
+arm64, pass strict ad-hoc signature verification with the hardened
+runtime flag and list only system library dependencies.
+
+Both checks use a fresh private copy of the product. The checker
+validates the outer XAR members, component identifier, distribution,
+architecture, install location, non-relocation and permission policy,
+and the sole script declaration. The unexpanded payload and scripts
+must match the bounded single-member gzip and `odc` records, ownership,
+modes, exact names and signed bytes. The bill of materials must also
+specify the pre-existing root/wheel directory mode 01755 and the
+three root/wheel executables at 0755. In the observed environment,
+`pkgutil --expand-full` produced a temporary payload directory at
+0755. Its extracted directory mode cannot establish the installed
+parent's mode. The expanded files and their signatures are checked
+again. The only script invokes the bundled preflight with
+`--replacement`. No other script, agent, job, credentials, product
+configuration or user records belong in the payload.
+
+This is a check of one local recipe using the installed Apple tools
+and a trusted development environment. It accepts only the observed
+component format. It is unsuitable for arbitrary installer inspection.
+The checks cannot attest the build machine, registry cache, publisher
+identity or how Installer will behave on a different host. See
+[Apple's packaging guidance](https://developer.apple.com/documentation/xcode/packaging-mac-software-for-distribution)
+and the [local operator policy](../experiments/task153-broker/provisioning/OPERATOR-ACTIONS.md).
+
+**Stop before installation.** The package is unsigned and has no
+notarization. Installation requires explicit owner approval, renewed
+parent and destination checks, review of the launch environment and
+the owner's separate OS authentication. Respect a refusal by macOS.
+The package starts no service. Verify all installed bytes, modes,
+owner, parent protections and code identities independently before
+considering a [separate placement](#place-a-verified-review-in-the-protected-store).
+If a result is uncertain, preserve the package, receipts and any
+affected paths for inspection. Do not retry over existing files.
+Neither an installed binary nor this inventory grants permission for
+a privileged command or a device operation.
+
 ### Separate operator page
 
 The [Task-168 proof](../tasks/Task-168.md) uses a dedicated page in the
