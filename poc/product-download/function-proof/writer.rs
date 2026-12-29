@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Read-only verification of the exact sealed rehearsal transcript.
+//! Read-only verification of the exact closed writer transcript.
 //! The externally obtained digest is a reference, never an authorization.
 use crate::{
     Input,
@@ -13,15 +13,75 @@ const FILE: &str = "download-steps.jsonl";
 const MAX_TOTAL: u64 = 64 * 1024;
 const MAX_LINE: usize = 2048;
 
+const REHEARSAL: &str = "device_rehearsal_terminal.v1";
+const DEVICE: &str = "device_writer_terminal.v1";
+
 pub(crate) struct Verified {
     bytes: Vec<u8>,
-    pub(crate) assertion: String,
+    assertion: String,
     pub(crate) image: String,
+    timing: Option<Timing>,
 }
 
 impl Verified {
     pub(crate) fn stable(&self, parent: &File) -> bool {
         read_private(parent, FILE, MAX_TOTAL).is_ok_and(|bytes| bytes == self.bytes)
+    }
+
+    pub(crate) fn record_scope(&self, scope: &mut Value) {
+        scope["assertion_sha256"] = json!(self.assertion);
+        scope["writer_image_sha256"] = json!(self.image);
+        if let Some(timing) = &self.timing {
+            scope["writer_kind"] = json!(DEVICE);
+            timing.record(scope);
+        } else {
+            scope["writer_kind"] = json!(REHEARSAL);
+        }
+    }
+}
+
+struct Timing {
+    observed_ns: u64,
+    reserve: u64,
+}
+
+// Independently check the Task-190 schedule against the recorded intent
+// times. Whole-second timestamps can disprove a claimed reserve, never
+// demonstrate a monotonic clock or the duration of an unobserved operation.
+impl Timing {
+    fn check(
+        terminal: &Value,
+        expires: u64,
+        created: u64,
+        unload: u64,
+        restart: u64,
+    ) -> Check<Self> {
+        let observed_ns = terminal["locked_before_ns"].as_u64().ok_or(Refused)?;
+        let second = 1_000_000_000;
+        if !(1..=90 * second).contains(&observed_ns) {
+            return Err(Refused);
+        }
+        let stage = observed_ns.max(12_533_000_000).div_ceil(second) + 5 + 2;
+        let closing = 12 + 5 + 12 + 5 + 2;
+        let reserve = 3 * stage + closing;
+        // The writer requires strictly more time than the reserve at each
+        // boundary. The locked Before also occupies the original session.
+        if terminal["dispatch_reserve_seconds"].as_u64() != Some(reserve)
+            || observed_ns + reserve * second >= 120 * second
+            || expires.saturating_sub(created) <= reserve
+            || expires.saturating_sub(unload) <= 2 * stage + closing
+            || expires.saturating_sub(restart) <= stage + closing
+        {
+            return Err(Refused);
+        }
+        Ok(Self {
+            observed_ns,
+            reserve,
+        })
+    }
+    fn record(&self, row: &mut Value) {
+        row["locked_before_ns"] = json!(self.observed_ns);
+        row["dispatch_reserve_seconds"] = json!(self.reserve);
     }
 }
 
@@ -77,7 +137,7 @@ impl Rows<'_> {
         Ok(row)
     }
 
-    fn step(&mut self, index: usize, step: &Step) -> Check<()> {
+    fn step(&mut self, index: usize, step: &Step) -> Check<u64> {
         let through = if index == 50 { 52 } else { index };
         let intent = self.timed()?;
         let attempted = self.last;
@@ -92,7 +152,8 @@ impl Rows<'_> {
             &outcome,
             json!({"kind":"outcome","index":index,"through_index":through,
             "at_utc_seconds":self.last,"matches":true,"evidence":evidence}),
-        )
+        )?;
+        Ok(attempted)
     }
 }
 
@@ -140,9 +201,12 @@ pub(crate) fn verify(
 ) -> Check<Verified> {
     let bytes = read_private(parent, FILE, MAX_TOTAL)?;
     let proposal = input.proposal_sha256.as_deref().ok_or(Refused)?;
-    if *input.gateway.ip() != Ipv4Addr::LOCALHOST
-        || input.download_receipt_sha256.as_deref() != Some(hash(&bytes).as_str())
-    {
+    let device = match input.schema {
+        3 if *input.gateway.ip() == Ipv4Addr::LOCALHOST => false,
+        4 if input.gateway.ip().is_private() && input.gateway.port() == 3671 => true,
+        _ => return Err(Refused),
+    };
+    if input.download_receipt_sha256.as_deref() != Some(hash(&bytes).as_str()) {
         return Err(Refused);
     }
     let mut rows = Rows {
@@ -152,10 +216,11 @@ pub(crate) fn verify(
         observed,
     };
     rows.header(proposal)?;
+    let created = rows.last;
 
     let image = reviewed.planned_image_sha256().map_err(|_| Refused)?;
-    // This schema accepts only loopback rehearsals. This borrowed list
-    // is used solely to check a transcript against the recompiled plan.
+    // Use the recompiled plan as a read-only reference for the evidence
+    // in both formats. No execution capability or writer code is linked.
     let steps = reviewed.simulation_steps(target).map_err(|_| Refused)?;
     if steps.len() != 54
         || !matches!(
@@ -170,6 +235,7 @@ pub(crate) fn verify(
     {
         return Err(Refused);
     }
+    let mut attempts = [0; 51];
     for (index, step) in steps[..51].iter().enumerate() {
         if index == 10 {
             let before = rows.timed()?;
@@ -177,7 +243,7 @@ pub(crate) fn verify(
                 .as_str()
                 .filter(|s| digest(s))
                 .ok_or(Refused)?;
-            if pin == image {
+            if pin == image || (device && input.before_image_sha256.as_deref() != Some(pin)) {
                 return Err(Refused);
             }
             equal(
@@ -186,7 +252,7 @@ pub(crate) fn verify(
                 "at_utc_seconds":rows.last}),
             )?;
         }
-        rows.step(index, step)?;
+        attempts[index] = rows.step(index, step)?;
     }
     let cleanup = rows.timed()?;
     equal(
@@ -219,18 +285,78 @@ pub(crate) fn verify(
         .filter(|s| digest(s))
         .ok_or(Refused)?;
     let closed = json!({"device_close":true,"gateway_close":true});
-    equal(
-        &terminal,
-        json!({"kind":"device_rehearsal_terminal.v1",
+    let mut expected = json!({"kind":if device {DEVICE} else {REHEARSAL},
         "plan_sha256":input.plan_sha256,"proposal_sha256":proposal,
         "observed_gateway":input.gateway,"assertion_sha256":assertion,
         "journal_prefix_sha256":prefix,"at_utc_seconds":rows.last,
         "index":53,"result":"matching_after","sessions":[closed,closed],
-        "quarantine":true,"physical_success":false,"functional_effect":"not_tested"}),
-    )?;
+        "quarantine":true,"physical_success":false,"functional_effect":"not_tested"});
+    let timing = if device {
+        let time = Timing::check(&terminal, rows.expires, created, attempts[10], attempts[50])?;
+        time.record(&mut expected);
+        Some(time)
+    } else {
+        None
+    };
+    equal(&terminal, expected)?;
     Ok(Verified {
         bytes,
         assertion: assertion.to_owned(),
         image,
+        timing,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn timing(ns: u64, reserve: u64) -> Value {
+        json!({"locked_before_ns":ns,"dispatch_reserve_seconds":reserve})
+    }
+
+    #[test]
+    fn device_schedule_requires_the_observation_floor_rounding_and_original_session_cap() {
+        for (ns, reserve) in [
+            (1, 96),
+            (12_533_000_000, 96),
+            (13_000_000_000, 96),
+            (13_000_000_001, 99),
+            (15_000_000_000, 102),
+        ] {
+            let row = timing(ns, reserve);
+            let time = Timing::check(&row, 220, 100, 117, 136).unwrap();
+            let mut verified = json!({});
+            time.record(&mut verified);
+            assert_eq!(verified, row);
+            for wrong in [reserve - 1, reserve + 1] {
+                assert!(Timing::check(&timing(ns, wrong), 220, 100, 117, 136).is_err());
+            }
+        }
+        for row in [
+            timing(0, 96),
+            timing(15_000_000_001, 105),
+            timing(16_000_000_000, 105),
+            timing(90_000_000_001, 330),
+            timing(u64::MAX, u64::MAX),
+            json!({}),
+            json!({"locked_before_ns":1.0,"dispatch_reserve_seconds":96}),
+        ] {
+            assert!(Timing::check(&row, 220, 100, 117, 136).is_err());
+        }
+    }
+
+    #[test]
+    fn whole_seconds_must_leave_strict_room_for_the_required_tail() {
+        let row = timing(12_533_000_000, 96);
+        assert!(Timing::check(&row, 200, 103, 123, 143).is_ok());
+        for (created, unload, restart) in [
+            (104, 123, 143),
+            (103, 124, 143),
+            (103, 123, 144),
+            (103, 123, u64::MAX),
+        ] {
+            assert!(Timing::check(&row, 200, created, unload, restart).is_err());
+        }
+    }
 }

@@ -33,22 +33,56 @@ const REPORT: &str = "switch-readback.jsonl";
 const MAX_INPUT: u64 = 4096;
 const MAX_LINE: usize = 16384;
 
-fn arguments(args: &[OsString]) -> Check<(bool, ReadbackStage, &str)> {
-    let [mode, pin] = args else {
+#[derive(Clone, Copy)]
+enum Purpose<'a> {
+    Before,
+    Rehearsal,
+    // The operator supplies the released digest separately, after retirement.
+    // A self-consistent file pair cannot establish that provenance.
+    Device { released: &'a str },
+}
+impl Purpose<'_> {
+    fn stage(self) -> ReadbackStage {
+        match self {
+            Self::Before => ReadbackStage::Before,
+            Self::Rehearsal | Self::Device { .. } => ReadbackStage::After,
+        }
+    }
+}
+
+struct Command<'a> {
+    contact: bool,
+    purpose: Purpose<'a>,
+    pin: &'a str,
+}
+
+fn arguments(args: &[OsString]) -> Check<Command<'_>> {
+    let [mode, pin, rest @ ..] = args else {
         return Err(Refused);
     };
-    let (contact, stage) = match mode.to_str() {
-        Some("--check-readback") => (false, ReadbackStage::After),
-        Some("--readback-after") => (true, ReadbackStage::After),
-        Some("--check-before") => (false, ReadbackStage::Before),
-        Some("--measure-before") => (true, ReadbackStage::Before),
+    let pin = pin.to_str().filter(|value| digest(value)).ok_or(Refused)?;
+    let (contact, purpose) = match (mode.to_str(), rest) {
+        (Some("--check-readback"), []) => (false, Purpose::Rehearsal),
+        (Some("--readback-after"), []) => (true, Purpose::Rehearsal),
+        (Some("--check-before"), []) => (false, Purpose::Before),
+        (Some("--measure-before"), []) => (true, Purpose::Before),
+        (Some(command @ ("--check-device-readback" | "--readback-device-after")), [reference]) => {
+            let released = reference
+                .to_str()
+                .filter(|value| digest(value) && *value != pin)
+                .ok_or(Refused)?;
+            (
+                command == "--readback-device-after",
+                Purpose::Device { released },
+            )
+        }
         _ => return Err(Refused),
     };
-    Ok((
+    Ok(Command {
         contact,
-        stage,
-        pin.to_str().filter(|value| digest(value)).ok_or(Refused)?,
-    ))
+        purpose,
+        pin,
+    })
 }
 
 // An absent field and an explicit null are distinct. A supplied
@@ -85,7 +119,7 @@ struct Input {
     expires_at_utc_seconds: u64,
 }
 impl Input {
-    fn parse(bytes: &[u8], pin: &str, stage: ReadbackStage) -> Check<Self> {
+    fn parse(bytes: &[u8], pin: &str, purpose: Purpose<'_>) -> Check<Self> {
         if bytes.len() > MAX_INPUT as usize
             || bytes.iter().find(|b| !b.is_ascii_whitespace()) != Some(&b'{')
             || hash(bytes) != pin
@@ -95,7 +129,7 @@ impl Input {
         let value: Self = serde_json::from_slice(bytes).map_err(|_| Refused)?;
         let ip = value.gateway.ip();
         let reference = match (
-            stage,
+            purpose,
             value.schema,
             value.writer_retired,
             value.exclusive_commissioning_confirmed,
@@ -103,9 +137,7 @@ impl Input {
             value.before_image_sha256.as_deref(),
             value.proposal_sha256.as_deref(),
         ) {
-            // Only an observed local rehearsal can currently produce this
-            // journal. Do not accept it as retirement on a physical path.
-            (ReadbackStage::After, 3, Some(true), None, Some(receipt), None, Some(proposal))
+            (Purpose::Rehearsal, 3, Some(true), None, Some(receipt), None, Some(proposal))
                 if *ip == std::net::Ipv4Addr::LOCALHOST
                     && digest(proposal)
                     && proposal != value.plan_sha256
@@ -113,7 +145,28 @@ impl Input {
             {
                 receipt
             }
-            (ReadbackStage::Before, 2, None, Some(true), None, Some(image), None) => image,
+            (
+                Purpose::Device { released },
+                4,
+                Some(true),
+                Some(true),
+                Some(receipt),
+                Some(image),
+                Some(proposal),
+            ) if ip.is_private()
+                && value.gateway.port() == 3671
+                && released == receipt
+                && digest(proposal)
+                && digest(image)
+                && proposal != value.plan_sha256
+                && proposal != receipt
+                && image != value.plan_sha256
+                && image != proposal
+                && image != receipt =>
+            {
+                receipt
+            }
+            (Purpose::Before, 2, None, Some(true), None, Some(image), None) => image,
             _ => return Err(Refused),
         };
         if value.secure_required
@@ -218,10 +271,15 @@ enum Outcome {
 }
 
 fn run(args: &[OsString]) -> Check<Outcome> {
-    let (contact, stage, pin) = arguments(args)?;
+    let Command {
+        contact,
+        purpose,
+        pin,
+    } = arguments(args)?;
+    let stage = purpose.stage();
     let parent = directory()?;
     let bytes = snapshot(&parent)?;
-    let input = Input::parse(&bytes, pin, stage)?;
+    let input = Input::parse(&bytes, pin, purpose)?;
     let start = Instant::now();
     let first = wall()?;
     let deadline = start.checked_add(input.budget(first)?).ok_or(Refused)?;
@@ -283,9 +341,10 @@ fn run(args: &[OsString]) -> Check<Outcome> {
             let verified = writer.as_ref().ok_or(Refused)?;
             scope["download_receipt_sha256"] = json!(input.download_receipt_sha256);
             scope["proposal_sha256"] = json!(input.proposal_sha256);
-            scope["assertion_sha256"] = json!(verified.assertion);
-            scope["writer_image_sha256"] = json!(verified.image);
-            scope["writer_kind"] = json!("device_rehearsal_terminal.v1");
+            verified.record_scope(&mut scope);
+            if input.schema == 4 {
+                scope["before_image_sha256"] = json!(input.before_image_sha256);
+            }
         }
     }
     let intent = record(
@@ -370,7 +429,7 @@ fn run(args: &[OsString]) -> Check<Outcome> {
 }
 
 fn main() {
-    let args = std::env::args_os().skip(1).take(3).collect::<Vec<_>>();
+    let args = std::env::args_os().skip(1).take(4).collect::<Vec<_>>();
     match run(&args) {
         Ok(Outcome::Measurement(pin)) => {
             let _ = writeln!(std::io::stdout(), "measurement_sha256={pin}");
@@ -405,8 +464,105 @@ mod tests {
     }
     fn parse(value: Value) -> Check<Input> {
         let bytes = serde_json::to_vec(&value).unwrap();
-        Input::parse(&bytes, &hash(&bytes), ReadbackStage::After)
+        Input::parse(&bytes, &hash(&bytes), Purpose::Rehearsal)
     }
+    #[test]
+    fn device_after_requires_a_distinct_command_and_two_separate_digests() {
+        let selection = hash(b"selection");
+        let journal = hash(b"closed writer");
+        for mode in ["--check-device-readback", "--readback-device-after"] {
+            let values = [
+                mode.into(),
+                selection.clone().into(),
+                journal.clone().into(),
+            ];
+            assert_eq!(
+                arguments(&values).unwrap().contact,
+                mode == "--readback-device-after"
+            );
+            assert!(arguments(&values[..2]).is_err());
+            assert!(
+                arguments(&[
+                    mode.into(),
+                    selection.clone().into(),
+                    selection.clone().into()
+                ])
+                .is_err()
+            );
+            assert!(
+                arguments(&[mode.into(), selection.clone().into(), "0".repeat(64).into()]).is_err()
+            );
+            let mut extra = values.to_vec();
+            extra.push("other".into());
+            assert!(arguments(&extra).is_err());
+        }
+        for mode in [
+            "--check-before",
+            "--measure-before",
+            "--check-readback",
+            "--readback-after",
+        ] {
+            assert!(
+                arguments(&[
+                    mode.into(),
+                    selection.clone().into(),
+                    journal.clone().into()
+                ])
+                .is_err()
+            );
+        }
+    }
+    #[test]
+    fn independent_device_reader_requires_the_matching_closed_writer_and_before() {
+        let mut selected = valid();
+        selected["schema"] = json!(4);
+        selected["gateway"] = json!("10.40.7.21:3671");
+        selected["before_image_sha256"] = json!("c".repeat(64));
+        selected["exclusive_commissioning_confirmed"] = json!(true);
+        let received = "b".repeat(64);
+        let check = |input: &Value, released: &str| {
+            let bytes = serde_json::to_vec(input).unwrap();
+            Input::parse(&bytes, &hash(&bytes), Purpose::Device { released })
+        };
+        assert!(check(&selected, &received).is_ok());
+        assert!(check(&selected, &"4".repeat(64)).is_err());
+        assert!(check(&valid(), &received).is_err());
+        assert!(parse(selected.clone()).is_err());
+        let bytes = serde_json::to_vec(&selected).unwrap();
+        assert!(Input::parse(&bytes, &hash(&bytes), Purpose::Before).is_err());
+        for (field, value) in [
+            ("gateway", json!("127.0.0.1:3671")),
+            ("gateway", json!("10.40.7.21:3672")),
+            ("gateway", json!("192.0.2.5:3671")),
+            ("gateway", json!("10.40.7.255:3671")),
+            ("secure_required", json!(true)),
+            ("direct_line_confirmed", json!(false)),
+            ("exclusive_commissioning_confirmed", json!(false)),
+            ("writer_retired", json!(false)),
+            ("schema", json!(3)),
+            ("before_image_sha256", json!("a".repeat(64))),
+            ("before_image_sha256", json!("b".repeat(64))),
+            ("before_image_sha256", json!("d".repeat(64))),
+            ("download_receipt_sha256", json!("c".repeat(64))),
+            ("proposal_sha256", json!("a".repeat(64))),
+            ("proposal_sha256", json!("b".repeat(64))),
+            ("proposal_sha256", json!("C".repeat(64))),
+            ("before_image_sha256", json!("0".repeat(64))),
+            ("secret", Value::Null),
+        ] {
+            let mut changed = selected.clone();
+            changed[field] = value;
+            assert!(check(&changed, &received).is_err(), "{field}");
+        }
+        for name in selected.as_object().unwrap().keys() {
+            let mut changed = selected.clone();
+            changed.as_object_mut().unwrap().remove(name);
+            assert!(check(&changed, &received).is_err(), "missing {name}");
+            changed[name] = Value::Null;
+            assert!(check(&changed, &received).is_err(), "null {name}");
+        }
+    }
+
     #[test]
     fn requires_exact_mode_and_private_pinned_input() {
         assert!(arguments(&[]).is_err());
@@ -414,14 +570,14 @@ mod tests {
         assert!(
             !arguments(&["--check-readback".into(), pin.clone().into()])
                 .unwrap()
-                .0
+                .contact
         );
         assert!(arguments(&["--readback-after".into(), "0".repeat(64).into()]).is_err());
         assert!(arguments(&["--write".into(), pin.into()]).is_err());
         let bytes = serde_json::to_vec(&valid()).unwrap();
-        assert!(Input::parse(&bytes, &hash(b"other"), ReadbackStage::After).is_err());
+        assert!(Input::parse(&bytes, &hash(b"other"), Purpose::Rehearsal).is_err());
         let dup = valid().to_string().replacen('{', "{\"schema\":1,", 1);
-        assert!(Input::parse(dup.as_bytes(), &hash(dup.as_bytes()), ReadbackStage::After).is_err());
+        assert!(Input::parse(dup.as_bytes(), &hash(dup.as_bytes()), Purpose::Rehearsal).is_err());
         for (key, v) in [
             ("schema", json!(1)),
             ("proposal_sha256", Value::Null),
@@ -462,7 +618,7 @@ mod tests {
     fn strict_before_references_are_not_after_receipts() {
         let parse_before = |value: &Value| {
             let bytes = serde_json::to_vec(value).unwrap();
-            Input::parse(&bytes, &hash(&bytes), ReadbackStage::Before)
+            Input::parse(&bytes, &hash(&bytes), Purpose::Before)
         };
         let mut input = valid();
         assert!(parse_before(&input).is_err());

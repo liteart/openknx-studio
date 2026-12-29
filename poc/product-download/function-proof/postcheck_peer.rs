@@ -381,10 +381,24 @@ impl Observation {
         operation: &str,
         action: impl FnOnce(&mut OwnedChild),
     ) -> (ExitStatus, String) {
+        self.run_pinned(operation, None, action)
+    }
+    fn check_device(&self, reference: Option<&str>) -> (ExitStatus, String) {
+        self.run_pinned("--check-device-readback", reference, |_| {})
+    }
+    fn run_pinned(
+        &self,
+        operation: &str,
+        reference: Option<&str>,
+        action: impl FnOnce(&mut OwnedChild),
+    ) -> (ExitStatus, String) {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_task180-image-readback"));
+        command.arg(operation).arg(&self.digest);
+        if let Some(reference) = reference {
+            command.arg(reference);
+        }
         let mut child = OwnedChild(
-            Command::new(env!("CARGO_BIN_EXE_task180-image-readback"))
-                .arg(operation)
-                .arg(&self.digest)
+            command
                 .current_dir(self.directory.path())
                 .stdin(Stdio::null())
                 .stdout(Stdio::piped())
@@ -718,6 +732,130 @@ fn postcheck_rejects_untrusted_writer_transfer_before_intent_or_contact() {
                 "{case}"
             );
         }
+    }
+}
+
+#[test]
+fn device_format_reader_checks_exact_transcript_and_separate_pin_offline_only() {
+    let compiled = compiled();
+    // Explicitly synthetic private route. No peer is started and the only
+    // executable mode below is the offline --check-device-readback command.
+    let gateway = "172.31.193.9:3671".parse().unwrap();
+    for case in [
+        "exact",
+        "kind",
+        "route",
+        "proposal",
+        "before",
+        "matching_before",
+        "closure",
+        "time",
+        "missing_measurement",
+        "reserve",
+        "too_late_to_begin",
+        "inconsistent_start",
+        "refusal",
+        "missing_pin",
+        "wrong_pin",
+        "stale_pin",
+    ] {
+        let mut selected = Observation::new(&compiled, gateway);
+        let root = selected.directory.path();
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        let mut rows = simulated_writer(&compiled, gateway, now);
+        let terminal = rows.len() - 1;
+        rows[terminal]["kind"] = "device_writer_terminal.v1".into();
+        rows[terminal]["locked_before_ns"] = json!(12_533_000_000_u64);
+        rows[terminal]["dispatch_reserve_seconds"] = 96.into();
+        let input_path = root.join(INPUT);
+        let mut input: Value = serde_json::from_slice(&fs::read(&input_path).unwrap()).unwrap();
+        input["schema"] = 4.into();
+        input["exclusive_commissioning_confirmed"] = true.into();
+        input["before_image_sha256"] = compiled.before_pin.clone().into();
+        assert_eq!(input["writer_retired"], true);
+        match case {
+            "kind" => {
+                rows[terminal]["kind"] = "device_rehearsal_terminal.v1".into();
+                let map = rows[terminal].as_object_mut().unwrap();
+                map.remove("locked_before_ns");
+                map.remove("dispatch_reserve_seconds");
+            }
+            "route" => rows[terminal]["observed_gateway"] = "172.31.193.10:3671".into(),
+            "proposal" => input["proposal_sha256"] = "b".repeat(64).into(),
+            "before" => input["before_image_sha256"] = "e".repeat(64).into(),
+            "matching_before" => {
+                input["before_image_sha256"] = compiled.after_pin.clone().into();
+                let before = rows.iter_mut().find(|row| row["kind"] == "before_confirmed").unwrap();
+                before["observed_image_sha256"] = compiled.after_pin.clone().into();
+            }
+            "closure" => rows[terminal]["sessions"][1]["gateway_close"] = false.into(),
+            "time" => rows[terminal]["at_utc_seconds"] = rows[0]["expires_at_utc_seconds"].clone(),
+            "missing_measurement" => {
+                rows[terminal].as_object_mut().unwrap().remove("locked_before_ns");
+            }
+            "reserve" => rows[terminal]["dispatch_reserve_seconds"] = 95.into(),
+            "too_late_to_begin" => rows[0]["expires_at_utc_seconds"] = json!(now+81),
+            "inconsistent_start" => {
+                rows[terminal]["locked_before_ns"] = json!(16_000_000_000_u64);
+                rows[terminal]["dispatch_reserve_seconds"] = 105.into();
+            }
+            "refusal" => rows.push(json!({"kind":"device_writer_filing_refusal.v1","proposal_sha256":"a".repeat(64),"at_utc_seconds":now-5,"result":"download_link.expired","quarantine":true,"physical_success":false})),
+            _ => {},
+        }
+        // Recompute both hashes so the reader has to check the evidence
+        // relationships inside the candidate journal.
+        rows[terminal]["journal_prefix_sha256"] = hash(&encode_rows(&rows[..terminal])).into();
+        let mut writer = encode_rows(&rows);
+        let original_pin = hash(&writer);
+        if case == "stale_pin" {
+            // Keep the external reference to the exact prior bytes while
+            // substituting an otherwise valid, freshly pinned transcript.
+            rows[terminal]["assertion_sha256"] = "c".repeat(64).into();
+            writer = encode_rows(&rows);
+        }
+        input["download_receipt_sha256"] = hash(&writer).into();
+        let input_bytes = serde_json::to_vec(&input).unwrap();
+        fs::write(&input_path, &input_bytes).unwrap();
+        fs::write(root.join(WRITER), &writer).unwrap();
+        selected.digest = hash(&input_bytes);
+        assert_eq!(
+            fs::metadata(root.join(WRITER)).unwrap().mode() & 0o7777,
+            0o600
+        );
+        let reference = if case == "wrong_pin" {
+            "f".repeat(64)
+        } else {
+            original_pin
+        };
+        let reference = (case != "missing_pin").then_some(reference.as_str());
+        let (status, stdout) = selected.check_device(reference);
+        assert_eq!(
+            status.code(),
+            Some(if case == "exact" { 0 } else { 1 }),
+            "{case}"
+        );
+        if case == "exact" {
+            assert_eq!(
+                stdout.trim(),
+                "postcheck.offline: Local inputs matched. No tunnel opened."
+            );
+        } else {
+            assert!(stdout.is_empty(), "{case}");
+        }
+        assert!(
+            !root.join(RECORD).exists(),
+            "offline check must not reserve an observation"
+        );
+        assert_eq!(fs::read(&input_path).unwrap(), input_bytes, "{case}");
+        assert_eq!(fs::read(root.join(WRITER)).unwrap(), writer, "{case}");
+        assert_eq!(
+            fs::read(root.join("replacement.knxprod")).unwrap(),
+            compiled.archive
+        );
+        assert_eq!(fs::read_dir(root).unwrap().count(), 3);
     }
 }
 

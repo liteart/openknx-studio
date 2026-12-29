@@ -1205,10 +1205,10 @@ possibly incomplete file.
 
 The existing `--device-only` test selector uses disposable admission,
 an in-process authenticator and local peers for this flow. The only
-foreground record created by an offline unit test is an in-memory
-format check. The independent reader currently accepts only the
-rehearsal format. No house access or installation follows from these
-tests.
+foreground records created by the offline tests use synthetic
+inputs. The independent reader checks the device format under
+[a separate selection](#independent-device-after-selection).
+No house access or installation follows from these tests.
 
 ## Continuous Before measurement
 
@@ -1304,8 +1304,8 @@ No installed listener or hardware invocation is added here.
 ### Reader acceptance of a closed writer journal
 
 [Task-189](../tasks/Task-189.md) replaces the former After declaration
-with a pinned transcript. The current producer is the protected
-**local rehearsal**. It can transfer evidence only to a reader using
+with a pinned transcript. The protected local rehearsal can transfer
+evidence only to a reader using
 the same IPv4 loopback socket. A physical writer requires its own
 qualified producer and an independently trusted reference. A file,
 its name, a receipt hash or a statement of retirement grants no
@@ -1351,6 +1351,64 @@ peer. The test transfers the original journal unchanged, checks all
 13 fresh sections and separately exercises a rejected filing and
 uncertain device closure. It accepts no reader path or gateway argument.
 
+### Independent device After selection
+
+[Task-193](../tasks/Task-193.md) adds schema 4 for the physical
+writer format. It keeps schema 2 for the continuous Before and schema
+3 for the local rehearsal. Use the same private directory and file
+controls as [the independent reader](#independent-command-and-inputs).
+Keep credentials, executable material and assertions out of the reader
+directory. The read-only build still enables only `dpt` in the fork.
+
+Obtain the immutable, complete `download-steps.jsonl` through an
+authorized handoff. Independently record the full journal SHA-256
+released by the [qualified foreground writer](#terminal-records-and-release).
+Confirm successful writer exit, session retirement and exclusive use
+of the route. If a reference was never released or closure is uncertain,
+stop. Calculating a new digest from a file cannot replace the writer's
+result. The reader checks equality. It cannot establish the source of
+a pasted value, the writer's identity or the account boundary.
+
+Start with the field types in the schema 3 input table below. Use
+`schema` 4, the exact selected private IPv4 gateway on port 3671 and
+the original identity, group and plan. Require `writer_retired`,
+`exclusive_commissioning_confirmed` and `direct_line_confirmed` all
+true, and `secure_required` false. Include the following references.
+
+| Field | Trusted source |
+|---|---|
+| `plan_sha256` | Reviewed product plan, recompiled by the reader |
+| `proposal_sha256` | Exact device proposal verified by the operator |
+| `before_image_sha256` | Original different five-span image, matched to the writer's confirmed Before |
+| `download_receipt_sha256` | Released SHA-256 of the entire writer journal |
+
+Use four distinct, nonzero, lowercase SHA-256 values. The reader's own
+exclusive expiry is independent of the expired or spent write approval.
+The two positional digests after the command are the private selection
+file SHA-256 and the separately obtained full journal SHA-256, in that
+order. Neither identifies a file path.
+
+```sh
+task180-image-readback --check-device-readback "$INPUT_SHA256" "$RELEASED_JOURNAL_SHA256"
+```
+
+This command verifies the inputs offline. Only a separate explicit
+`--readback-device-after` with the same two arguments requests contact.
+The old commands cannot activate schema 4. The device commands refuse
+a loopback route or rehearsal terminal. Do not launch the contact
+mode without the actual authorization and evidence for that operation.
+
+The reader checks the same complete ordered transcript and requires
+`device_writer_terminal.v1`. It recomputes the [dispatch reserve](#operating-limits-for-the-selected-experiment)
+from the locked measurement, including its floor and rounding. Refuse
+an impossible total session or a journal with insufficient time at
+creation, first unload intent or restart intent. Whole-second events
+can show a contradiction. They cannot reconstruct the writer's
+monotonic clock. The intent records both timing values, the terminal
+kind, the Before and the already required evidence digests. Only a
+successful independent comparison can yield a readback digest. The
+physical switch test and recovery still require their own evidence.
+
 ### Independent command and inputs
 
 [Task-180](../tasks/Task-180.md) covers one independent observation after
@@ -1372,7 +1430,7 @@ The local builders accept no operator endpoint.
 Use a private directory with mode 0700. Keep the exact registered
 `replacement.knxprod`, `switch-readback.json` and, for After only,
 `download-steps.jsonl` as separate operator-owned regular files with
-mode 0600, one link and no granting ACL. The After input is a single
+mode 0600, one link and no granting ACL. The rehearsal After input is a single
 JSON object of at most 4096 bytes with exactly these fields.
 
 | Field | Meaning |
