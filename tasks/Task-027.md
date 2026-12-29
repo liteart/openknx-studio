@@ -104,8 +104,9 @@ support preparation only. No replacement operation has been approved
 by the backend or dispatched.
 
 1. Qualify the protected one-use execution host. The staged helper in
-   [Task-177](Task-177.md) only checks its inputs. The listener in
-   [Task-178](Task-178.md) has only run under one synthetic account.
+   [Task-177](Task-177.md) only checks its inputs. The entry in
+   [Task-181](Task-181.md) needs service integration and installed
+   cross-account verification.
    The property service and spent assertion cannot be reused.
 2. Confirm actual device access and acceptable session timing. Refresh
    the direct route, identity and differing starting image under one
@@ -857,3 +858,11 @@ presses and independent physical load observations.
 image and a one-byte difference. The selected historical plan also
 passed offline reconstruction. Neither exercise is an observation
 after a physical operation. TEST-001 and TEST-002 remain NOT RUN.
+
+### Protected operator admission · 2026-12-29
+
+[Task-181](Task-181.md) at `7386bfc76aa7124743fd68e59aa1b7bb5d58770d` connects the installed input
+checks to the one-use operator endpoint in the non-test library.
+The command that checks the inputs cannot activate it. Owned socket
+tests passed. There is no installed replacement listener or evidence
+of a cross-account connection yet.
