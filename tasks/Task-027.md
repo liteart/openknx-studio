@@ -976,3 +976,12 @@ and one synthetic authorization. Profile and image changes at the same
 endpoint were refused before the first unload. A missing memory echo
 left the operation uncertain. Both the test route and timing limits
 are specific to the simulation. No household change was made.
+
+### Independent reader handoff · 2026-12-29
+
+[Task-189](Task-189.md) at `0025a625cf3ba4448f27d6aea48bb68cf1220af4` linked a complete protected
+loopback journal to 13 new independent sections on the same peer.
+The two negative transfers rejected an expired filing and an uncertain
+close. A rehearsal cannot be used as a receipt on the household route.
+A real run still needs a dedicated producer, a separately verified
+reference for its closed journal and the physical observations above.
