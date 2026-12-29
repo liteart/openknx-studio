@@ -1,0 +1,223 @@
+//! Fixed dry-run regressions. Keep fixture payloads out of assertion logs.
+use knust::protocol::{GroupAddress, dpt::DptType};
+use knx_selected_product_parser::{
+    GlassLiteBinding,
+    glass_lite_plan::{Event, PlanError, Step, Target, build},
+    sha256,
+};
+use std::sync::atomic::AtomicBool;
+const TARGET: Target = Target {
+    address: 0x1101,
+    mask: 0x0705,
+    serial: [0, 0x83, 1, 2, 3, 4],
+    application: [0, 0x83, 0, 0x90, 0x13],
+    secure_required: false,
+};
+fn switch(sub: u8) -> GlassLiteBinding {
+    GlassLiteBinding {
+        object_ref_id: "M-0083_A-0090-13-D12F_O-0_R-51".into(),
+        object_number: 0,
+        group_address: GroupAddress::try_new(1, 2, sub).unwrap(),
+        dpt: DptType::Switch,
+        secure_required: false,
+    }
+}
+
+#[test]
+fn cancellation_and_wrong_targets_precede_archive_access() {
+    let cancel = AtomicBool::new(false);
+    let request = |target| build(&[], target, 3, &switch(3), &cancel).err();
+    for target in [
+        Target {
+            address: 0,
+            ..TARGET
+        },
+        Target {
+            serial: [0; 6],
+            ..TARGET
+        },
+        Target {
+            serial: [255; 6],
+            ..TARGET
+        },
+        Target {
+            application: [0; 5],
+            ..TARGET
+        },
+        Target {
+            mask: 0x0701,
+            ..TARGET
+        },
+    ] {
+        assert_eq!(request(target), Some(PlanError::Identity));
+    }
+    assert_eq!(
+        request(Target {
+            secure_required: true,
+            ..TARGET
+        }),
+        Some(PlanError::SecureRequired)
+    );
+    assert!(matches!(request(TARGET), Some(PlanError::Archive(_))));
+    cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+    assert_eq!(request(TARGET), Some(PlanError::Cancelled));
+}
+
+#[test]
+fn plan_errors_have_unique_keys_and_english_fallbacks() {
+    let mut keys = std::collections::BTreeSet::new();
+    for err in [
+        PlanError::Identity,
+        PlanError::Cancelled,
+        PlanError::SecureRequired,
+        PlanError::UnsupportedStep,
+        PlanError::Sequence,
+        PlanError::Segment,
+        PlanError::ReviewMismatch,
+    ] {
+        assert!(err.key().starts_with("download_plan.") && keys.insert(err.key()));
+        assert!(!err.english_fallback().is_empty());
+    }
+}
+
+#[test]
+#[ignore = "requires the private registered archive"]
+fn registered_lite_plan_binds_identity_order_and_all_writes_to_review() {
+    let archive = std::fs::read(std::env::var_os("KNXPROD_GLASS_LITE_FIXTURE").unwrap()).unwrap();
+    let cancel = AtomicBool::new(false);
+    let make =
+        |target, seconds, binding| build(&archive, target, seconds, &binding, &cancel).unwrap();
+    let plan = make(TARGET, 3, switch(3));
+    assert_eq!(plan.digest(), sha256(plan.preview().as_bytes()));
+    assert_eq!(
+        plan.digest(),
+        "4aa5efcbc7d3faaa9ad30b04b0c3d6d9855a3b44f8ec90678edcb442a17a61a2"
+    );
+    assert!(plan.preview() == make(TARGET, 3, switch(3)).preview());
+    let other = Target {
+        address: 0x1102,
+        ..TARGET
+    };
+    let serial = Target {
+        serial: [0, 0x83, 1, 2, 3, 5],
+        ..TARGET
+    };
+    for changed in [
+        make(other, 3, switch(3)),
+        make(serial, 3, switch(3)),
+        make(TARGET, 2, switch(3)),
+        make(TARGET, 3, switch(4)),
+    ] {
+        assert!(matches!(
+            changed.review(plan.digest()),
+            Err(PlanError::ReviewMismatch)
+        ));
+    }
+    let reviewed = plan.review(plan.digest()).unwrap();
+    for target in [
+        other,
+        serial,
+        Target {
+            mask: 0x0701,
+            ..TARGET
+        },
+        Target {
+            application: [0; 5],
+            ..TARGET
+        },
+    ] {
+        assert!(matches!(
+            reviewed.simulation_steps(target),
+            Err(PlanError::Identity)
+        ));
+    }
+    let steps = reviewed.simulation_steps(TARGET).unwrap();
+    assert_eq!(steps.len(), 54);
+    assert!(matches!(steps[0], Step::Connect));
+    assert!(matches!(
+        steps[9],
+        Step::Property {
+            object: 3,
+            pid: 13,
+            ..
+        }
+    ));
+    assert!(matches!(steps[16], Step::EnableVerifyMode));
+    assert!(matches!(
+        steps[50..],
+        [
+            Step::Restart,
+            Step::Disconnect,
+            Step::Retire,
+            Step::CheckPostconditions
+        ]
+    ));
+    let events: Vec<_> = steps
+        .iter()
+        .filter_map(|step| match step {
+            Step::Load { object, event } => Some((*object, *event)),
+            _ => None,
+        })
+        .collect();
+    use Event::*;
+    assert_eq!(
+        events,
+        [
+            (1, Unload),
+            (2, Unload),
+            (3, Unload),
+            (1, Start),
+            (1, Complete),
+            (2, Start),
+            (2, Complete),
+            (3, Start),
+            (3, Complete)
+        ]
+    );
+    let memory: Vec<_> = steps
+        .iter()
+        .filter_map(|step| match step {
+            Step::Memory { address, data } => Some((*address, data.as_slice())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(memory.len(), 20);
+    assert!(
+        memory[0] == (0x4000, &[2][..])
+            && memory[1] == (0x4003, &[10, 3][..])
+            && memory[2] == (0x4201, &[1, 1, 0][..])
+    );
+    for (blocks, start, len, hash) in [
+        (
+            &memory[3..10],
+            0x4400,
+            364,
+            "0b8debfa3af16af280c80a99db6dca226aff62b780714820a8d83b04cfdfef81",
+        ),
+        (
+            &memory[10..],
+            0x456c,
+            498,
+            "9cb2c9c45555239ad7459d7254895493d8cebedf8c7c85f49ff0d77cd1c20719",
+        ),
+    ] {
+        let mut data = vec![];
+        for &(address, block) in blocks {
+            assert_eq!(address, start + data.len() as u16);
+            assert_eq!(block.len(), 52.min(len - data.len()));
+            data.extend_from_slice(block);
+        }
+        assert_eq!(data.len(), len);
+        assert_eq!(sha256(&data), hash);
+    }
+    let mut secure = switch(3);
+    secure.secure_required = true;
+    assert!(matches!(
+        build(&archive, TARGET, 3, &secure, &cancel),
+        Err(PlanError::Association(_))
+    ));
+    assert!(matches!(
+        build(&archive, TARGET, 4, &switch(3), &cancel),
+        Err(PlanError::Parameter(_))
+    ));
+}

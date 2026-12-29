@@ -335,7 +335,7 @@ fn object_bytes(
     Ok(bytes)
 }
 
-fn compile(
+pub(super) fn compile(
     snapshot: &Snapshot,
     bindings: &[GlassLiteBinding],
     cancelled: &AtomicBool,

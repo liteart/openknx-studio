@@ -194,7 +194,7 @@ fn field(snapshot: &Snapshot, suffix: u32) -> Result<Field, ParameterEncodingErr
     Ok(field)
 }
 
-fn compile(
+pub(super) fn compile(
     snapshot: &Snapshot,
     seconds: u32,
     cancelled: &AtomicBool,

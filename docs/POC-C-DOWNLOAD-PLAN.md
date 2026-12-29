@@ -1,0 +1,125 @@
+# Glass Lite offline download plan
+
+[Task-026](../tasks/Task-026.md) combines the [fixed startup parameter](POC-C-PARAMETER-ENCODING.md),
+[single association](POC-C-ASSOCIATION.md) and [qualified management services](../tasks/Task-021.md).
+The Rust entry point is `glass_lite_plan::build` in `poc/product-download`.
+It has no bus access. The separate proof uses an in-memory device.
+
+## Scope and review
+
+Supply the registered project/11 D12F archive, expected target, startup time
+of 2 or 3 seconds, one non-secure DPT 1.001 binding for active object 0 and
+a cancellation flag. The input is the initially unlinked, neutral four-fold
+profile. Merging an existing installation is unsupported. The target carries
+an individual address, six-byte serial, descriptor mask and five-byte
+manufacturer/application/version. This offline selection cannot identify
+the hardware variant, prove the installed XML fingerprint or grant access.
+
+The archive is inspected once. The exact application member pins PEI 0.
+The compiler checks the six segments, masks, absent RAM payload and every
+attribute of all 22 ordered XML controls. It uses the same typed control list
+to assemble the plan. Unknown, extra, missing or reordered operations block
+output. The PID78 constant must match the exact ten-byte source. Both reads
+must return the selected six-byte value. This is the specific comparison from
+[Task-158](../tasks/Task-158.md), with no general truncation or padding rule.
+
+`Plan::preview()` returns a private UTF-8 record of the complete intent,
+including all memory bytes in hex, control fields, expected results, target
+and fork revision. The lowercase SHA-256 from `digest()` covers exactly
+those bytes including the final newline. The example appends a separate
+digest line. Keep both the preview and its inputs private. Never put the
+authorization key in the plan. It is an external input to a single exchange.
+
+Inspect the preview first. Supply the reviewed digest to `Plan::review`.
+Only the resulting borrowed view exposes `simulation_steps`, after comparing
+the supplied target again. Changing any write or target requires a fresh
+review. Digest matching detects a different plan. It does not authenticate
+a reviewer. There is no hardware executor or approval issuer. The test pins
+the reviewed example digest independently and checks the returned descriptor,
+serial, manufacturer, application object type and program version before
+the first unload. The extra object type and program reads follow
+[Task-155](../tasks/Task-155.md). The Task-158 simulation returned no usable
+serial. The new peer supplies an explicit synthetic serial and application
+identity for the positive case.
+
+## Ordered example
+
+The synthetic example selects group `1/2/3`, startup 3 seconds and a
+simulated path with minimum cEMI information length 55. All numbers in the
+step column are zero-based. Segment addresses below are hexadecimal.
+
+| Steps | Intent and required result |
+|---|---|
+| 00–09 | Connect, descriptor 0, PID56, single synthetic authorization, PIDs 11 and 12, PID78 twice, object 3 type and version. Require the complete route bound and exact identity. |
+| 10–12 | Unload objects 1, 2 and 3. Require Unloaded for each. |
+| 13–20 | Start object 1 and allocate 4000. Read clear Device Control, set Verify Mode and require exact echo. Write only 4000 and 4003–4004. Submit task 4000 and complete. |
+| 21–25 | Start object 2, allocate 4201, write its three association bytes, submit task 4201 and complete. |
+| 26–49 | Start object 3, allocate RAM data 0700 and stack 083C without writes. Allocate and write 4400 (364 bytes), then 456C (498 bytes). Submit task 4400 and complete. |
+| 50–53 | Basic restart with transport acknowledgement, disconnect, require six seconds of retirement and separate postcondition checks. |
+
+All four EEPROM data allocations request checksum control. The RAM attributes
+stay clear. Require Loading for each start, allocation and task, then Loaded
+for each completion. The 39 writes comprise 18 PID5 controls, one PID14
+write and 20 classic memory blocks covering 868 bytes. No block spans an
+unused gap. Bytes 4001–4002, unused entries and RAM contents remain unknown.
+The 52-byte upper block length is specific to this simulated path. A
+different or unknown bound stops this example before the first write.
+There is no automatic splitting or alternative transport on failure.
+
+## Cancellation and recovery
+
+- Before dispatch, discard a cancelled plan. During preflight, close any
+  open session on failure or cancellation. Send no configuration writes.
+- From the first possible unload, a timeout, missing response, unexpected
+  state, cancellation or partial write means the device may be modified.
+  Stop further commands, record the last attempted step and its uncertain
+  outcome, close the session at the safe boundary and quarantine the target.
+  Never retry, fill gaps, restart, resume or roll back automatically.
+- After possible restart, preserve the disconnect and retirement obligation
+  even if the caller cancels. An ACK does not prove restart or application
+  success. Before real recovery require independent re-identification,
+  inspection of load state, a known recovery image and operator approval.
+  Real deployment also requires durable evidence, an isolated bench, an
+  exact approved plan, fresh path qualification and independent verification
+  of application status, startup timing and group behavior. This PoC does
+  not implement those physical operations.
+
+## Reproduction
+
+Use Rust 1.99.1 and the provisioned offline Cargo cache. From the editor root,
+set the fixture variables as in [Task-024](POC-C-PARAMETER-ENCODING.md#reproducing-the-comparison).
+Set `PLAN_BUILD` to an isolated absolute build directory, `PLAN_FORK` to
+the clean Task-021 worktree and `PLAN_SIM` to the Task-158 standalone
+knx-sim source. The example and the peer require only the private
+`KNXPROD_GLASS_LITE_FIXTURE`. The full regression run needs the other
+fixture variables too.
+
+```sh
+export CARGO_TARGET_DIR="$PLAN_BUILD/target"
+cargo fmt --manifest-path poc/product-download/Cargo.toml --all -- --check
+cargo clippy --manifest-path poc/product-download/Cargo.toml --workspace --all-targets --locked --offline --no-default-features -- -D warnings
+cargo test --manifest-path poc/product-download/Cargo.toml --workspace --locked --offline --no-default-features -- --include-ignored
+sh poc/product-download/plan-proof/verify.sh
+umask 077
+cargo run --manifest-path poc/product-download/Cargo.toml --example glass_lite_dry_run --locked --offline --no-default-features > "$PLAN_BUILD/preview.txt"
+```
+
+The public Cargo manifest still uses the common upstream baseline
+`287bd5c94644688ac2eb93bf09f10a37bc509e0c` for group and DPT types.
+The isolated proof separately checks out no code and downloads nothing.
+It verifies and links the unpublished fork at
+`4cc15e1af93f5570fafc57676520f0441895b349` with only `dpt` and
+`experimental-management-writes` enabled. Each intent maps to a public
+typed service in the test adapter. Only the simulator handles responses
+as a device. Secure operations stay disabled. The [independent test tool](https://github.com/tmbo/bussard/tree/849c79b9da224f4e36e08e3b62dbd928a254b6f1/knx-sim)
+has its own dependency tree and includes unused security code. Neither
+the local fork path nor the simulator is an editor Cargo dependency.
+
+The simulator checks the resulting load states, both application region
+hashes and object 0's transmit address. Its allocation model discards
+checksum attributes. The proof checks the retirement step's position without
+waiting in real time. It cannot verify EEPROM checksums, elapsed physical
+restart time, actual switch behavior or gateway interoperability. Connected
+memory dispatch above 12 bytes remains unavailable in the fork. The one-link
+reference combines evidence from two configurations. No single-link ETS
+capture or physical download is claimed.
