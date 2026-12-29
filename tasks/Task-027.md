@@ -945,3 +945,12 @@ The private local peer confirmed rejection of identity, profile and
 image changes, a matching starting image and ambiguous closure.
 The uninstalled library retained the original lock. These tests made
 no new hardware observation and yielded no credential or approval.
+
+### Protected device journal · 2026-12-29
+
+[Task-186](Task-186.md) at `c52b81ae9e769fe48bf9f0b0042cb7dbdcdcbc8b` keeps the locked route,
+selected inputs and durable evidence bound through the device journal.
+The supplied outcomes reached independent postconditions pending.
+A changed host, lock, selection or evidence stopped the synthetic
+operation. The software credential and generated journal convey
+no authority for the selected installation.
