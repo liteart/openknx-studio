@@ -430,3 +430,39 @@ file metadata. The protected assertion and six journal files still
 require independent verification inside the trusted service. No new
 device access, installation, physical approval or hardware test occurred
 in this increment. TEST-001 and TEST-002 remain NOT RUN.
+
+### Protected selection · 2026-12-29
+
+Editor `76216678c48271023d751c23b0737e265e4255ae` adds a
+[fixed selection reader](../docs/POC-C-DOWNLOAD-PLAN.md#protected-selection-for-review)
+to the temporary broker. Same macOS arm64 environment, Rust 1.99.1,
+Task-165 fork, product and peer pins as above. The first build of the
+new tests failed on the missing selection reader. After implementation,
+`python3 -B experiments/task166-download-review/verify.py` passed 37
+tests. With the [historical writer](../docs/POC-C-DOWNLOAD-PLAN.md#reproduce-with-the-historical-writer),
+`python3 -B experiments/task166-download-review/verify_connected.py`
+passed 41 including the common tests. Formatting, Clippy, scope, whitespace
+and independent static review passed.
+
+Synthetic files and a software credential exercised the selected proposal
+through persistence. Tests rejected a changed binding, missing or changed
+selection, altered prior digests, extra and duplicate keys, positional
+arrays, invalid file permissions, a symlink and expired or extended
+sampling windows. Removing the selection during confirmation left the
+new journal directory empty. The UDP peer tests still use synthetic pins.
+No installed settings, protected files or hardware were changed.
+
+Private logs in `private/evidence/task166-download-approval-20261229/`
+
+| Log | SHA-256 |
+|---|---|
+| `selection-final.log` | `04eb6624e96a683487c7b026f67ef3f29b26e03def1fead8dc24198ed2ab09e8` |
+| `selection-final-udp.log` | `dc591ad8117d234776dd20016febb10079e55bbdb78c66bf131150b02fbe3752` |
+
+The [MDT Firmware Update App manual v1.0, sections 4.2 and 4.3](https://www.mdt.de/fileadmin/user_upload/APP-Firmware_Update_APP_MDT_TM_V10_DE.pdf#page=8)
+describes a firmware query separate from starting an update.
+The documented filters cover line, product and status. They do not
+establish a single address when the line has multiple matching switches.
+Check the exact scope and product support before using any such query.
+No scan, firmware change or confirmation of installed firmware took place.
+TEST-001 and TEST-002 remain NOT RUN.

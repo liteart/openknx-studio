@@ -195,9 +195,8 @@ device access or the origin and freshness of the measurements.
 ## One replacement after the property operation
 
 [Task-167](../tasks/Task-167.md) handles exactly one successor in the
-temporary broker. An internal caller supplies the previously reviewed
-property plan digest and the digest of the complete spent schema 1
-assertion. These pins must come from a trusted source. Before any live
+temporary broker. A fixed protected file selects the previously reviewed
+property plan and complete spent schema 1 assertion. Before any live
 use, separately establish the previous operation's final state and
 recovery evidence. An assertion alone cannot prove either.
 
@@ -213,6 +212,32 @@ Dropping the journal releases the lock. An existing or partial entry
 blocks another review. Keep the original property journal and its
 assertion intact. The lock coordinates writers using this store.
 It cannot exclude other commissioning tools on the line.
+
+### Protected selection for review
+
+The non-test entry point in this proof takes only the current UTC time.
+It opens `replacement-selection.json` beside the fixed enrollment under
+the same exclusive lock. The service reader checks root ownership,
+mode 0600, link count, ACL, file type and stability. Input is a single
+JSON object of at most 16 KiB. Reject unknown or duplicate keys and
+positional arrays. Each SHA-256 value is an array of 32 unsigned bytes.
+
+| Field | Meaning |
+|---|---|
+| `schema` | Integer 1 |
+| `property_plan_sha256` | Digest of the canonical prior property plan |
+| `property_file_sha256` | Digest of the original write-plan file bytes |
+| `spent_assertion_sha256` | Digest of the complete spent assertion file |
+| `proposal_sha256` | Digest of the exact private replacement proposal including the expected starting image and review material hashes |
+| `expires_at_utc_seconds` | Same exclusive deadline as that proposal |
+
+The service checks both forms of the old plan against the same read.
+It verifies the selection bytes again before sampling, before issuing
+the challenge and before consuming the response. Sampling cannot extend
+the selected lifetime. A different proposal requires a separate selection.
+Only tests can supply synthetic pins directly. The selection conveys no
+authorization. No installer, firmware identification, device access key,
+operator interaction or real dispatch is provided by this reader.
 
 ## Prior property journal
 
