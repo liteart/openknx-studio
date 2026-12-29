@@ -188,6 +188,29 @@ late calls, a different target and parameter, a modified observation
 and an omitted query. No case opens the original menu. The original
 handler and connection paths still require their own observation.
 
+### Correlating the denied call
+
+The [Task-013](../tasks/Task-013.md) follow-up uses a project-owned
+wrapper in the same unshown WPF tree. It converts one owned wrapper
+device to the existing model fixture and calls the denial proxy.
+A successful test requires the exact method on the expected interface,
+the very exception instance thrown by that proxy, and one settled
+request. It checks the event route independently. The proxy denies
+before inspecting metadata and reads no callback argument. The count
+and lifetime checks still apply after closing the scope.
+
+The three added Windows cases discard a same-message replacement
+exception, a swallowed denial returned as a Boolean and a real
+rejection for a different typed member. The previous twelve cases
+remain in the suite. Use the same build and tests above. The separately
+guarded SDK diagnostic now requires the pinned host member taking
+`ObjectModel.Project.IDevice` and the same exception identity.
+Its reflection call still returns before original UI construction.
+That diagnostic cannot establish which UI handler made a request.
+If a runtime boundary recreates exceptions, this check gives no
+credit for a matching message. Both original entry points remain
+closed.
+
 ## Interpretation references
 
 The distinction between availability and execution follows the

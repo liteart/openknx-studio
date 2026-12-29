@@ -274,3 +274,103 @@ availability getter and inspected SDK wrapper have no local exception
 regions. An original callback and its denial still require positive
 runtime attribution. A direct SDK call or a disabled control cannot
 meet AC-002. Neither entry guard changed.
+
+### Rejecting an unrelated or replaced denial · 2026-12-29
+
+At `95c68b63098837d12ed62a25f1372460a0dc70c8` the direct SDK
+diagnostic required a single rejection and a particular exception
+message. It did not link those facts to the expected member. The
+owned WPF observer also checked its descriptor, but an exception
+replacement could pass. A private negative control in the owned
+handler caught a genuine denial, constructed a second exception with
+the same message, verified that they were distinct and threw the
+second one. It checked that exactly one substitution occurred before
+the first audit. The prior test accepted all twelve cases. This
+reproduces a false positive in the owned test. The original diagnostic
+was never run. The negative control source had SHA-256
+`229bccf494128c9176b889b935ff72eaf9b71062e344d644fcffb7db8e193990`.
+
+The [correlation change](../docs/DCA-GROUP-AVAILABILITY.md#correlating-the-denied-call)
+at `973bb5964a24a590ce765c238b5b4cfd09910641` requires the exact
+runtime method, exception instance and one settled denial. It retains
+both original entry refusals. Independent source review found no
+material issue. The real Windows CLR propagated the proxy exception
+unchanged through the owned wrapper and unshown WPF route. The three
+new negative cases passed along with the former twelve. The direct
+diagnostic still returns before the UI. No original assembly, driver,
+hardware call or isolated observation was involved. Neither AC-001
+nor AC-002 is closed.
+
+On the [pinned Windows profile](Task-195.md) in session 0, the new
+test ran from 22:41:20 to 22:41:50 UTC. Use fresh output directories
+and the same Windows PowerShell 5.1.26100.10248 processes as in
+[Task-204](Task-204.md). Reuse the existing 30-entry manifest
+`420344c95a7fb3e1d51c3c5b70a492fa3bb423aa2d4cf008361e825135f2b72d`
+as the baseline. Check it before and after, copy twelve unchanged
+build and test sources to a fresh directory and include the four files
+from the cited revision. Keep the staged original trial unchanged.
+The process policy returned to Restricted. No firewall setting changed.
+
+```powershell
+.\Test-OwnedAvailabilityRoute.ps1 -SelfTest
+.\Test-HostBusDenial.ps1 -SelfTest
+.\Test-OwnedAvailabilityRoute.ps1 -Compiler $Compiler -ReferenceDirectory $References -OutputDirectory $NewOutput
+& "$NewOutput\bin\ProbeLauncher.exe" --seconds 45 --mode original-sdk-product-store-fixture --input $absent --log $noLog --offline-host-bus-denial probe
+& "$NewOutput\bin\ProjectConstructorProbe.exe" --mode original-sdk-product-store-fixture --input $absent --log $noLog --offline-host-bus-denial probe
+.\Test-ConstructorProbe.ps1 -BuildDirectory $NewOutput -OutputDirectory $NewEvidence -ExpectedSession Session0
+```
+
+Both entry checks exited 2 before vendor startup, with no input
+directory or log created. The Windows session report at each revision
+had the same 217 cases, 32,978 bytes and SHA-256
+`2d7bb9b7b1c67e49d1bb0f93212c2602c9b3711e84f6510307d2ac1441b70467`.
+The new private launch script, owned route executable and project probe
+had respective SHA-256 values
+`b531901a1a5a517b5b5665bf2710486249a01a267c9512ddc3ecaa3346fefac9`,
+`0b8b4a8459cba0be50ad3453693461c17ae3def8d18fc539f7b91a75f2e03ef8`
+and `4388f92ff5b128ac1196581c5a1deff02247fec19b2de54957557e037ab267fb`.
+
+On macOS 27.2.1 arm64 with PowerShell 7.6.7, Python 3.14.6 and
+Rust 1.99.1, the route receipt policy accepted two exact results and
+rejected thirteen variants. Host identity, lifetime, seven original
+entry checks, 293 guest observer checks, 18 constructor tests with
+historical data, 58 ordinary workspace tests, the separately selected
+archived transcript, 34 project script tests, lint and formatting
+passed. Use the pinned tools and Task-204 `PROOF` path.
+
+```sh
+D=experiments/dca-constructor
+G=private/evidence/task010-guest-20261229
+export TASK010_UI_EVIDENCE="$PWD/private/evidence/task010-sdk-wrapper/iteration01"
+"$PWSH" -NoLogo -NoProfile -NonInteractive -File "$D/Test-HostBusDenial.ps1" -SelfTest
+"$PWSH" -NoLogo -NoProfile -NonInteractive -File "$D/Test-OwnedAvailabilityRoute.ps1" -SelfTest
+"$PWSH" -NoLogo -NoProfile -NonInteractive -File "$D/Test-GuestObservation.ps1"
+python3 -IB -m unittest discover -s "$D" -p 'test_*.py' -v
+git diff --exit-code -- "$D/ConstructorProbe.cs" "$D/ProbeLauncher.cs"
+git diff --check
+python3 -B scripts/check_project_scope.py
+export CARGO_TARGET_DIR="$PWD/target"
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked --offline -- -D warnings
+cargo test --workspace --locked --offline
+cargo test --locked --offline --test task020-guard archived_owner_transcript_matches_the_validated_plan -- --ignored
+python3 -B -m unittest discover -s scripts
+python3 -B scripts/check_project_scope.py
+rustfmt --edition 2024 --check --config skip_children=true "$PROOF"/*.rs
+ruff check "$PROOF"/{verify,verify_connected,foreground_build,test_foreground_build}.py
+rustfmt --edition 2024 --check --config skip_children=true experiments/task153-broker/src/service_upgrade.rs
+git diff --check
+python3 -IB "$G/compare_route.py" caseproof02
+cmp "$G/013-caseproof01-session.txt" "$G/013-caseproof02-session.txt"
+```
+
+Private logs under the Task-010 guest evidence directory
+
+| File | SHA-256 |
+|---|---|
+| `013-redroute01.log` | `2b7e305f5f774a6c871c65ddedf32857c5466bb82d43a417c4df8e0be2f0c6bb` |
+| `013-caseproof01.log` | `ce14a2ddeff08a83f06029f0d02fb94e3e7489d7cbe8868710c2f596d3f6f2fd` |
+| `013-caseproof02.log` | `64dd0bf279d28ff9029218097e8dfed92c0aa6a78dcaae282f9c6334c84fa30a` |
+| `013-strictcompare.log` | `326e3869ae1220e66efb90d0bd5060df070ab246e4fc88d0cfd72c960d426181` |
+| `013-strictlocal.log` | `e4983561bf99f124a730f755f62c666f6911164e7df8f65fbc91783aaed1449b` |
+| `013-strictproject.log` | `a608294ba1c66079cb162d4a69a42539e3a88e09eaaa723cc8afd65c532755a0` |
