@@ -1,6 +1,6 @@
 # Task Index
 
-This backlog contains **200 individually specified tasks**, numbered Task-001 through Task-200. Every task has its own Markdown file. IDs above Task-200 are unallocated.
+This backlog contains **201 individually specified tasks**, numbered Task-001 through Task-201. Every task has its own Markdown file. IDs above Task-201 are unallocated.
 
 All implementation/report statuses initially are **Not started**. This kit specifies work; it does not assert that tests, forks, code or releases already exist. Task dependencies and explicit phase-gate outcomes both govern readiness. A NO-GO report does not unlock the next stage.
 
@@ -17,7 +17,7 @@ Start with Task-001 through Task-004 and obtain the actual fixture/rights/enviro
 | Stage | Task IDs | Count | Gate |
 |---|---|---:|---|
 | PoCs and feasibility gate | Task-001 to Task-028 | 28 | Task-028 |
-| Additional PoC investigations, protocol work and test reliability | Task-139 to Task-149, Task-151 to Task-200 | 61 | No gate unlocked. Task-005 still governs provisioning |
+| Additional PoC investigations, protocol work and test reliability | Task-139 to Task-149, Task-151 to Task-201 | 62 | No gate unlocked. Task-005 still governs provisioning |
 | Alpha integration | Task-029 to Task-092 | 64 | Task-092 |
 | Beta functionality | Task-093 to Task-112 | 20 | Task-112 |
 | Release candidate | Task-113 to Task-125 | 13 | Task-125 |
@@ -40,7 +40,7 @@ Start with Task-001 through Task-004 and obtain the actual fixture/rights/enviro
 | [Task-010](tasks/Task-010.md) | Initialize and display the unchanged original MDT DCA | knx-editor / poc/dca-host (C#/.NET) | [Task-009](tasks/Task-009.md), [Task-011](tasks/Task-011.md) for visible UI; [ADR-011](docs/ADR-011-dca-context-before-ui.md), [Task-195](tasks/Task-195.md) for the updated guest |
 | [Task-011](tasks/Task-011.md) | Supply one coherent device and product context to the DCA | knx-editor / poc/dca-host fixture context | [Task-009](tasks/Task-009.md), [Task-004](tasks/Task-004.md); [ADR-011](docs/ADR-011-dca-context-before-ui.md) |
 | [Task-012](tasks/Task-012.md) | Round-trip one original DCA configuration change | knx-editor / poc/dca-host state bridge | [Task-011](tasks/Task-011.md) |
-| [Task-013](tasks/Task-013.md) | Demonstrate fail-closed PoC DCA bus isolation | knx-editor / poc/dca-host test harness | [Task-012](tasks/Task-012.md) |
+| [Task-013](tasks/Task-013.md) | Demonstrate fail-closed PoC DCA bus isolation | knx-editor / poc/dca-host test harness | [Task-012](tasks/Task-012.md), [Task-201](tasks/Task-201.md) for the original group-menu candidate |
 | [Task-014](tasks/Task-014.md) | Record PoC A evidence and its exact limitations | knx-editor / poc reports | [Task-010](tasks/Task-010.md), [Task-012](tasks/Task-012.md), [Task-013](tasks/Task-013.md) |
 | [Task-015](tasks/Task-015.md) | Audit the pinned knust fork against the PoC operations | knust-fork / protocol audit | [Task-002](tasks/Task-002.md), [Task-003](tasks/Task-003.md), [Task-004](tasks/Task-004.md) |
 | [Task-016](tasks/Task-016.md) | Build a tiny deterministic KNX management peer simulator | knust-fork / tests and test support | [Task-015](tasks/Task-015.md) |
@@ -262,6 +262,7 @@ Start with Task-001 through Task-004 and obtain the actual fixture/rights/enviro
 | [Task-198](tasks/Task-198.md) | Place a verified review in the protected store under the existing lock | knx-editor / temporary operator broker | Task-153, Task-167, Task-170, Task-172, Task-176, Task-183, Task-191, Task-196, Task-197 |
 | [Task-199](tasks/Task-199.md) | Preserve the closed diagnostic endpoint after an operator comparison | knx-editor / temporary operator broker | Task-153, Task-167, Task-172, Task-178, Task-192, Task-196, Task-197, Task-198 |
 | [Task-200](tasks/Task-200.md) | Prepare an additive local installer for the three replacement commands | knx-editor / temporary operator broker | Task-153, Task-177, Task-196, Task-197, Task-198, Task-199 |
+| [Task-201](tasks/Task-201.md) | Trace the original MDT group menu availability query | knx-editor / DCA compatibility research | Task-005, Task-006, Task-008, Task-012, Task-140, Task-142, Task-144 |
 
 ## Project identity and repository workflow
 
@@ -271,4 +272,4 @@ Start with Task-001 through Task-004 and obtain the actual fixture/rights/enviro
 
 ## How to extend the backlog
 
-Use [TASK-TEMPLATE.md](templates/TASK-TEMPLATE.md). Assign the next unused ID (Task-201), define exact requirements/tests/ownership and connect the dependency graph. Do not renumber completed or referenced tasks. Add protocol gaps to the fork, not as implementation shortcuts inside an editor or host task. Update the requirement traceability and affected phase gate.
+Use [TASK-TEMPLATE.md](templates/TASK-TEMPLATE.md). Assign the next unused ID (Task-202), define exact requirements/tests/ownership and connect the dependency graph. Do not renumber completed or referenced tasks. Add protocol gaps to the fork, not as implementation shortcuts inside an editor or host task. Update the requirement traceability and affected phase gate.

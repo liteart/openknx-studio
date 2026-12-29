@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Task-140 macOS research harness; not a general sandbox or production parser.
 
-Requires the already provisioned PowerShell 7.6.7 and three privately staged pins.
+Requires the provisioned PowerShell 7.6.7 and the selected private inputs.
 The parent reads filesystem attributes only; vendor bytes reach only the restricted
 child. The exact deny-default policy must pass owned write/network negative probes
 before metadata reading. A failed nested sandbox blocks this route; do not relax it.
@@ -24,11 +24,34 @@ import time
 PROFILE = "(version 1)(deny default)(allow file-read*)(allow process*)(allow sysctl-read)(allow mach-lookup)"
 LIMIT = 2 * 1024 * 1024
 DEADLINE = 30.0
+EXPERIMENTS = (
+    "reference-map",
+    "member-map",
+    "entrypoint-map",
+    "project-context",
+    "project-construction",
+    "project-services",
+    "project-providers",
+    "project-constructors",
+    "project-id",
+    "project-undo-manager",
+    "project-undo-store-provider",
+    "project-stream-store",
+    "project-collection",
+    "project-context-parent",
+    "sdk-static-factories",
+    "project-online-catalog-references",
+    "project-trace-encryptor",
+    "project-trace-encryptor-construction",
+    "project-trace-encryptor-parameter",
+    "group-availability",
+)
 PINS = (
     ("MDT-DaliDcaPlus.dll", 452608, "4507e7b0e1eb10fea9556f19dd8d34c5f9fcf3cd8efa79e891b13f2585d7cf8d"),
     ("Knx.Ets.Sdk.AddIns.AddInViews.dll", 72704, "5a59b733cbbecb8afe67f54e3b354045a61e092470a13129971f4f99e0b6d87d"),
     ("Knx.Ets.Sdk.dll", 6979024, "7d28a8d549dd25b08fe798b8e0ee072eb5d5916713808f7ceffa1c35eaf7d989"),
 )
+GROUP_IDENTITY = "MDT-DaliDcaPlus, Version=4.0.0.0, Culture=neutral, PublicKeyToken=1a3211b0275a5581"
 OBJECT_MODEL_PIN = ("Knx.Ets.ObjectModel.dll", 14204880, "73ffaaa97640a4207819c182101d23d3da73d4c983056f5bca5881c0f02eda8a")
 OBJECT_MODEL_IDENTITY = "Knx.Ets.ObjectModel, Version=6.4.8718.0, Culture=neutral, PublicKeyToken=61439873ec5e1159"
 PROJECT_ID_PIN = ("Knx.Ets.Ids.dll", 318928, "43b41d5e3a1eda83079c7f96d34ab94daa3d8823ce291efc262bd340d6c7d877")
@@ -194,7 +217,7 @@ def parse_child(result, code):
         return obj
     try:
         return json.loads(stdout.decode("utf-8-sig"), object_pairs_hook=unique_keys)
-    except (ValueError, UnicodeError) as error:
+    except (ValueError, UnicodeError, RecursionError) as error:
         raise ProbeError("DCAPROBE_INVALID_JSON") from error
 
 
@@ -209,7 +232,10 @@ def negative_probes(pwsh, env):
         probe_path = Path(directory) / "child-write-denied"
         probe_env = dict(env, DCAMETA_WRITE_PROBE=str(probe_path))
         result = parse_child(bounded_child(sandbox_command(pwsh, PROBE_COMMAND), probe_env), "DCAPROBE_RESTRICTION")
-        if (result != {"powershell_version": "7.6.7", "write_denied": True, "network_denied": True}
+        if (not isinstance(result, dict)
+                or result.keys() != {"powershell_version", "write_denied", "network_denied"}
+                or result["powershell_version"] != "7.6.7"
+                or result["write_denied"] is not True or result["network_denied"] is not True
                 or probe_path.exists()):
             raise ProbeError("DCAPROBE_RESTRICTION")
         return result
@@ -227,11 +253,75 @@ def private_output(path, data):
         raise
 
 
+# One previously identified compatibility candidate. Validate every reported
+# relationship, including the limits, before retaining the private observation.
+GROUP_OBSERVATIONS = {
+    "control": {
+        "owner": "Dali.DcaApp.CommissioningView",
+        "field": "treeViewGroups",
+        "field_token": "04000167",
+        "control_type": "System.Windows.Controls.TreeView",
+        "connection_id": 8,
+    },
+    "menu": {
+        "resource": "ui/commissioningview.baml",
+        "key": "groupContextMenu",
+        "bytes": 14582,
+        "sha256": "58e766744a6f072d579939cf90c7d18818351e28c737a28715db369079af850e",
+        "command_references": [
+            {"field": "CmdSwitchGroup", "field_token": "0400015B", "count": 3, "can_execute_token": "0600035F"},
+            {"field": "CmdBroadcast", "field_token": "04000159", "count": 4, "can_execute_token": "06000361"},
+            {"field": "CmdConverterInhibit", "field_token": "0400015E", "count": 1, "can_execute_token": "06000367"},
+        ],
+    },
+    "registration": {
+        "loaded_token": "0600033A",
+        "register_bindings_token": "060002EB",
+        "get_delegate_token": "060002EA",
+        "handler_suffix": "_CanExecute",
+    },
+    "availability": {
+        "property_token": "17000039",
+        "getter_token": "06000131",
+        "sdk_member": "Knx.Ets.Sdk.Root.IsConnectionAvailable",
+        "preconditions": [
+            "ChannelManager data context", "IsBusy false", "availability cache false", "HasIndividualAddress true"
+        ],
+    },
+    "limitations": [
+        "These are static relationships. Original UI routing and timing are NOT RUN.",
+        "Opening a menu may query several commands. The callback count is not established.",
+        "The selected getter skips the SDK request when HasIndividualAddress is false.",
+        "No SDK implementation, host callback, denial, isolation or hardware result is established.",
+    ],
+}
+
+
+def check_group_availability(report):
+    filename, size, digest = PINS[0]
+    expected = {
+        "schema_version": 1,
+        "operation": "static_dca_group_availability",
+        "runtime_execution": "NOT_RUN",
+        "rights": "UNRESOLVED",
+        "inputs": [{"filename": filename, "bytes": size, "sha256": digest, "identity": GROUP_IDENTITY}],
+        "observations": GROUP_OBSERVATIONS,
+    }
+    # Boolean true, integer 1 and floating point 1.0 are distinct here.
+    try:
+        if json.dumps(report, sort_keys=True, allow_nan=False) != json.dumps(expected, sort_keys=True):
+            raise ProbeError("DCAPROBE_REPORT_SHAPE")
+    except (ValueError, RecursionError) as error:
+        raise ProbeError("DCAPROBE_INVALID_JSON") from error
+
+
 def run(stage_value, pwsh_value, output_value=None, *, experiment="reference-map"):
-    if experiment not in ("reference-map", "member-map", "entrypoint-map", "project-context", "project-construction", "project-services", "project-providers", "project-constructors", "project-id", "project-undo-manager", "project-undo-store-provider", "project-stream-store", "project-collection", "project-context-parent", "sdk-static-factories", "project-online-catalog-references", "project-trace-encryptor", "project-trace-encryptor-construction", "project-trace-encryptor-parameter"):
+    if experiment not in EXPERIMENTS:
         raise ProbeError("DCAPROBE_EXPERIMENT")
     if sys.platform != "darwin":
         raise ProbeError("DCAPROBE_MACOS_REQUIRED")
+    if experiment == "group-availability" and output_value is None:
+        raise ProbeError("DCAPROBE_OUTPUT_PATH")
     stage = checked_path(stage_value)
     attributes = stage.stat()
     if (not stat.S_ISDIR(attributes.st_mode) or attributes.st_uid != os.getuid()
@@ -244,6 +334,7 @@ def run(stage_value, pwsh_value, output_value=None, *, experiment="reference-map
         raise ProbeError("DCAPROBE_RUNTIME_PATH")
     worker_base = Path(__file__).absolute().parent
     worker_path = {
+        "group-availability": worker_base.parent / "dca-integration" / "Read-GroupAvailabilityMetadata.ps1",
         "reference-map": worker_base / "Read-ReferenceMetadata.ps1",
         "member-map": worker_base.parent / "dca-member-map" / "Read-MemberMetadata.ps1",
         "entrypoint-map": worker_base.parent / "dca-integration" / "Read-EntrypointMetadata.ps1",
@@ -267,6 +358,8 @@ def run(stage_value, pwsh_value, output_value=None, *, experiment="reference-map
     # Only fixed repository-owned experiments are selectable; never an arbitrary worker.
     worker = checked_path(worker_path)
     selected_pins = PINS + (OBJECT_MODEL_PIN,) if experiment in ("project-construction", "project-services", "project-providers", "project-constructors") else PINS
+    if experiment == "group-availability":
+        selected_pins = PINS[:1]
     if experiment == "project-id":
         selected_pins = (PROJECT_ID_PIN,)
     if experiment == "project-undo-manager":
@@ -294,6 +387,7 @@ def run(stage_value, pwsh_value, output_value=None, *, experiment="reference-map
         path = checked_path(stage / filename)
         info = path.stat()
         if (not stat.S_ISREG(info.st_mode) or info.st_size != size or info.st_uid != os.getuid()
+                or (experiment == "group-availability" and info.st_nlink != 1)
                 or stat.S_IMODE(info.st_mode) != 0o600):
             raise ProbeError("DCAPROBE_INPUT_ATTRIBUTES")
         pins.append({"filename": filename, "path": str(path), "bytes": size, "sha256": digest})
@@ -308,7 +402,7 @@ def run(stage_value, pwsh_value, output_value=None, *, experiment="reference-map
     probes = negative_probes(pwsh, env)
     env.update(DCAMETA_INPUTS_JSON=json.dumps(pins), DCAMETA_WORKER=str(worker))
     command = CONSTRUCTORS_COMMAND if experiment == "project-constructors" else PROVIDERS_COMMAND if experiment == "project-providers" else SERVICES_COMMAND if experiment == "project-services" else CONSTRUCTION_COMMAND if experiment == "project-construction" else PROJECT_COMMAND if experiment == "project-context" else METADATA_COMMAND
-    if experiment == "project-id":
+    if experiment in ("project-id", "group-availability"):
         command = PROJECT_ID_COMMAND
     if experiment == "project-undo-manager":
         command = PROJECT_ID_COMMAND
@@ -331,9 +425,16 @@ def run(stage_value, pwsh_value, output_value=None, *, experiment="reference-map
     if experiment == "project-trace-encryptor-parameter":
         command = PROJECT_ID_COMMAND
     raw = bounded_child(sandbox_command(pwsh, command), env)
+    if experiment == "group-availability":
+        # This fixed report has fewer than 24 containers. Count opening
+        # delimiters even inside strings to bound nesting before decoding.
+        output = raw[1]
+        if len(output) > 16384 or output.count(b"{") + output.count(b"[") > 24:
+            raise ProbeError("DCAPROBE_OUTPUT_LIMIT")
     report = parse_child(raw, "DCAPROBE_METADATA_FAILED")
     if (not isinstance(report, dict) or type(report.get("schema_version")) is not int
             or report["schema_version"] != 1 or report.get("operation") != {
+                "group-availability": "static_dca_group_availability",
                 "reference-map": "static_candidate_contract_map",
                 "member-map": "static_candidate_member_map",
                 "entrypoint-map": "static_dca_entrypoint_map",
@@ -361,6 +462,8 @@ def run(stage_value, pwsh_value, output_value=None, *, experiment="reference-map
     if (not isinstance(observed, list) or not all(isinstance(item, dict) for item in observed)
             or [(item.get("filename"), item.get("bytes"), item.get("sha256")) for item in observed] != expected):
         raise ProbeError("DCAPROBE_REPORT_PINS")
+    if experiment == "group-availability":
+        check_group_availability(report)
     if experiment in ("project-construction", "project-services", "project-providers", "project-constructors") and observed[3].get("identity") != OBJECT_MODEL_IDENTITY:
         raise ProbeError("DCAPROBE_REPORT_IDENTITY")
     if experiment == "project-id" and observed[0].get("identity") != PROJECT_ID_IDENTITY:
@@ -422,7 +525,7 @@ def main():
     parser.add_argument("--stage", required=True)
     parser.add_argument("--pwsh", required=True)
     parser.add_argument("--output", help="New private report path immediately inside stage")
-    parser.add_argument("--experiment", choices=("reference-map", "member-map", "entrypoint-map", "project-context", "project-construction", "project-services", "project-providers", "project-constructors", "project-id", "project-undo-manager", "project-undo-store-provider", "project-stream-store", "project-collection", "project-context-parent", "sdk-static-factories", "project-online-catalog-references", "project-trace-encryptor", "project-trace-encryptor-construction", "project-trace-encryptor-parameter"), default="reference-map",
+    parser.add_argument("--experiment", choices=EXPERIMENTS, default="reference-map",
                         help="Fixed owned experiment; Task-140 default is unchanged")
     args = parser.parse_args()
     try:

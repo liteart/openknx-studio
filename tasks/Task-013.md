@@ -44,6 +44,7 @@ Prove the offline DCA experiment cannot accidentally write to a KNX installation
 ## Dependencies to Other Tasks
 
 - [Task-012](Task-012.md): Round-trip one original DCA configuration change. Required predecessor behavior/evidence must be accepted.
+- [Task-201](Task-201.md) documents the original menu query candidate and its limits for DR-003.
 
 **Required phase gate:** None; execute only satisfied prerequisites and approved lab actions.
 
