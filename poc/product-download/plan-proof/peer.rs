@@ -30,7 +30,7 @@ const TARGET: Target = Target {
     application: [0, 0x83, 0, 0x90, 0x13],
     secure_required: false,
 };
-const REVIEW: &str = "4aa5efcbc7d3faaa9ad30b04b0c3d6d9855a3b44f8ec90678edcb442a17a61a2";
+const REVIEW: &str = "48be7bef180d86b3863e9d0a89732375e01273054117522101cfb9913eeb0cec";
 
 #[derive(Debug, PartialEq)]
 struct Failure {

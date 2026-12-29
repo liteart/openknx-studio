@@ -89,7 +89,7 @@ There is no automatic splitting or alternative transport on failure.
 Use Rust 1.99.1 and the provisioned offline Cargo cache. From the editor root,
 set the fixture variables as in [Task-024](POC-C-PARAMETER-ENCODING.md#reproducing-the-comparison).
 Set `PLAN_BUILD` to an isolated absolute build directory, `PLAN_FORK` to
-the clean Task-021 worktree and `PLAN_SIM` to the Task-158 standalone
+the clean Task-165 worktree and `PLAN_SIM` to the Task-158 standalone
 knx-sim source. The example and the peer require only the private
 `KNXPROD_GLASS_LITE_FIXTURE`. The full regression run needs the other
 fixture variables too.
@@ -108,7 +108,7 @@ The public Cargo manifest still uses the common upstream baseline
 `287bd5c94644688ac2eb93bf09f10a37bc509e0c` for group and DPT types.
 The isolated proof separately checks out no code and downloads nothing.
 It verifies and links the unpublished fork at
-`4cc15e1af93f5570fafc57676520f0441895b349` with only `dpt` and
+`a494c9e1d3c4fcf6ca27aa04cdf2f898380061f0` with only `dpt` and
 `experimental-management-writes` enabled. Each intent maps to a public
 typed service in the test adapter. Only the simulator handles responses
 as a device. Secure operations stay disabled. The [independent test tool](https://github.com/tmbo/bussard/tree/849c79b9da224f4e36e08e3b62dbd928a254b6f1/knx-sim)
@@ -119,7 +119,23 @@ The simulator checks the resulting load states, both application region
 hashes and object 0's transmit address. Its allocation model discards
 checksum attributes. The proof checks the retirement step's position without
 waiting in real time. It cannot verify EEPROM checksums, elapsed physical
-restart time, actual switch behavior or gateway interoperability. Connected
-memory dispatch above 12 bytes remains unavailable in the fork. The one-link
+restart time, actual switch behavior or gateway interoperability. The one-link
 reference combines evidence from two configurations. No single-link ETS
 capture or physical download is claimed.
+
+## Connected transport prerequisite
+
+[Task-165](../tasks/Task-165.md) adds a separate connected Verify Mode
+service for a caller-qualified path. The existing short-block API retains
+its 12-byte limit. Only the new service accepts a 52-byte block with a
+complete, long-capable path of at least L=55. A response verifies the
+individual exchange. Independent readback and functional verification
+remain necessary. A delayed long frame after cancellation can prevent
+normal cleanup. Preserve uncertainty and retire that tunnel.
+
+The Task-026 proof used fork `4cc15e1af93f5570fafc57676520f0441895b349`.
+The current synthetic plan has SHA-256
+`48be7bef180d86b3863e9d0a89732375e01273054117522101cfb9913eeb0cec`.
+Only the fork revision changed in the preview. The old digest fails review.
+The in-memory peer still exercises the codecs directly. The connected
+dispatch tests run separately in the fork with a synthetic UDP peer.

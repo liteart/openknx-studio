@@ -8,7 +8,7 @@ use crate::{
 use std::fmt::Write;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-pub const FORK_REVISION: &str = "4cc15e1af93f5570fafc57676520f0441895b349";
+pub const FORK_REVISION: &str = "a494c9e1d3c4fcf6ca27aa04cdf2f898380061f0";
 const APPLICATION: [u8; 5] = [0, 0x83, 0, 0x90, 0x13];
 const BLOCK: usize = 52;
 

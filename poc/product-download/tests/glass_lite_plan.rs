@@ -91,8 +91,13 @@ fn registered_lite_plan_binds_identity_order_and_all_writes_to_review() {
     assert_eq!(plan.digest(), sha256(plan.preview().as_bytes()));
     assert_eq!(
         plan.digest(),
-        "4aa5efcbc7d3faaa9ad30b04b0c3d6d9855a3b44f8ec90678edcb442a17a61a2"
+        "48be7bef180d86b3863e9d0a89732375e01273054117522101cfb9913eeb0cec"
     );
+    // The Task-026 digest covered the former fork. Re-pinning requires a fresh review.
+    assert!(matches!(
+        plan.review("4aa5efcbc7d3faaa9ad30b04b0c3d6d9855a3b44f8ec90678edcb442a17a61a2"),
+        Err(PlanError::ReviewMismatch)
+    ));
     assert!(plan.preview() == make(TARGET, 3, switch(3)).preview());
     let other = Target {
         address: 0x1102,

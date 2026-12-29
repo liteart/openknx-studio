@@ -7,7 +7,7 @@ set -eu
 : "${KNXPROD_GLASS_LITE_FIXTURE:?absolute path to the registered archive}"
 export LC_ALL=C
 cd "$(dirname "$0")/.."
-export PLAN_FORK_REVISION=4cc15e1af93f5570fafc57676520f0441895b349
+export PLAN_FORK_REVISION=a494c9e1d3c4fcf6ca27aa04cdf2f898380061f0
 test "$(git -C "$PLAN_FORK" rev-parse HEAD)" = "$PLAN_FORK_REVISION"
 test -z "$(git -C "$PLAN_FORK" status --porcelain --untracked-files=all)"
 # Task-158 standalone tree, including its exact independent lockfile.
