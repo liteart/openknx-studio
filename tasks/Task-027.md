@@ -178,3 +178,13 @@ A changed route, operation ID, binding, expiry, before-image or recovery
 or effects record invalidates the comparison. A loaded matching image and
 an unstable start are both rejected. The review material conveys no authority.
 The Task-153 property verifier must remain unable to authorize a replacement.
+
+### Verification boundary
+
+[Task-166](Task-166.md) passed with a synthetic authenticator and a real
+immutable proposal in a temporary test build. The installed property-only
+service has no replacement capability. A live run still needs a coordinated
+fresh read, an operator-verified recovery source, a protected download
+dispatcher with durable one-use consumption, the actual human ceremony,
+independent postconditions and an observed group effect. Neither hardware
+test has passed. Task-028 remains closed.
