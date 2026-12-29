@@ -253,3 +253,14 @@ does not establish a false getter result. Keep the uncommissioned
 fixture and verify the actual value before attributing any missing
 callback to the address condition. Runtime propagation and a denied
 original UI request remain unobserved.
+
+### Owned routed availability denial · 2026-12-29
+
+[Task-204](Task-204.md) at `f6e45ccd78c993dca8d27b8cdb75c9de41cb65a9` observed the
+real WPF preview and bubbling sequence on an owned, unshown Windows
+tree. An explicit typed denial occurred once during the selected
+handler. A direct callback, skipped or repeated calls and changed
+observations failed evidence checks. Both original entry guards still
+refused. This separates routing evidence from the direct diagnostic.
+It does not establish original UI behavior or isolation. AC-001 and
+AC-002 remain open.
