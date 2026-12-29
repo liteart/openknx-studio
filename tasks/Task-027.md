@@ -671,3 +671,28 @@ temporary reader at `2ae10debaf7bc025760e1921dfd7a239a79a3668`. The next
 review needs a schema 2 selection, matching protected product and
 material, and a fresh independent read. No new live selection, service
 or approval was created.
+
+### Private reconstruction with the selected observations · 2026-12-29
+
+PASS for offline correspondence at editor
+`2ae10debaf7bc025760e1921dfd7a239a79a3668`. On the Task-170 platform
+with its registered archive and cache, ran
+`python3 -IB verify_material_fixture.py` in the private Task-027 evidence
+directory. The harness exported that exact source and changed only the
+temporary test target, test inputs and test selection. It used a
+documentation-only gateway, a software predecessor on that synthetic
+route and an expired replacement scope. The real predecessor was
+neither read nor verified.
+
+The 13 recorded sections matched the historical observation. The
+protected reader reproduced the independently formatted private
+proposal, preview, both image digests, firmware observation digest and
+literal effects and recovery drafts. Expiry was enforced and the
+replacement directory remained empty. No replacement challenge, live
+device access, service activation or recovery action occurred. This
+does not establish a current sample or an approved recovery revision.
+
+| Private reproduction file | SHA-256 |
+|---|---|
+| `material_fixture.rs` | `aca42f38cc28704fff01f0293ef1f6782690790d3994ccded9510bb64fb5fd58` |
+| `verify_material_fixture.py` | `58e9aed3e9cd6f2a607a5a4bebefcaaea9f13e819e80056b63cdecc670bc8134` |
