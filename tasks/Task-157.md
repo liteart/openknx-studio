@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Task ID | Task-157 |
-| Status | In review |
+| Status | Done |
 | Stage | PoC protocol correction |
 | Component | knust-fork / cEMI codec |
 | Dependencies | Task-016; related: Task-021 |
@@ -23,6 +23,28 @@ No hardware operation, capture publication or fork remote push is authorized
 by this task. The existing user-authorized device scope remains unchanged.
 
 ## Completion record
+
+### Technical acceptance — 2026-12-29
+
+Task-016 is accepted. All 29 focused tests passed again, including
+the two-control-octet vectors, standard-frame regressions, malformed
+input and address-probe behavior. Together with the specification and
+independent review below this completes the codec correction.
+
+The following checks passed on macOS arm64 with Rust 1.99.1 at local fork
+`3ebe3d979f61c699283c1f7ac07c7de920eb2c3e`, an ancestor of Task-021 revision
+`4cc15e1af93f5570fafc57676520f0441895b349`. The private log is
+`private/evidence/open-tasks-20261229/157.log`. No device was contacted.
+
+```sh
+cargo test --locked --offline --no-default-features --test test_cemi_extended_layout --test test_cemi_control_frames
+cargo test --locked --offline --no-default-features --lib protocol::cemi
+cargo test --locked --offline --no-default-features --lib transport::address_probe
+cargo clippy --locked --offline --no-default-features --lib --test test_cemi_extended_layout --test test_cemi_control_frames -- -D warnings
+cargo fmt --all -- --check
+```
+
+### Earlier evidence
 
 The generic correction is committed in the local unpublished fork at
 `3ebe3d979f61c699283c1f7ac07c7de920eb2c3e`, based on
