@@ -1,17 +1,34 @@
 // SPDX-License-Identifier: Apache-2.0
 //! One private application review on an already accepted operator socket.
-//! No listener, plan selection, enrollment, property operation or dispatch.
+//! No listener, plan selection, enrollment or installed execution path.
 use super::{
     Error, ExpectedOperator, MAX_FRAME, SESSION_TIMEOUT, getegid, geteuid, now, read_exact,
     remaining, require_operator_peer, unique_json, write_reply,
 };
-use crate::root_passkey::replacement::{step_journal::StepJournal, successor::RouteLease};
+use crate::root_passkey::replacement::{
+    step_journal::{
+        StepJournal,
+        connected::{Failure as LinkFailure, Report as DispatchReport, SamplingReport},
+    },
+    successor::{RouteLease, material::Prepared},
+};
+use knust::protocol::AuthorizeRequest;
 use knx_selected_product_parser::glass_lite_plan::{
     OperatorReview, ProposalScope, Readback, Reviewed,
 };
-use std::{io::Read, os::unix::net::UnixStream, time::Instant};
+use std::{
+    io::Read,
+    net::Ipv4Addr,
+    os::unix::net::UnixStream,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::{Instant, SystemTime, UNIX_EPOCH},
+};
 
 pub(crate) struct Operator {
+    account: (u32, u32),
     stream: UnixStream,
     deadline: Instant,
     #[cfg(test)]
@@ -32,6 +49,11 @@ impl Operator {
         Self::admit(stream, policy)
     }
 
+    #[cfg(test)]
+    pub(crate) fn expire_for_fixture(&mut self) {
+        self.deadline = Instant::now();
+    }
+
     fn admit(stream: UnixStream, policy: &ExpectedOperator) -> Result<Self, Error> {
         let peer = require_operator_peer(&stream, policy)?;
         if !policy.permits_assertion(&peer) {
@@ -42,6 +64,7 @@ impl Operator {
             .checked_add(SESSION_TIMEOUT)
             .ok_or(Error::Timeout)?;
         let mut session = Self {
+            account: (peer.uid(), peer.gid()),
             stream,
             deadline,
             #[cfg(test)]
@@ -75,13 +98,28 @@ impl Operator {
     /// Only the host can supply the lease, review and observations. Consume
     /// the socket and verify the sole submission before returning a journal.
     pub(crate) fn review<'p>(
-        mut self,
+        self,
         lease: RouteLease,
         review: OperatorReview<'_>,
         reviewed: &Reviewed<'p>,
         scope: ProposalScope,
         before: &Readback<'_>,
     ) -> Result<StepJournal<'p>, Error> {
+        let (journal, delivery) = self.review_retaining(lease, review, reviewed, scope, before)?;
+        delivery?;
+        Ok(journal)
+    }
+
+    // Keep a durably created journal available even if receipt delivery fails.
+    // The composed handler must consume it into a no-contact terminal report.
+    fn review_retaining<'p>(
+        mut self,
+        lease: RouteLease,
+        review: OperatorReview<'_>,
+        reviewed: &Reviewed<'p>,
+        scope: ProposalScope,
+        before: &Readback<'_>,
+    ) -> Result<(StepJournal<'p>, Result<(), Error>), Error> {
         remaining(self.deadline)?;
         let (pending, ready) = lease
             .present(review, reviewed, scope, before, now()?)
@@ -100,16 +138,183 @@ impl Operator {
         let (journal, receipt) = pending
             .submit(&body, reviewed, scope, before, now()?)
             .map_err(|_| Error::VerificationFailed)?;
-        // A lost receipt cannot reopen the durable reservation. A failed
-        // send or timeout drops the journal without handing it to dispatch.
+        // A lost receipt cannot reopen the durable reservation. Preserve the
+        // journal on send failure or timeout so the composed handler can stop
+        // it without contact and retain a durable terminal report.
         #[cfg(test)]
-        if self.interrupt_receipt {
-            self.stream
-                .shutdown(std::net::Shutdown::Write)
-                .map_err(|_| Error::Io)?;
+        if self.interrupt_receipt && self.stream.shutdown(std::net::Shutdown::Write).is_err() {
+            return Ok((journal, Err(Error::Io)));
         }
-        self.reply(&receipt)?;
-        remaining(self.deadline)?;
-        Ok(journal)
+        let delivery = self
+            .reply(&receipt)
+            .and_then(|_| remaining(self.deadline).map(|_| ()));
+        Ok((journal, delivery))
+    }
+}
+
+/// Shared cancellation is latched. No API can clear it after interruption.
+#[derive(Clone, Default)]
+pub(crate) struct Cancellation(Arc<AtomicBool>);
+
+impl Cancellation {
+    pub(crate) fn cancel(&self) {
+        self.0.store(true, Ordering::Release);
+    }
+    fn cancelled(&self) -> bool {
+        self.0.load(Ordering::Acquire)
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum HandlerFailure {
+    Operator(Error),
+    Material(crate::root_passkey::Error),
+    Sampling(LinkFailure),
+    Route,
+    Cancelled,
+    Deadline,
+    Dispatch,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Recording {
+    NotStarted,
+    Uncertain,
+    ReceiptSent,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct HandlerReport {
+    pub(crate) result: Result<(), HandlerFailure>,
+    pub(crate) sampling: SamplingReport,
+    pub(crate) recording: Recording,
+    pub(crate) dispatch: Option<DispatchReport>,
+}
+
+/// Already admitted operator, exact protected material and the held route
+/// lease. Consumed by one loopback-only rehearsal, with no reopening API.
+pub(crate) struct Handler {
+    operator: Operator,
+    lease: RouteLease,
+    material: Prepared,
+    cancellation: Cancellation,
+}
+
+impl Handler {
+    pub(crate) fn new(
+        operator: Operator,
+        lease: RouteLease,
+        material: Prepared,
+        cancellation: Cancellation,
+    ) -> Self {
+        Self {
+            operator,
+            lease,
+            material,
+            cancellation,
+        }
+    }
+
+    pub(crate) fn run_loopback(self, key: AuthorizeRequest) -> HandlerReport {
+        let mut report = HandlerReport {
+            result: Ok(()),
+            sampling: SamplingReport::default(),
+            recording: Recording::NotStarted,
+            dispatch: None,
+        };
+        report.result = self.drive(key, &mut report);
+        report
+    }
+
+    fn drive(
+        self,
+        key: AuthorizeRequest,
+        report: &mut HandlerReport,
+    ) -> Result<(), HandlerFailure> {
+        let Self {
+            operator,
+            lease,
+            material,
+            cancellation,
+        } = self;
+        let deadline = operator.deadline;
+        if cancellation.cancelled() {
+            return Err(HandlerFailure::Cancelled);
+        }
+        let wall = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|_| HandlerFailure::Deadline)?;
+        let left = remaining(deadline).map_err(HandlerFailure::Operator)?;
+        // Round down, never renew the admitted connection or immutable scope.
+        let channel_expires = wall
+            .checked_add(left)
+            .ok_or(HandlerFailure::Deadline)?
+            .as_secs();
+        let scope = material.scope();
+        let (gateway, _) = lease.route();
+        if *gateway.ip() != Ipv4Addr::LOCALHOST || gateway.port() == 0 {
+            return Err(HandlerFailure::Route);
+        }
+        lease
+            .check_handler(
+                now().map_err(HandlerFailure::Operator)?,
+                operator.account,
+                &material,
+            )
+            .map_err(HandlerFailure::Material)?;
+        let reviewed = material.reviewed().map_err(HandlerFailure::Material)?;
+        let (lease, sample) = lease
+            .sample_loopback(
+                &reviewed,
+                material.target(),
+                &cancellation.0,
+                scope.expires_at_utc_seconds.min(channel_expires),
+                &mut report.sampling,
+            )
+            .map_err(HandlerFailure::Sampling)?;
+        remaining(deadline).map_err(HandlerFailure::Operator)?;
+        if cancellation.cancelled() {
+            return Err(HandlerFailure::Cancelled);
+        }
+        sample.with_readback(|before| {
+            let proposal = material
+                .proposal(&before, now().map_err(HandlerFailure::Operator)?)
+                .map_err(HandlerFailure::Material)?;
+            let review = material
+                .review(&proposal)
+                .map_err(HandlerFailure::Material)?;
+            remaining(deadline).map_err(HandlerFailure::Operator)?;
+            if cancellation.cancelled() {
+                return Err(HandlerFailure::Cancelled);
+            }
+            report.recording = Recording::Uncertain;
+            let (journal, delivery) = operator
+                .review_retaining(lease, review, &reviewed, scope, &before)
+                .map_err(HandlerFailure::Operator)?;
+            if delivery.is_ok() {
+                report.recording = Recording::ReceiptSent;
+            }
+            let cancelled = cancellation.cancelled();
+            // Receipt loss or any observed interruption selects a separate,
+            // permanently true flag. External callers cannot revive authority.
+            let stop = AtomicBool::new(true);
+            let cancel = if delivery.is_err() || cancelled {
+                &stop
+            } else {
+                &cancellation.0
+            };
+            let dispatch = journal.run_loopback(&reviewed, cancel, key);
+            let succeeded = dispatch.result.is_ok();
+            report.dispatch = Some(dispatch);
+            delivery.map_err(HandlerFailure::Operator)?;
+            if cancelled {
+                return Err(HandlerFailure::Cancelled);
+            }
+            if succeeded {
+                Ok(())
+            } else {
+                Err(HandlerFailure::Dispatch)
+            }
+        })
     }
 }

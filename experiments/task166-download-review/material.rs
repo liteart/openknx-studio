@@ -41,6 +41,7 @@ struct Input {
 }
 
 pub(crate) struct Prepared {
+    selection: [u8; 32],
     input: Input,
     plan: Plan,
     target: Target,
@@ -120,13 +121,13 @@ impl RouteLease {
     }
 
     pub(super) fn prepare(self, cancel: &AtomicBool) -> Result<(Self, Prepared), Error> {
-        let (hash, expected, expires) = match self.source {
+        let (hash, expected, expires, selection) = match self.source {
             Source::Protected {
                 material,
                 proposal,
                 expires,
-                ..
-            } => (material, proposal, expires),
+                file,
+            } => (material, proposal, expires, file),
             #[cfg(test)]
             Source::Synthetic => return Err(REJECT),
         };
@@ -164,6 +165,7 @@ impl RouteLease {
         };
         let plan = build(&archive, target, 3, &binding, cancel).map_err(|_| Error::PlanMismatch)?;
         let prepared = Prepared {
+            selection,
             input,
             plan,
             target,
@@ -180,6 +182,12 @@ impl RouteLease {
 }
 
 impl Prepared {
+    pub(super) fn matches(&self, lease: &RouteLease) -> bool {
+        let (gateway, _) = lease.route();
+        gateway == self.gateway
+            && matches!(lease.source, Source::Protected {file, ..} if self.selection == file)
+    }
+
     pub(crate) fn target(&self) -> Target {
         self.target
     }

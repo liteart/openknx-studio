@@ -28,6 +28,8 @@ impl SuccessorFixture {
     fn on_route(gateway: std::net::SocketAddrV4) -> Self {
         let directory = private_journal_directory();
         let parent = std::fs::File::open(directory.path()).unwrap();
+        // The actual spent predecessor always leaves this lock behind.
+        drop(crate::enrollment_store::exclusive_store_lock(&parent).unwrap());
         let (config, mut authenticator) = enrollment_fixture();
         let mut file = std::fs::OpenOptions::new()
             .write(true)

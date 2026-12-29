@@ -85,6 +85,8 @@ def run(connected=False):
         with (broker / "Cargo.toml").open("a") as manifest:
             manifest.write('\n[[bin]]\nname = "task169-replacement-review"\n'
                            'path = "src/review_main.rs"\n')
+            manifest.write('\n[[bin]]\nname = "task172-replacement-check"\n'
+                           'path = "src/host_main.rs"\n')
             manifest.write('\n[dependencies.knx-selected-product-parser]\n'
                            'path = "../../poc/product-download"\n'
                            'default-features = false\n')
@@ -100,7 +102,8 @@ def run(connected=False):
         journal = verifier / "replacement"
         journal.mkdir()
         for source in ("step_journal.rs", "step_journal_tests.rs", "successor.rs", "successor_tests.rs", "property_history.rs",
-                       "presentation.rs", "review_tests.rs", "material.rs", "material_tests.rs"):
+                       "presentation.rs", "review_tests.rs", "material.rs", "material_tests.rs",
+                       "host_binding.rs", "host_tests.rs"):
             copy_review_source(source, journal / source)
         browser = broker / "src/operator_browser"
         for name in ("review_bridge.rs", "review_client.rs", "review_browser.rs", "review.html", "review.js", "review_test.mjs"):
@@ -111,10 +114,15 @@ def run(connected=False):
                          "pub fn run_replacement_review(arguments: Vec<OsString>) -> Result<(), Error> {\n"
                          "    review_browser::run(arguments)\n}\n")
         copy_review_source("review_main.rs", broker / "src/review_main.rs")
+        copy_review_source("host_main.rs", broker / "src/host_main.rs")
+        copy_review_source("replacement_host.rs", broker / "src/macos_service/replacement_host.rs")
+        with (broker / "src/macos_service.rs").open("a") as source:
+            source.write("\npub mod replacement_host;\n")
         with (broker / "src/root_passkey.rs").open("a") as source:
             source.write("\n#[allow(dead_code)]\npub(crate) mod replacement;\n")
         with (verifier / "tests.rs").open("a") as source:
             source.write('\ninclude!("replacement/material_tests.rs");\n')
+            source.write('\ninclude!("replacement/host_tests.rs");\n')
             source.write('\ninclude!("replacement_tests.rs");\ninclude!("replacement/step_journal_tests.rs");\ninclude!("replacement/successor_tests.rs");\ninclude!("replacement/review_tests.rs");\n')
 
         allowed = pinned_packages(BROKER / "Cargo.lock") | pinned_packages(PRODUCT / "Cargo.lock")
@@ -139,8 +147,9 @@ def run(connected=False):
         if connected:
             verify_connected.check_metadata(json.loads(result.stdout))
             verify_connected.compile_peer(base)
-        cargo("build", "--locked", "--offline", "--lib", "--bin", "task169-replacement-review")
-        cargo("clippy", "--locked", "--offline", "--lib", "--tests", "--bin", "task169-replacement-review", "--", "-D", "warnings")
+        clients = ["--bin", "task169-replacement-review", "--bin", "task172-replacement-check"]
+        cargo("build", "--locked", "--offline", "--lib", *clients)
+        cargo("clippy", "--locked", "--offline", "--lib", "--tests", *clients, "--", "-D", "warnings")
         cargo("test", "--locked", "--offline", "--lib", "--", "--show-output", "root_passkey::tests::", "assertion_store::tests::",
               "root_passkey::replacement::step_journal::tests::",
               "root_passkey::replacement::step_journal::connected::sampling_tests::")

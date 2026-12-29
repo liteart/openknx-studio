@@ -295,6 +295,52 @@ issuing a challenge and before durable reservation. Tests substitute a
 private directory owned by the test user. The non-test entry requires
 root and wheel. This proof does not provision files or authorize a run.
 
+### Replacement host check
+
+[Task-172](../tasks/Task-172.md) builds `task172-replacement-check`
+in the temporary macOS proof. The sole argument is
+`--check-replacement`. The program has no mode to start a listener,
+approve an operation or contact a gateway. Successful input validation
+does not establish readiness to program a device.
+
+The check requires root and wheel, the fixed installed name
+`org.openknxstudio.replacement` in the system privileged helper directory,
+and the existing protected operator store. It checks its running code
+identity and installed executable digest before reading enrollment state.
+The fixed `replacement-host.json` is one strict object under the same
+16 KiB, 0600 and descriptor rules as the selection.
+
+| Field | Meaning |
+|---|---|
+| `schema` | Integer 1 |
+| `executable_sha256` | 32 bytes identifying the separate replacement checker |
+| `executable_cdhash` | 40 hexadecimal digits identifying the running macOS code |
+| `property_manifest_sha256` | SHA-256 of the complete historical `service-manifest.json`, as 32 bytes |
+| `selection_sha256` | SHA-256 of the exact schema 2 selection, as 32 bytes |
+
+The predecessor must already have an empty private enrollment lock.
+The check acquires it exclusively without creating it. It rechecks the
+name against the held file identity, binds the host and property
+manifests, and requires the spent property digest and gateway to agree.
+An expired property plan remains historical. The replacement selection
+has its own deadline. The same-account operator UID, primary GID and
+native ACL identity must match the previous manifest. The native identity
+probe uses a new scratch file in a private temporary directory. Neither
+the store nor either installed executable is modified. The prior helper
+is checked by its file digest and is never invoked.
+
+Temporary tests supply synthetic principal and image observations.
+Only successful image and account comparisons produce a binding token.
+The handler checks the account observed on the socket, the selection
+digest and the prepared gateway against that same qualified lease before
+sampling. Failed comparisons leave a new lease unbound.
+The connected test admits a single operator with kernel credentials,
+limits the sectioned read by the operator connection and selected expiry,
+and uses the same challenge, recording and loopback operations described
+below. Loss of the receipt after recording results in a cancelled
+terminal report without a programming connection. A completed recording
+cannot be reused. This test provides no activation path for hardware.
+
 ### Separate operator page
 
 The [Task-168 proof](../tasks/Task-168.md) uses a dedicated page in the

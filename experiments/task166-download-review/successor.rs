@@ -6,7 +6,9 @@ use super::{
     RootPasskeyVerifier, Sha256,
     step_journal::{self, StepJournal},
 };
-use crate::{assertion_store, enrollment_store, macos_config, root_passkey::unique_json};
+#[cfg(test)]
+use crate::enrollment_store;
+use crate::{assertion_store, macos_config, root_passkey::unique_json};
 use knx_selected_product_parser::glass_lite_plan::OperatorReview;
 use nix::fcntl::{OFlag, openat};
 use nix::sys::stat::Mode;
@@ -14,6 +16,8 @@ use serde::Deserialize;
 use std::{fs::File, io::Write, os::unix::fs::MetadataExt};
 use webauthn_rs::prelude::Passkey;
 
+#[path = "host_binding.rs"]
+mod host_binding;
 #[path = "material.rs"]
 pub(crate) mod material;
 #[path = "presentation.rs"]
@@ -224,6 +228,7 @@ fn fresh(parent: &File) -> Result<File, Error> {
 /// its shared store locked before opening even the first read session.
 /// This excludes cooperating brokers, not independent tools on the bus.
 pub(crate) struct RouteLease {
+    host: Option<host_binding::Binding>,
     parent: File,
     directory: File,
     history: property_history::History,
@@ -257,7 +262,7 @@ impl RouteLease {
     }
 
     fn selected(parent: File, now: u64) -> Result<Self, Error> {
-        let lock = enrollment_store::exclusive_store_lock(&parent).map_err(|_| REJECT)?;
+        let lock = host_binding::existing_lock(&parent)?;
         let bytes = snapshot(&parent, SELECTION)?;
         // Serde can also decode a struct from a positional array.
         if bytes.iter().find(|b| !b.is_ascii_whitespace()) != Some(&b'{') {
@@ -314,6 +319,7 @@ impl RouteLease {
         let directory = fresh(&parent)?;
         let (_, history) = load(&parent, pins, now)?;
         Ok(Self {
+            host: None,
             parent,
             directory,
             history,
@@ -362,6 +368,10 @@ impl RouteLease {
             return Err(Error::InvalidTime);
         }
         self.source.check(&self.parent, now)?;
+        host_binding::same_lock(&self.parent, &self.lock)?;
+        if let Some(bound) = &self.host {
+            bound.check(&self.parent)?;
+        }
         let (verifier, history) = load(&self.parent, self.pins, now)?;
         let current = fresh(&self.parent)?;
         let old = self.directory.metadata().map_err(|_| REJECT)?;

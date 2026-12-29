@@ -571,3 +571,254 @@ fn sampling_deadline_also_bounds_gateway_setup_and_keeps_uncertain_route_fenced(
     assert!(acquire().is_err());
     fixture.unchanged();
 }
+
+fn handler_material(
+    gateway: std::net::SocketAddrV4,
+) -> (
+    SuccessorFixture,
+    RouteLease,
+    super::replacement::successor::material::Prepared,
+    crate::macos_peer::ExpectedOperator,
+) {
+    let fixture = SuccessorFixture::on_route(gateway);
+    let plan = replacement_plan(3);
+    let reviewed = plan.review(plan.digest()).unwrap();
+    let mut scope = replacement_scope();
+    scope.gateway = gateway;
+    scope.expires_at_utc_seconds = review_clock() + 90;
+    // Independent peer baseline, pinned before any sample or challenge.
+    let mut spans = replacement_start().spans.to_vec();
+    spans[0].data = &[0];
+    let before = Readback {
+        spans: &spans,
+        ..replacement_start()
+    };
+    let proposal = reviewed
+        .propose_replacement(scope, &before, review_clock())
+        .unwrap();
+    let selection = selected_input(&fixture, &proposal);
+    stage_selection(&fixture, &serde_json::to_vec(&selection).unwrap());
+    let uid = nix::unistd::geteuid().as_raw();
+    let gid = nix::unistd::getegid().as_raw();
+    stage_test_host(&fixture, gateway, uid, gid);
+    let (mut lease, material) = RouteLease::prepared_fixture(
+        &fixture.parent,
+        review_clock(),
+        &std::sync::atomic::AtomicBool::new(false),
+    )
+    .unwrap();
+    let policy =
+        crate::macos_service::replacement_host::fixture(&mut lease, review_clock(), uid, gid)
+            .unwrap();
+    (fixture, lease, material, policy)
+}
+
+#[test]
+fn replacement_handler_denies_expiry_cancel_and_changed_inputs_before_contact() {
+    use crate::operator_connection::review_channel::{
+        Cancellation, Handler, HandlerFailure, Operator, Recording,
+    };
+    use std::io::Write;
+    for case in [
+        "expired",
+        "cancelled",
+        "changed",
+        "host",
+        "unbound",
+        "crossed",
+    ] {
+        let sink = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let std::net::SocketAddr::V4(gateway) = sink.local_addr().unwrap() else {
+            unreachable!()
+        };
+        let (fixture, mut lease, mut material, policy) = handler_material(gateway);
+        let (server, mut client) = review_sockets();
+        let begin = br#"{"schema":1,"operation":"begin_replacement"}"#;
+        client
+            .write_all(&(begin.len() as u32).to_be_bytes())
+            .unwrap();
+        client.write_all(begin).unwrap();
+        let mut operator = Operator::synthetic(server, &policy).unwrap();
+        let cancellation = Cancellation::default();
+        match case {
+            "expired" => operator.expire_for_fixture(),
+            "cancelled" => cancellation.cancel(),
+            "crossed" => {
+                let other = std::net::SocketAddrV4::new(*gateway.ip(), gateway.port() ^ 1);
+                material = handler_material(other).2;
+            }
+            "unbound" => {
+                drop(lease);
+                lease = RouteLease::selected_fixture(&fixture.parent, review_clock()).unwrap();
+            }
+            "changed" | "host" => {
+                let name = if case == "host" {
+                    "replacement-host.json"
+                } else {
+                    "replacement-material.json"
+                };
+                let path = fixture.directory.path().join(name);
+                let mut changed = std::fs::read(&path).unwrap();
+                changed.push(b'\n');
+                std::fs::write(path, changed).unwrap();
+            }
+            _ => unreachable!(),
+        }
+        let report = Handler::new(operator, lease, material, cancellation)
+            .run_loopback(knust::protocol::AuthorizeRequest::new(0x1234_abcd));
+        assert_eq!(report.sampling, SamplingReport::default());
+        assert_eq!(report.recording, Recording::NotStarted);
+        assert!(report.dispatch.is_none());
+        match case {
+            "expired" => assert!(matches!(
+                report.result,
+                Err(HandlerFailure::Operator(
+                    crate::operator_connection::Error::Timeout
+                ))
+            )),
+            "cancelled" => assert_eq!(report.result, Err(HandlerFailure::Cancelled)),
+            "changed" | "host" | "unbound" | "crossed" => {
+                assert!(matches!(report.result, Err(HandlerFailure::Material(_))))
+            }
+            _ => unreachable!(),
+        }
+        sink.set_nonblocking(true).unwrap();
+        assert_eq!(
+            sink.recv(&mut [0; 128]).unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+        assert_eq!(client.read(&mut [0]).unwrap(), 0);
+        assert_eq!(
+            std::fs::read_dir(fixture.directory.path().join("replacement-execution"))
+                .unwrap()
+                .count(),
+            0
+        );
+        fixture.unchanged();
+    }
+}
+
+#[test]
+fn replacement_handler_composes_review_and_preserves_terminal_on_cancel_or_lost_receipt() {
+    use crate::{
+        operator_browser::review_client::Client,
+        operator_connection::review_channel::{
+            Cancellation, Handler, HandlerFailure, Operator, Recording,
+        },
+    };
+    use knx_selected_product_parser::glass_lite_plan::ReadbackOutcome;
+    use std::{
+        process::{Command, Stdio},
+        sync::atomic::AtomicBool,
+    };
+    for outcome in ["recorded", "cancelled", "lost"] {
+        let mut peer = SyntheticPeer(
+            Command::new(env!("TASK027_PLAN_SIM_EXTENDED"))
+                .arg("--synthetic")
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .spawn()
+                .unwrap(),
+        );
+        let mut ready = String::new();
+        std::io::BufReader::new(peer.0.stdout.take().unwrap())
+            .take(96)
+            .read_line(&mut ready)
+            .unwrap();
+        let mut parts = ready.split_whitespace();
+        assert_eq!(parts.next(), Some("READY"));
+        let gateway: std::net::SocketAddrV4 = parts.next().unwrap().parse().unwrap();
+        assert_eq!(*gateway.ip(), std::net::Ipv4Addr::LOCALHOST);
+        assert!(parts.next().is_none());
+        let (mut fixture, lease, material, policy) = handler_material(gateway);
+        let (server, client) = review_sockets();
+        let cancellation = Cancellation::default();
+        let signal = cancellation.clone();
+        let parent = fixture.parent.try_clone().unwrap();
+        let key = &mut fixture.authenticator;
+        let report = std::thread::scope(|threads| {
+            let page = threads.spawn(move || {
+                let (link, ready) = Client::synthetic(client).unwrap();
+                let (submission, page) = submit_in_simulated_page(&ready, key);
+                if outcome == "cancelled" {
+                    signal.cancel();
+                    signal.cancel();
+                }
+                let receipt = link.finish(&submission);
+                if outcome == "lost" {
+                    assert!(receipt.is_err());
+                } else {
+                    page.confirm(&receipt.unwrap());
+                }
+                // Neither receipt nor a surviving reservation can be reopened
+                // as another invocation, whether the first handler still runs.
+                assert!(
+                    RouteLease::prepared_fixture(&parent, review_clock(), &AtomicBool::new(false))
+                        .is_err()
+                );
+            });
+            let mut operator = Operator::synthetic(server, &policy).unwrap();
+            operator.interrupt_receipt = outcome == "lost";
+            let report = Handler::new(operator, lease, material, cancellation)
+                .run_loopback(knust::protocol::AuthorizeRequest::new(0x1234_abcd));
+            page.join().unwrap();
+            report
+        });
+        assert!(
+            report
+                .sampling
+                .sections
+                .iter()
+                .all(|section| section.section.is_some()
+                    && section.failure.is_none()
+                    && section.cleanup.device_close == Some(true)
+                    && section.cleanup.gateway_close == Some(true))
+        );
+        let dispatch = report.dispatch.as_ref().unwrap();
+        let directory = fixture.directory.path().join("replacement-execution");
+        let terminal: serde_json::Value = serde_json::from_slice(
+            &std::fs::read(directory.join("loopback-terminal.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            terminal["sessions"],
+            serde_json::to_value(&dispatch.sessions).unwrap()
+        );
+        assert_eq!(terminal["quarantine"], dispatch.quarantine);
+        assert_eq!(terminal["physical_success"], false);
+        assert!(directory.join("replacement-assertion.json").is_file());
+        if outcome == "recorded" {
+            assert_eq!(report.result, Ok(()));
+            assert_eq!(report.recording, Recording::ReceiptSent);
+            assert_eq!(dispatch.result, Ok(ReadbackOutcome::MatchingAfter));
+            assert_eq!(terminal["result"], "matching_after");
+        } else {
+            assert_eq!(dispatch.result, Err(LinkFailure::Cancelled));
+            assert!(!dispatch.quarantine);
+            assert!(
+                dispatch.sessions.iter().all(
+                    |session| session.device_close.is_none() && session.gateway_close.is_none()
+                )
+            );
+            assert_eq!(terminal["result"], "download_link.cancelled");
+            if outcome == "cancelled" {
+                assert_eq!(report.result, Err(HandlerFailure::Cancelled));
+                assert_eq!(report.recording, Recording::ReceiptSent);
+            } else {
+                assert_eq!(
+                    report.result,
+                    Err(HandlerFailure::Operator(
+                        crate::operator_connection::Error::Io
+                    ))
+                );
+                assert_eq!(report.recording, Recording::Uncertain);
+            }
+        }
+        assert!(
+            RouteLease::prepared_fixture(&fixture.parent, review_clock(), &AtomicBool::new(false))
+                .is_err()
+        );
+        assert!(crate::enrollment_store::exclusive_store_lock(&fixture.parent).is_ok());
+        fixture.unchanged();
+    }
+}
