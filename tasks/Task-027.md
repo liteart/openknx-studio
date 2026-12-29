@@ -68,6 +68,7 @@ Prove the end-to-end KNXPROD-to-device chain on the approved reference device, w
 - [Task-184](Task-184.md) provides one bounded foreground input for the device authorization request.
 - [Task-185](Task-185.md) binds the continuous pre-review read to the locked device selection.
 - [Task-186](Task-186.md) preserves the selected route and durable records after device review.
+- [Task-187](Task-187.md) binds the continuous observation to a single live operator review and recorded device journal.
 
 **Required phase gate:** None; execute only satisfied prerequisites and approved lab actions.
 
