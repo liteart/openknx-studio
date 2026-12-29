@@ -22,7 +22,7 @@ fn checked_record(
     held: &File,
     length: usize,
     expected: [u8; 32],
-) -> Result<(), Error> {
+) -> Result<Vec<u8>, Error> {
     let file = File::from(
         openat(
             parent,
@@ -59,7 +59,7 @@ fn checked_record(
     {
         return Err(REJECT);
     }
-    Ok(())
+    Ok(bytes)
 }
 
 impl ExecutionBinding {
@@ -116,6 +116,7 @@ impl ExecutionBinding {
             self.receipt_length,
             self.receipt_digest,
         )
+        .map(drop)
     }
 
     // A device review may be recorded offline. The stronger, bound host
@@ -139,12 +140,12 @@ impl ExecutionBinding {
 
     // Outcome recording can still be necessary after expiry. Check the
     // record destinations independently of eligibility for new work.
-    pub(crate) fn check_records(
+    pub(crate) fn checked_journal(
         &self,
         journal: &File,
         length: usize,
         digest: [u8; 32],
-    ) -> Result<(), Error> {
+    ) -> Result<Vec<u8>, Error> {
         if length > MAX_TOTAL {
             return Err(REJECT);
         }

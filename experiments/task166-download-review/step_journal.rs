@@ -416,11 +416,12 @@ impl<'a> StepJournal<'a> {
             && let Some(binding) = &self.binding
         {
             binding
-                .check_records(
+                .checked_journal(
                     &self.file,
                     self.bytes,
                     self.journal_hash.clone().finalize().into(),
                 )
+                .map(drop)
                 .map_err(JournalError::Review)?;
         }
         Ok(())

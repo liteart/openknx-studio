@@ -23,7 +23,7 @@ pub(crate) struct Proof {
     pub(crate) proposal_sha256: String,
 }
 
-fn valid(value: &str) -> bool {
+pub(super) fn valid(value: &str) -> bool {
     value.len() == 64
         && value.bytes().any(|b| b != b'0')
         && value
@@ -72,6 +72,22 @@ impl Proof {
     }
 }
 
+pub(super) fn require_eof(stream: &mut UnixStream, deadline: Instant) -> Result<(), Error> {
+    // The shared frame reader leaves the socket nonblocking. Do not
+    // grant the service a fresh timeout to finish the exchange.
+    loop {
+        remaining(deadline)?;
+        match stream.read(&mut [0]) {
+            Ok(0) => break,
+            Ok(_) => return Err(Error::InvalidReply),
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => (),
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => super::super::pause(deadline)?,
+            Err(_) => return Err(Error::Io),
+        }
+    }
+    remaining(deadline).map(drop)
+}
+
 fn exchange(
     mut stream: UnixStream,
     deadline: Instant,
@@ -92,18 +108,7 @@ fn exchange(
     stream.shutdown(Shutdown::Write).map_err(|_| Error::Io)?;
     let (body, _) = response(&mut stream, deadline, FRAME_LIMIT)?;
     let proof = Proof::matching_reply(&body, correlation)?;
-    // response() makes the socket nonblocking. Wait for the end of exactly
-    // one reply without granting the server a fresh timeout.
-    loop {
-        remaining(deadline)?;
-        match stream.read(&mut [0]) {
-            Ok(0) => break,
-            Ok(_) => return Err(Error::InvalidReply),
-            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => (),
-            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => super::super::pause(deadline)?,
-            Err(_) => return Err(Error::Io),
-        }
-    }
+    require_eof(&mut stream, deadline)?;
     if !trusted(&stream) {
         return Err(Error::ServiceUnavailable);
     }

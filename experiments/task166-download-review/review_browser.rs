@@ -21,6 +21,10 @@ pub(super) fn run(arguments: Vec<OsString>) -> Result<(), Error> {
     }
     let deadline = Instant::now().checked_add(LIFETIME).ok_or(Error::Timeout)?;
     let (client, ready) = Client::connect(deadline)?;
+    present(client, ready)
+}
+
+pub(super) fn present(client: Client, ready: Vec<u8>) -> Result<(), Error> {
     let deadline = client.deadline();
     let listener = TcpListener::bind(ADDRESS).map_err(|_| Error::EndpointUnavailable)?;
     let mut random = [0; 32];

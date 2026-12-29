@@ -66,13 +66,20 @@ impl Client {
         Self::start(stream, deadline)
     }
 
-    fn start(mut stream: UnixStream, deadline: Instant) -> Result<(Self, Vec<u8>), Error> {
-        write_bounded_frame(
-            &mut stream,
-            &json!({"schema":1,"operation":"begin_replacement"}),
-            MAX_COMMAND,
+    fn start(stream: UnixStream, deadline: Instant) -> Result<(Self, Vec<u8>), Error> {
+        Self::start_with(
+            stream,
             deadline,
-        )?;
+            &json!({"schema":1,"operation":"begin_replacement"}),
+        )
+    }
+
+    fn start_with(
+        mut stream: UnixStream,
+        deadline: Instant,
+        command: &serde_json::Value,
+    ) -> Result<(Self, Vec<u8>), Error> {
+        write_bounded_frame(&mut stream, command, MAX_COMMAND, deadline)?;
         let (ready, body) = response(&mut stream, deadline, MAX_FRAME)?;
         let digest = ready["proposal_digest"]
             .as_str()

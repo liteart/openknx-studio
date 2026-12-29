@@ -390,18 +390,22 @@ impl Endpoint {
         }
         let operator = admitted.map_err(Error::Admission)?;
         self.check_selected()?;
+        Ok(self.handler(operator))
+    }
+
+    fn handler(self, operator: Operator) -> Handler {
         #[cfg(test)]
         let operator = {
             let mut operator = operator;
             operator.interrupt_receipt = self.interrupt_receipt;
             operator
         };
-        Ok(Handler::admitted(Admission(
+        Handler::admitted(Admission(
             operator,
             self.lease,
             self.prepared,
             self.cancellation,
             self.last_wall,
-        )))
+        ))
     }
 }

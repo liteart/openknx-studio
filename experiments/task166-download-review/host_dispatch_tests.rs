@@ -144,7 +144,7 @@ fn exercise_host_device_dispatch(case: &str) {
         }
         assert_eq!(run.recording, Recording::NotStarted);
         assert!(run.dispatch.is_none());
-        assert!(run.closed_journal_sha256.is_none());
+        assert!(run.closed_journal.is_none());
         assert_eq!(std::fs::read_dir(&execution).unwrap().count(), 0);
     } else {
         assert_eq!(run.recording, Recording::ReceiptSent);
@@ -170,7 +170,7 @@ fn exercise_host_device_dispatch(case: &str) {
                     |session| session.device_close.is_none() && session.gateway_close.is_none()
                 )
             );
-            assert!(run.closed_journal_sha256.is_none());
+            assert!(run.closed_journal.is_none());
             assert_eq!(records.len(), 2);
             assert_eq!(records[1]["kind"], "stopped");
             assert!(
@@ -216,7 +216,7 @@ fn exercise_host_device_dispatch(case: &str) {
                 assert_eq!(dispatch.result, Err(LinkFailure::MemoryDeadline));
                 assert_eq!(dispatch.sessions[0].device_close, Some(false));
                 assert!(dispatch.sessions[1].gateway_close.is_none());
-                assert!(run.closed_journal_sha256.is_none());
+                assert!(run.closed_journal.is_none());
                 assert!(
                     records
                         .iter()
@@ -242,8 +242,13 @@ fn exercise_host_device_dispatch(case: &str) {
                 assert_eq!(terminal_index, records.len() - 1);
                 assert_eq!(terminal["result"], "matching_after");
                 assert_eq!(
-                    run.closed_journal_sha256.as_deref(),
+                    run.closed_journal.as_ref().map(|closed| closed.digest()),
                     Some(sha256(&bytes).as_str())
+                );
+                assert!(
+                    run.closed_journal
+                        .as_ref()
+                        .is_some_and(|closed| closed.bytes() == bytes)
                 );
             }
         }

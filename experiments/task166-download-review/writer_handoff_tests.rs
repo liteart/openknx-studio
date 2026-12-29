@@ -145,3 +145,72 @@ fn protected_writer_handoff_refuses_filing_loss_and_uncertain_closure() {
         transfer_closed_writer(case);
     }
 }
+
+#[test]
+fn protected_writer_handoff_uses_the_copy_received_on_the_original_review_socket() {
+    use knx_selected_product_parser::sha256;
+    use std::{
+        fs::{self, OpenOptions},
+        io::Write,
+        os::unix::fs::OpenOptionsExt,
+    };
+    exercise_journal_transfer("complete", |folder, gateway, proposal, released| {
+        assert_eq!(*gateway.ip(), std::net::Ipv4Addr::LOCALHOST);
+        let product = fs::read(std::env::var_os("KNXPROD_GLASS_LITE_FIXTURE").unwrap()).unwrap();
+        assert_eq!(
+            sha256(&product),
+            knx_selected_product_parser::GLASS_LITE_REGISTERED_SHA256
+        );
+        let plan = replacement_plan(3);
+        let input = serde_json::to_vec(&serde_json::json!({
+            "schema":3,"gateway":gateway,"individual":[1,1,1],"group":[1,2,3],
+            "serial":REPLACEMENT_TARGET.serial,"mask":REPLACEMENT_TARGET.mask,
+            "application":REPLACEMENT_TARGET.application,"secure_required":false,
+            "writer_retired":true,"direct_line_confirmed":true,"plan_sha256":plan.digest(),
+            "proposal_sha256":proposal,"download_receipt_sha256":released,
+            "expires_at_utc_seconds":review_clock()+240,
+        }))
+        .unwrap();
+        for (name, bytes) in [
+            ("replacement.knxprod", &product),
+            ("switch-readback.json", &input),
+        ] {
+            let mut file = OpenOptions::new()
+                .create_new(true)
+                .write(true)
+                .mode(0o600)
+                .open(folder.join(name))
+                .unwrap();
+            file.write_all(bytes).unwrap();
+            file.sync_all().unwrap();
+        }
+        fs::File::open(folder).unwrap().sync_all().unwrap();
+        let pin = sha256(&input);
+        let record = folder.join("switch-readback.jsonl");
+        assert!(
+            run_local_after_reader(folder, "--check-readback", &pin)
+                .0
+                .success()
+        );
+        assert!(!record.exists());
+        let (status, output) = run_local_after_reader(folder, "--readback-after", &pin);
+        assert!(status.success());
+        let bytes = fs::read(record).unwrap();
+        assert_eq!(output, format!("readback_sha256={}\n", sha256(&bytes)));
+        let rows: Vec<serde_json::Value> = bytes
+            .split(|byte| *byte == b'\n')
+            .filter(|row| !row.is_empty())
+            .map(|row| unique_json(row).unwrap())
+            .collect();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0]["scope"]["download_receipt_sha256"], released);
+        assert_eq!(rows[0]["scope"]["proposal_sha256"], proposal);
+        assert_eq!(rows[1]["verified_match"], true);
+        assert_eq!(rows[1]["physical_success"], false);
+        assert_eq!(rows[1]["sections"].as_array().unwrap().len(), 13);
+        assert_eq!(
+            sha256(&fs::read(folder.join("download-steps.jsonl")).unwrap()),
+            released
+        );
+    });
+}

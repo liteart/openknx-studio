@@ -8,7 +8,7 @@ use super::{
     RouteLease, remaining,
 };
 use crate::root_passkey::replacement::step_journal::connected::{
-    Sample, Schedule, continuous_before,
+    ClosedJournal, Sample, Schedule, continuous_before,
 };
 use knust::protocol::IndividualAddress;
 use knx_selected_product_parser::glass_lite_plan::{DownloadProposal, Reviewed, Target};
@@ -99,7 +99,7 @@ pub(crate) struct DeviceRun {
     pub(crate) before: BeforeReport,
     pub(crate) recording: super::Recording,
     pub(crate) dispatch: Option<super::DispatchReport>,
-    pub(crate) closed_journal_sha256: Option<String>,
+    pub(crate) closed_journal: Option<ClosedJournal>,
 }
 
 /// Keep the exact samples and qualified admission together for the eventual
@@ -183,7 +183,7 @@ impl Handler {
             before: BeforeReport::default(),
             recording: super::Recording::NotStarted,
             dispatch: None,
-            closed_journal_sha256: None,
+            closed_journal: None,
         };
         run.result = (|| {
             let mut review = self.prepare_device(
@@ -201,7 +201,7 @@ impl Handler {
             if !matched {
                 return Err(HandlerFailure::Dispatch);
             }
-            run.closed_journal_sha256 = closed;
+            run.closed_journal = closed;
             Ok(())
         })();
         run

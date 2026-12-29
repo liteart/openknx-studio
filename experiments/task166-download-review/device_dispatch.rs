@@ -46,6 +46,31 @@ fn input_limit(
         .ok_or(Failure::Budget)
 }
 
+/// Only the writer can create this value. Keep the verified copy after
+/// releasing the lease without ever reopening the journal by pathname.
+#[derive(PartialEq, Eq)]
+pub(crate) struct ClosedJournal {
+    bytes: Vec<u8>,
+    digest: String,
+    pub(crate) last_wall: Duration,
+    pub(crate) expires: u64,
+}
+
+impl std::fmt::Debug for ClosedJournal {
+    fn fmt(&self, fmt: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        fmt.debug_struct("ClosedJournal").finish_non_exhaustive()
+    }
+}
+
+impl ClosedJournal {
+    pub(crate) fn digest(&self) -> &str {
+        &self.digest
+    }
+    pub(crate) fn bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+}
+
 impl RecordedDevice<'_> {
     #[cfg(test)]
     pub(crate) fn rehearse_for_fixture(
@@ -58,7 +83,7 @@ impl RecordedDevice<'_> {
     pub(crate) fn dispatch(
         self,
         #[cfg(test)] input: impl FnOnce(Instant, &AtomicBool) -> Option<AuthorizeRequest>,
-    ) -> (Report, Option<String>) {
+    ) -> (Report, Option<ClosedJournal>) {
         let mut operation = self.into_dispatch_parts();
         let mut report = Report {
             result: Err(Failure::Route),
@@ -99,17 +124,15 @@ impl RecordedDevice<'_> {
         }) {
             report.quarantine = true;
         }
-        if let Err(error) = operation.file(&mut report) {
-            report.result = Err(error);
-            report.quarantine = true;
-        }
-        // The held files were compared again after the terminal sync.
-        // The caller receives a digest only after this value and its lease drop.
-        let pin = report
-            .result
-            .is_ok()
-            .then(|| hex(&operation.journal.journal_hash.clone().finalize()));
-        (report, pin)
+        let closed = match operation.file(&mut report) {
+            Ok(closed) => closed,
+            Err(error) => {
+                report.result = Err(error);
+                report.quarantine = true;
+                None
+            }
+        };
+        (report, closed)
     }
 }
 
@@ -190,7 +213,26 @@ impl DispatchParts<'_> {
     // Use the existing checked journal so the same held descriptors,
     // file digests and two-entry directory remain authoritative through
     // the final sync. There is no separately writable success receipt.
-    fn file(&mut self, report: &mut Report) -> Result<(), Failure> {
+    fn snapshot_closed(&mut self, report: &Report) -> Result<ClosedJournal, Failure> {
+        self.check_comparison(report)?;
+        let digest: [u8; 32] = self.journal.journal_hash.clone().finalize().into();
+        let bytes = self
+            .journal
+            .binding
+            .as_ref()
+            .ok_or(Failure::Selection)?
+            .checked_journal(&self.journal.file, self.journal.bytes, digest)
+            .map_err(JournalError::Review)?;
+        self.check_comparison(report)?;
+        Ok(ClosedJournal {
+            bytes,
+            digest: hex(&digest),
+            last_wall: self.wall,
+            expires: self.journal.expires,
+        })
+    }
+
+    fn file(&mut self, report: &mut Report) -> Result<Option<ClosedJournal>, Failure> {
         if report.result.is_ok()
             && let Err(error) = self.check_comparison(report)
         {
@@ -228,21 +270,23 @@ impl DispatchParts<'_> {
             if self.journal.expire_after_terminal {
                 self.journal.deadline = Instant::now();
             }
-            if let Err(error) = self.check_comparison(report) {
-                self.journal
-                    .persist(json!({
-                        "kind": REFUSAL,
-                        "proposal_sha256": self.journal.proposal_sha256,
-                        "at_utc_seconds": now(),
-                        "result": error.key(),
-                        "quarantine": true,
-                        "physical_success": false,
-                    }))
-                    .map_err(|_| Failure::Journal(JournalError::Persistence))?;
-                return Err(error);
-            }
+            let error = match self.snapshot_closed(report) {
+                Ok(closed) => return Ok(Some(closed)),
+                Err(error) => error,
+            };
+            self.journal
+                .persist(json!({
+                    "kind": REFUSAL,
+                    "proposal_sha256": self.journal.proposal_sha256,
+                    "at_utc_seconds": now(),
+                    "result": error.key(),
+                    "quarantine": true,
+                    "physical_success": false,
+                }))
+                .map_err(|_| Failure::Journal(JournalError::Persistence))?;
+            return Err(error);
         }
-        Ok(())
+        Ok(None)
     }
 }
 

@@ -125,6 +125,28 @@ impl Operator {
         Ok((session.stream, proof))
     }
 
+    // Use the received peer throughout. The second descriptor can only
+    // send evidence on that same connection after the single submission.
+    pub(crate) fn capture_until(
+        stream: UnixStream,
+        policy: &ExpectedOperator,
+        deadline: Instant,
+        cancellation: &Cancellation,
+        proposal: &str,
+    ) -> Result<(Self, UnixStream), Error> {
+        #[cfg(not(test))]
+        if geteuid().as_raw() != 0 || getegid().as_raw() != 0 {
+            return Err(Error::RootServiceRequired);
+        }
+        let (session, request) =
+            Self::receive(stream, policy, deadline, Some(cancellation), FRAME_LIMIT)?;
+        if request != crate::operator_browser::review_client::capture::command(proposal) {
+            return Err(Error::InvalidRequest);
+        }
+        let copy = session.stream.try_clone().map_err(|_| Error::Io)?;
+        Ok((session, copy))
+    }
+
     fn receive(
         stream: UnixStream,
         policy: &ExpectedOperator,

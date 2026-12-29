@@ -37,7 +37,10 @@ def copy_review_source(name, target):
     shutil.copyfile(path, target)
 
 
-def run(connected=False, *, terminal_only=False, device_only=False, after_reader=None, connection_only=False):
+def run(connected=False, *, terminal_only=False, device_only=False, after_reader=None,
+        connection_only=False, transfer_only=False):
+    if transfer_only and (not connected or terminal_only or device_only or connection_only or after_reader is not None):
+        raise ValueError("The journal transfer requires its own connected proof.")
     if connection_only and (not connected or terminal_only or device_only or after_reader is not None):
         raise ValueError("The connection suite requires a separate connected proof.")
     if after_reader is not None and (not connected or terminal_only or device_only):
@@ -196,7 +199,7 @@ def run(connected=False, *, terminal_only=False, device_only=False, after_reader
             return
         clients = ["--bin", "task169-replacement-review", "--bin", "task172-replacement-check", "--bin", "task176-prepare-review"]
         if connected:
-            clients.extend(["--bin", "task192-replacement-host"])
+            clients.extend(["--bin", "task192-replacement-host", "--bin", "task194-collect-review"])
         cargo("build", "--locked", "--offline", "--lib", *clients)
         cargo("clippy", "--locked", "--offline", "--lib", "--tests", *clients, "--", "-D", "warnings")
         if after_reader is not None:
@@ -207,11 +210,16 @@ def run(connected=False, *, terminal_only=False, device_only=False, after_reader
             cargo("test", "--locked", "--offline", "--lib", "--", "--show-output",
                   "--test-threads=1", "replacement_connection_", "replacement_endpoint_")
             return
+        if transfer_only:
+            cargo("test", "--locked", "--offline", "--lib", "--", "--show-output",
+                  "--test-threads=1", "journal_transfer_", "journal_destination_")
+            return
         if device_only:
             cargo("test", "--locked", "--offline", "--lib", "--", "--show-output",
                   "--test-threads=1", "device_before", "device_review", "device_dispatch")
             return
         cargo("test", "--locked", "--offline", "--lib", "--", "--show-output", "root_passkey::tests::", "assertion_store::tests::",
+              "operator_browser::review_client::capture::",
               "macos_service::connection_check::tests::", "operator_browser::review_client::connection_probe::tests::",
               "root_passkey::replacement::successor::preparation::preview::tests::",
               "root_passkey::replacement::step_journal::tests::",

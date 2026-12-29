@@ -3,6 +3,7 @@
 //! The separate rehearsal and all test transports are loopback only.
 mod device_dispatch;
 use crate::operator_connection::review_channel::device_before::{DeviceRoute, SelectedBefore};
+pub(crate) use device_dispatch::ClosedJournal;
 mod selections;
 
 use super::super::successor::RouteLease;

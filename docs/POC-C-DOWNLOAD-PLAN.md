@@ -740,6 +740,54 @@ consumes this handoff. Only a disposable test endpoint, local peer and
 software authenticator were used to exercise it. The check-only
 executable remains unchanged.
 
+### Delivering the closed journal to the reviewing account
+
+[Task-194](../tasks/Task-194.md) adds a capture client to the connected
+build. The unprivileged operator uses a fresh private directory (mode
+`0700`) and `task194-collect-review --review-and-collect <proposal_sha256>`.
+The pin must come from the separately selected device proposal. The
+client exclusively reserves `download-steps.jsonl` (mode `0600`) before
+connecting. No other destination or socket can be selected. Keep the
+directory stable throughout the interaction.
+
+The device endpoint accepts only the distinct schema 1
+`begin_replacement_with_journal` request with the selected
+`proposal_sha256`. Both peers retain the authenticated connection.
+The browser still receives just the recording receipt. A separate
+request, diagnostic connection or previous review cannot retrieve a
+journal. The server deducts two seconds from the original admission
+window before review. The device ceremony still needs its complete
+timing reserve. Transmission has at most two seconds and remains
+subject to the original deadline, expiry, clock and cancellation checks.
+
+The dispatcher retains a snapshot of the exact checked terminal file
+under the protected lock, after matching internal readback and all four
+confirmed closures. It releases no assertion or authorization material.
+The server sends the following fields once, in order, then closes its
+write half.
+
+| Field | Encoding |
+|---|---|
+| Marker | ASCII `OKNS-JOURNAL-1` followed by LF |
+| Selected proposal and full journal digests | Two consecutive 64-character lowercase SHA-256 strings |
+| Length | Four-byte unsigned big-endian byte count, 1 through 65536 |
+| Journal | Unmodified redacted JSONL of exactly that length |
+
+The client verifies the service, framing, digest, EOF and 108 compact
+records including the header and matching terminal association. It
+checks the reserved file and directory again, syncs and reads back the
+bytes before printing `operator_journal_sha256`. Its own session limit
+starts before reservation. Only the [independent reader](#independent-device-after-selection)
+checks the full ordered transcript against its own plan.
+
+There is no second submission or acknowledgement. Require both the
+protected result and an equal operator digest before selecting an
+independent readback. A lost connection or local filing failure may
+follow device writes. Retain empty, partial and one-sided evidence for
+reconciliation and do not retry automatically. The tested server entry
+is a library operation. The installed foreground command, cross-account
+operation and physical transfer remain unqualified.
+
 ### One foreground authorization input
 
 [Task-184](../tasks/Task-184.md) supplies a private input module for the
