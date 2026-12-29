@@ -51,7 +51,7 @@ Build a protected operator approval and execution path for one exact KNX write p
 | Field | Value |
 |---|---|
 | Task ID | Task-153 |
-| Status | In review |
+| Status | Done |
 | Stage / required gate | PoC; no phase gate unlocked |
 | Priority | P0 |
 | Component / Git project | knx-editor / operator approval and guarded KNX executor |
@@ -149,23 +149,23 @@ hardware test remain later explicit operator actions.
 
 ## Acceptance Criteria
 
-- [ ] AC-001: An unprivileged agent/MCP process cannot enroll a credential,
+- [x] AC-001: An unprivileged agent/MCP process cannot enroll a credential,
   change the trusted key, mint a grant, cause dispatch without a verified
   exact-plan passkey assertion, or alter the service/ledger; tests prove each
   denied path on the supported host. The shared account can invoke the
   assertion endpoint and interfere with its local browser display.
-- [ ] AC-002: The operator surface displays the same canonical plan that the
+- [x] AC-002: The operator surface displays the same canonical plan that the
   protected service validates and binds to one passkey assertion; mutation,
   replay, wrong target, wrong effect, wrong origin/RP, missing UV and expiry
   are rejected before any adapter call.
-- [ ] AC-003: The service owns the only approved dispatch path and calls the
+- [x] AC-003: The service owns the only approved dispatch path and calls the
   existing typed connected-session adapter at most once per approved phase.
   The offline exact write/readback/restore/readback sequence remains guarded
   across cancellation, crash/restart and uncertain outcomes.
-- [ ] AC-004: Local integration tests exercise the service boundary and mock
+- [x] AC-004: Local integration tests exercise the service boundary and mock
   adapter without network or physical device access; no test or development
   credential can issue a physical capability.
-- [ ] AC-005: A reviewed macOS installation/enrollment procedure is ready for
+- [x] AC-005: A reviewed macOS installation/enrollment procedure is ready for
   explicit operator action. Windows/Linux implementation and validation are
   reported independently and are not inferred from portable source code.
 
@@ -245,6 +245,21 @@ household data or proprietary files in Git.
 
 ## Completion Record
 
+### Technical acceptance — 2026-12-29
+
+AC-001 through AC-005 pass for the one-shot macOS service under the
+documented shared-account policy. The checks below were repeated at editor
+`9216f610bfd4576d631ba9d9079b84170b31a123` on macOS arm64, including
+`cargo fmt --all -- --check` and
+`cargo clippy --locked --offline --lib --tests -- -D warnings` in
+`experiments/task153-broker`. All 113 library, two compile-fail and nine
+browser tests passed. See `private/evidence/open-tasks-20261229/153.log`.
+The installed-service evidence above applies to the recorded export only.
+Automatic registration, other platforms and broader production use remain
+unqualified. No new installation, enrollment or device operation took place.
+
+### Earlier evidence
+
 Independent final review of the bounded macOS prototype found evidence for
 AC-001 through AC-005 under the owner's same-account policy. On macOS arm64,
 `cargo test --locked --offline --manifest-path experiments/task153-broker/Cargo.toml --lib`
@@ -259,8 +274,8 @@ Windows and Linux were not tested. No additional hardware write was performed.
 
 This review supports the fixed macOS prototype only, without claiming
 resistance to unrestricted shared-account UI interference or a reusable
-production service. Task status is In review; no maintainer acceptance or
-phase gate is implied. Subsequent incremental statements in this completion
+production service. No maintainer approval or phase gate is implied.
+Subsequent incremental statements in this completion
 record are historical checkpoints.
 
 The first source-only increment defines bounded request parsing and a configured

@@ -1,5 +1,10 @@
 # Task153 portable broker input contract
 
+See the [Task-153 acceptance record](../../tasks/Task-153.md) for the tested
+macOS export, manual startup and owner enrollment. The incremental test
+reports below describe individual development checkpoints. Their results do
+not extend to other builds or platforms.
+
 This non-shipping Rust library defines the bounded input and configured-plan
 policy and macOS operator service. The normal build observes only; the explicit
 exact-source build can register the fixed guarded operation described below.
