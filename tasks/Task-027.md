@@ -9,7 +9,7 @@ Execute and verify the minimum independent application download
 | Field | Value |
 |---|---|
 | Task ID | Task-027 |
-| Status | Not started |
+| Status | Blocked |
 | Stage | PoC |
 | Priority within stage | P0 |
 | Component / Git project | knx-editor / poc/product-download hardware test |
@@ -47,6 +47,8 @@ Prove the end-to-end KNXPROD-to-device chain on the approved reference device, w
 - [Task-026](Task-026.md): Assemble the minimum complete reference download plan. Required predecessor behavior/evidence must be accepted.
 - [Task-004](Task-004.md): Register reference artifacts and the test environment. Required predecessor behavior/evidence must be accepted.
 
+- [Task-165](Task-165.md) is required for the hardware path. The separate offline failure proof uses the accepted Task-026 simulator.
+
 **Required phase gate:** None; execute only satisfied prerequisites and approved lab actions.
 
 A completed report with FAIL/INCONCLUSIVE or a gate with NO-GO does not satisfy a required successful proof. Required external inputs and side-effect permissions remain separate prerequisites even if a manifest/documentation task is complete.
@@ -81,15 +83,34 @@ See [RISKS-AND-INPUTS.md](../docs/RISKS-AND-INPUTS.md). Do not guess missing app
 
 ## Completion Record
 
-| Field | Initial value |
-|---|---|
-| Implementation / report status | Not started |
-| Source commit(s) | Not created |
-| Tests executed | NOT RUN |
-| Evidence location | Not produced |
-| Acceptance criteria met | None asserted |
-| Technical outcome | Not evaluated |
-| Gate outcome, when applicable | Not evaluated |
-| Reviewer | Unassigned |
+### 2026-12-29 · TEST-003 PASS in simulation
 
-Update this record only with observed results. Follow the task-scoped branch/commit policy in [AGENTS.md](../AGENTS.md).
+Tasks 004, 022 and 026 are Done. On macOS arm64, the original simulation
+panicked on a missing first reply. Editor
+`3b269674af08a9429685fe7436cb9b743a73f299` now drops all responses to one
+request at a time after the peer processes it. Each of the 49 exchanges
+and the restart ACK was interrupted separately. The exact failing step was
+returned, further work stopped and one disconnect was issued. From the first
+unload, the result requires quarantine. At step 30 the simulated device was
+still Loading with the first long block present despite no observed reply.
+The lost restart ACK retained the modeled retirement obligation. A wrong
+expected binding failed even after all three objects loaded and restart was
+acknowledged. No elapsed time, physical status or real group effect is implied.
+
+Reproduce with the [Task-026 pins](Task-026.md#reproduction-pins) and
+[commands](../docs/POC-C-DOWNLOAD-PLAN.md#reproduction) through
+`sh poc/product-download/plan-proof/verify.sh`. Rust 1.99.1, local fork
+`4cc15e1af93f5570fafc57676520f0441895b349`. Formatting, Clippy, 82 parser
+tests including private fixtures, three peer tests, scope and whitespace
+checks passed. Private logs in `private/evidence/task027-download-20261229/`
+include `red2.log`, `regression.log` and `peer-final.log`. Independent review
+supported this simulated result after removing raw payloads from a failure
+diagnostic. All checks passed again after the fix.
+
+TEST-001 and TEST-002 are NOT RUN. No physical acceptance criterion or gate
+is claimed. The owner confirmed a direct line, the intended office light
+toggle and availability of ETS restoration. The plan's example identity and
+group are synthetic. Before hardware execution, qualify the long-write path,
+bind the actual device and group, check the different starting state and
+restore source, and implement durable execution with a fresh exact approval.
+The consumed property grant cannot authorize this download.
