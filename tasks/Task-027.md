@@ -75,6 +75,7 @@ Prove the end-to-end KNXPROD-to-device chain on the approved reference device, w
 - [Task-191](Task-191.md) supports an offline preview of the exact prepared device review.
 - [Task-192](Task-192.md) provides a separate connection check for the intended operator before any live review.
 - [Task-193](Task-193.md) requires separate verification of the complete device transcript before independent readback.
+- [Task-194](Task-194.md) carries the checked journal to the reviewing account without sharing the protected store.
 
 **Required phase gate:** None; execute only satisfied prerequisites and approved lab actions.
 
