@@ -1192,3 +1192,45 @@ responses after confirmation without recording a write intent. No live
 operator, device or bus participated. Keep the run blocked until the
 operator can perform the complete review without rushing and the other
 prerequisites are met.
+
+### Stored feedback source comparison · 2026-12-29
+
+Read-only comparison at editor `a29d30553c9cd573286caa54d9792569dd9d1b23`.
+The Home Assistant KNX project was last modified in April 2026.
+The two selected group definitions, DPT 1.001, Data Secure flags,
+object sizes, numbers, link destinations, addresses and communication
+flags agreed with the pinned August projection. Neither copy establishes
+the current ETS project or the current device configuration.
+
+For the 72-hour UTC interval in the private record, use
+`get_project_info`, `describe_group_address` for each selected group,
+then `query_telegrams` on both destinations in ascending order.
+Repeat the same time filter on each destination separately in descending
+order. Use a limit of 512, offset zero, no context and no type or
+direction filters. All three responses fit in one page each.
+The per-group results, reversed, exactly matched the corresponding
+rows of the combined lookup. No bus read, subscription, device
+command, programming or configuration change was requested.
+
+The stored incoming writes paired consistently by indicated source,
+group, value and order. All selected feedback writes and replies
+identified the expected reporting device. The command sender was the
+other configured source. None of those commands qualifies as a test
+of the selected button. The command and status records were less
+than one second apart in this sample. This is neither a timing bound
+nor evidence of complete capture, causation, source authentication,
+a physical press or a change of the load. A fresh
+[functional observation](../docs/POC-C-DOWNLOAD-PLAN.md#functional-switch-observation)
+with independent confirmation remains required after any download.
+
+On macOS arm64 with Python 3.14.6, run
+`python3 -IB private/evidence/task027-download-20261229/check_ha_office_window.py`.
+The comparison passed and rejected twelve changes including a source
+substitution, false DPT, changed flag, non-Boolean value, equal
+timestamp and truncated pair. Private SHA-256 pins follow.
+
+| File | SHA-256 |
+|---|---|
+| `ha_office_window.json` | `cb05a86ae26ddc3564677ac9ff508b7ac8d251774d9222fd23e84d791d1f359d` |
+| `check_ha_office_window.py` | `c69243f70e0cc71677b743ae5dd8945a704f3d02999548f1a5038ffa005f1b64` |
+| `ha-office-window.log` | `4b9c8061cffcc74e6c3b557ac9970d908cc3f30b8037e97aaa4d720cfc8355f5` |
