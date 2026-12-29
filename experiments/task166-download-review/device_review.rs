@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! One selected device ceremony on an existing operator connection.
-use super::{Cancellation, DeviceReview, Error, HandlerFailure, Reviewed, Waiting};
+use super::{Cancellation, DeviceReview, DeviceRoute, Error, HandlerFailure, Reviewed, Waiting};
 use crate::{
     operator_connection::{MAX_FRAME, MAX_REPLY, review_channel::Recording},
     root_passkey::replacement::step_journal::StepJournal,
@@ -14,40 +14,39 @@ use std::{
 /// A single-use handoff with a borrow of the exact retained plan.
 /// No file, serialized receipt or client credential can construct it.
 pub(crate) struct RecordedDevice<'a> {
-    #[cfg(test)]
-    observed_peer: std::net::SocketAddrV4,
+    route: &'a DeviceRoute,
     journal: StepJournal<'a>,
     reviewed: Reviewed<'a>,
     clock: Window,
 }
 
-// The test dispatcher accepts only RecordedDevice. These parts can be
-// obtained together by consuming it, never submitted as dispatch inputs.
-#[cfg(test)]
-pub(crate) struct RehearsalParts<'a> {
+// The one-use dispatcher receives the original route and recorded journal together.
+pub(crate) struct DispatchParts<'a> {
     pub(crate) journal: StepJournal<'a>,
     pub(crate) reviewed: Reviewed<'a>,
-    pub(crate) peer: std::net::SocketAddrV4,
+    pub(crate) route: &'a DeviceRoute,
     pub(crate) cancellation: Cancellation,
     pub(crate) deadline: Instant,
     pub(crate) expires: u64,
     pub(crate) wall: Duration,
 }
 
-#[cfg(test)]
 impl<'a> RecordedDevice<'a> {
-    pub(crate) fn into_rehearsal_parts(self) -> RehearsalParts<'a> {
-        RehearsalParts {
+    pub(crate) fn into_dispatch_parts(self) -> DispatchParts<'a> {
+        DispatchParts {
             journal: self.journal,
             reviewed: self.reviewed,
-            peer: self.observed_peer,
+            route: self.route,
             cancellation: self.clock.cancellation,
             deadline: self.clock.deadline,
             expires: self.clock.expires,
             wall: self.clock.wall,
         }
     }
+}
 
+#[cfg(test)]
+impl RecordedDevice<'_> {
     pub(crate) fn shorten_after_unload_for_fixture(&mut self) {
         self.journal
             .shorten_after_unload_intent_for_fixture(Duration::from_secs(75));
@@ -100,6 +99,63 @@ impl Window {
             return Err(HandlerFailure::Deadline);
         }
         Ok(now)
+    }
+
+    fn reserve(&mut self, required: Duration) -> Result<(), HandlerFailure> {
+        self.check()?;
+        if self.deadline.saturating_duration_since(Instant::now()) <= required {
+            return Err(HandlerFailure::Deadline);
+        }
+        Ok(())
+    }
+
+    // The review and input must fit before the reserved execution work.
+    // Keep the original full window for the journal and future device steps.
+    fn submission_window(&mut self, required: Duration) -> Result<Self, HandlerFailure> {
+        self.check()?;
+        let deadline = self
+            .deadline
+            .checked_sub(required)
+            .ok_or(HandlerFailure::Deadline)?;
+        let remaining = deadline
+            .checked_duration_since(Instant::now())
+            .ok_or(HandlerFailure::Deadline)?;
+        let expires = self
+            .wall
+            .checked_add(remaining)
+            .ok_or(HandlerFailure::Deadline)?
+            .as_secs()
+            .min(self.expires);
+        let mut review = Self {
+            cancellation: self.cancellation.clone(),
+            deadline,
+            expires,
+            wall: self.wall,
+        };
+        // The browser displays an exclusive whole second. Reject subsecond
+        // remainders that cannot be displayed as a future UTC timestamp.
+        review.check()?;
+        Ok(review)
+    }
+
+    fn review_body(&self, ready: &[u8]) -> Result<Vec<u8>, HandlerFailure> {
+        // This is the broker's bounded reply, never an operator submission.
+        // Only narrow its display time. Do not rewrite the proposal, digest,
+        // challenge options or the authority stored for later execution.
+        let invalid = || HandlerFailure::Operator(Error::InvalidFrame);
+        let mut page: serde_json::Value =
+            crate::operator_connection::unique_json(ready).map_err(|_| invalid())?;
+        if page["schema"] != 2
+            || page["status"] != "device_replacement_ready"
+            || page["physical_authorization"] != false
+            || page["expires_at_utc_seconds"]
+                .as_u64()
+                .is_none_or(|at| self.expires > at)
+        {
+            return Err(invalid());
+        }
+        page["expires_at_utc_seconds"] = self.expires.into();
+        serde_json::to_vec(&page).map_err(|_| invalid())
     }
 
     // Short bounded waits allow a cancelled partial prefix, body or final
@@ -190,9 +246,30 @@ impl Window {
 }
 
 impl DeviceReview {
+    #[cfg(test)]
     pub(crate) fn confirm_device(
         &mut self,
         recording: &mut Recording,
+    ) -> Result<RecordedDevice<'_>, HandlerFailure> {
+        self.confirm(recording, Duration::ZERO)
+    }
+
+    pub(super) fn confirm_for_dispatch(
+        &mut self,
+        recording: &mut Recording,
+    ) -> Result<RecordedDevice<'_>, HandlerFailure> {
+        let required = self
+            .route
+            .schedule()
+            .map_err(|_| HandlerFailure::Deadline)?
+            .dispatch;
+        self.confirm(recording, required)
+    }
+
+    fn confirm(
+        &mut self,
+        recording: &mut Recording,
+        required: Duration,
     ) -> Result<RecordedDevice<'_>, HandlerFailure> {
         // Take before any fallible work. The retained material alone cannot
         // begin a second challenge even if this call fails before submission.
@@ -218,6 +295,10 @@ impl DeviceReview {
             .check_handler(clock.check()?, operator.account, material)
             .map_err(HandlerFailure::Material)?;
         let reviewed = material.reviewed().map_err(HandlerFailure::Material)?;
+        self.route
+            .destination(scope.gateway, material.target())
+            .map_err(|_| HandlerFailure::Route)?;
+        clock.reserve(required)?;
         let review = material
             .review(&self.proposal)
             .map_err(HandlerFailure::Material)?;
@@ -233,11 +314,16 @@ impl DeviceReview {
                 .check_device_page(clock.check()?, operator.account, material)
                 .map_err(HandlerFailure::Material)?;
             operator.require_waiting()?;
-            clock.send(&mut operator.stream, &ready)?;
-            let body = clock.submission(&mut operator.stream)?;
+            let mut submission = clock.submission_window(required)?;
+            let ready = submission.review_body(&ready)?;
+            submission.send(&mut operator.stream, &ready)?;
+            let body = submission.submission(&mut operator.stream)?;
             pending
-                .check_device_page(clock.check()?, operator.account, material)
+                .check_device_page(submission.check()?, operator.account, material)
                 .map_err(HandlerFailure::Material)?;
+            submission.check()?;
+            clock.wall = submission.wall;
+            clock.reserve(required)?;
             let now = clock.check()?;
             *recording = Recording::Uncertain;
             pending
@@ -255,6 +341,7 @@ impl DeviceReview {
             if operator.interrupt_receipt {
                 return Err(HandlerFailure::Operator(Error::Io));
             }
+            clock.reserve(required)?;
             clock.send(&mut operator.stream, &receipt)?;
             *recording = Recording::ReceiptSent;
             #[cfg(test)]
@@ -274,8 +361,7 @@ impl DeviceReview {
             return Err(error);
         }
         Ok(RecordedDevice {
-            #[cfg(test)]
-            observed_peer: self.observed_peer,
+            route: &self.route,
             journal,
             reviewed,
             clock,
@@ -295,6 +381,35 @@ mod tests {
             expires: wall.as_secs() + 4,
             wall,
         }
+    }
+
+    #[test]
+    fn device_review_submission_cutoff_cannot_extend_a_challenge_or_the_full_session() {
+        let mut original = window();
+        let initial_deadline = original.deadline;
+        let initial_expiry = original.expires;
+        assert!(original.submission_window(Duration::from_secs(5)).is_err());
+        let review = original.submission_window(Duration::from_secs(1)).unwrap();
+        assert!(review.deadline <= original.deadline - Duration::from_secs(1));
+        assert!(review.expires < initial_expiry);
+        assert_eq!(original.expires, initial_expiry);
+        assert!(original.deadline <= initial_deadline);
+        let page = serde_json::json!({"schema":2,"status":"device_replacement_ready",
+            "physical_authorization":false,"expires_at_utc_seconds":initial_expiry,
+            "proposal":"literal reviewed bytes","options":{"challenge":"untouched"}});
+        let bytes = serde_json::to_vec(&page).unwrap();
+        let mut expected = page;
+        expected["expires_at_utc_seconds"] = review.expires.into();
+        let displayed: serde_json::Value =
+            serde_json::from_slice(&review.review_body(&bytes).unwrap()).unwrap();
+        assert_eq!(displayed, expected);
+        expected["expires_at_utc_seconds"] = (review.expires - 1).into();
+        assert!(
+            review
+                .review_body(&serde_json::to_vec(&expected).unwrap())
+                .is_err()
+        );
+        assert!(review.review_body(b"{}").is_err());
     }
 
     #[test]

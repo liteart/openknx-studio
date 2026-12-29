@@ -35,7 +35,7 @@ Only the resulting borrowed view exposes `simulation_steps`, after comparing
 the supplied target again. For a device proposal use the separate
 [device review](#physical-replacement-review). Changing any write or target requires a fresh
 review. Digest matching detects a different plan. It does not authenticate
-a reviewer. There is no hardware executor or approval issuer. The test pins
+a reviewer. The compiler itself issues no approval or device command. The test pins
 the reviewed example digest independently and checks the returned descriptor,
 serial, manufacturer, application object type and program version before
 the first unload. The extra object type and program reads follow
@@ -633,16 +633,17 @@ Neither the receipt nor the in-memory handoff can be restored from
 disk to retry the session.
 
 The handoff retains the borrowed plan, checked device journal, original
-lock, cancellation and deadlines. It contains no device key. This
-library step ends before a key prompt or device dispatch. Only a
-disposable test endpoint, local peer and software authenticator were
-used to exercise it. The check-only executable remains unchanged.
+lock, cancellation and deadlines. It contains no device key. The
+[foreground dispatcher](#foreground-dispatch-from-one-admitted-handler)
+consumes this handoff. Only a disposable test endpoint, local peer and
+software authenticator were used to exercise it. The check-only
+executable remains unchanged.
 
 ### One foreground authorization input
 
 [Task-184](../tasks/Task-184.md) supplies a private input module for the
-dedicated macOS host. No shipped executable calls it. A later dispatcher
-must already have the locked physical selection and the single verified
+dedicated macOS host. The library dispatcher must already have the
+locked physical selection and the single verified
 review, including successful receipt delivery. Terminal access establishes
 no human approval. Refuse a lost or expired review, a rehearsal, or any
 request without the qualified execution path. No key goes through the
@@ -1024,6 +1025,90 @@ nor the older sectional sample establishes time bounds for a real
 device or filesystem. Do not apply these simulation thresholds as a
 hardware qualification.
 
+### Foreground dispatch from one admitted handler
+
+[Task-190](../tasks/Task-190.md) joins the admission, continuous
+Before, single review, foreground authorization input, connected writer
+and internal comparison in the temporary macOS library. In a non-test
+build `Handler::run_device` consumes the admitted handler with no other
+argument. There is no command line for a gateway, file, input callback,
+key or received assertion. The earlier checker still only checks its
+inputs. The library is neither an installed nor a qualified writer.
+
+The route value retains the selected and observed gateway, target and
+elapsed monotonic time of the complete locked Before. Its fields are
+private. The non-test path requires equality of both destinations,
+the exact current private IPv4 selection on port 3671, the same target
+and the direct non-Secure profile. Recheck the route before the review,
+input and both sessions. Only a test build accepts a local replacement
+peer and synthetic input. It requires the observed 127.0.0.1 endpoint
+throughout. A rehearsal cannot switch to the selected physical gateway.
+
+#### Operating limits for the selected experiment
+
+A time check can prevent a late start. It cannot predict the time a
+physical write will take. For each of the three work intervals use
+the larger of the [measured 12.533 seconds](../tasks/Task-027.md#continuous-before-on-hardware--2026-12-29)
+and the current locked observation. Round that duration up to whole
+seconds, add one five-second request allowance and two seconds for
+filing. The repeated allowance is a conservative admission policy for
+this experiment, with no equivalence claim between reads and writes.
+It refuses to shorten an interval after a faster sample. Reject an
+empty measurement or one exceeding the 90-second observation limit.
+
+- Reserve one interval for opening the writer, rechecking the profile,
+  authorizing once and matching all starting bytes in that session.
+- Reserve one for configuration, including the Verify Mode observation
+  and synchronous journal checks. Require the entire remaining
+  configuration and cleanup allowance before the first unload and
+  again after its durable intent.
+- Reserve one for the new session and full comparison after restart.
+  Separately retain 12 seconds for restart and retirement, 5 seconds
+  for the writer gateway, 12 seconds for the last device close,
+  5 seconds for its gateway and a final 2 seconds for filing.
+
+For a 12.533-second observation this reserves 3 × 20 + 36 = 96 seconds.
+The remaining allowance at the first unload must exceed 76 seconds.
+At 13.001 seconds these minima become 99 and 78 seconds. A 16-second
+observation needs 105 seconds after input. Even without other costs,
+the original 120-second session could then have only 104 seconds left
+and the service refuses before presenting a challenge. These are hard
+limits on permitted work. The actual device, interface, authorization,
+write and restart timing still require separate assessment. Never
+extend a deadline or hurry a review to fit these limits.
+
+Before displaying the challenge, subtract the full execution reserve
+from the earliest remaining wall and monotonic limits. Round the
+exclusive submission time down to a whole UTC second and refuse
+an empty interval. The browser receives that earlier submission
+deadline in `expires_at_utc_seconds`. The original challenge, proposal
+bytes and immutable operational expiry remain unchanged. The service
+enforces the reduced window through receipt of the entire frame and EOF.
+It rechecks the full reserve before recording and sending the receipt.
+The terminal receives at most 30 seconds of the remaining excess.
+Nothing can renew either operational clock.
+
+#### Terminal records and release
+
+The device route uses `device_writer_terminal.v1` and the overriding
+`device_writer_filing_refusal.v1`. The terminal adds `locked_before_ns`
+and `dispatch_reserve_seconds` to the fields of the
+[rehearsal evidence](#reader-acceptance-of-a-closed-writer-journal).
+The original clock and protected journal are checked after syncing the
+terminal. Only a matching full comparison, four confirmed closures,
+preserved quarantine and successful final checks return the digest of
+the entire journal. Refusal, cancellation, filing failure and uncertain
+cleanup release no digest. No result establishes functional operation
+or recovery. Never derive a missing trusted reference directly from a
+possibly incomplete file.
+
+The existing `--device-only` test selector uses disposable admission,
+an in-process authenticator and local peers for this flow. The only
+foreground record created by an offline unit test is an in-memory
+format check. The independent reader currently accepts only the
+rehearsal format. No house access or installation follows from these
+tests.
+
 ## Continuous Before measurement
 
 [Task-182](../tasks/Task-182.md) measures the read-only part of a
@@ -1108,8 +1193,8 @@ proposal and retain the lock, operator and five spans together.
 
 The returned value is an in-memory input for the later ceremony.
 Dropping it abandons the connection. The preparation itself issues no
-challenge and confers no execution permission. A later dispatcher must
-check the complete Before again in its own session before unloading.
+challenge and confers no execution permission. The foreground dispatcher
+checks the complete Before again in its own session before unloading.
 The local test uses a disposable socket and a simulated identity.
 No installed listener or hardware invocation is added here.
 

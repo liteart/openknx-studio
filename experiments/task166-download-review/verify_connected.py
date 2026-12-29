@@ -182,13 +182,14 @@ impl Client {
         src.write("\npub(crate) mod connected;\n")
     shutil.copyfile(verify.HERE / "connected_tests.rs", journal / "connected_tests.rs")
     verify.copy_review_source("endpoint_tests.rs", journal / "endpoint_tests.rs")
-    for name in ("device_before_tests.rs", "device_review_tests.rs", "device_dispatch_tests.rs"):
+    for name in ("device_before_tests.rs", "device_review_tests.rs", "device_dispatch_tests.rs", "host_dispatch_tests.rs"):
         verify.copy_review_source(name, journal / name)
     with (journal.parent / "tests.rs").open("a") as src:
         src.write('\ninclude!("replacement/connected_tests.rs");\ninclude!("replacement/endpoint_tests.rs");\n')
         src.write('include!("replacement/device_before_tests.rs");\n')
         src.write('include!("replacement/device_review_tests.rs");\n')
         src.write('include!("replacement/device_dispatch_tests.rs");\n')
+        src.write('include!("replacement/host_dispatch_tests.rs");\n')
     return pinned / "Cargo.lock"
 
 

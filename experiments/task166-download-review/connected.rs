@@ -1,10 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The protected selection admits one read-only starting observation.
-//! The connected executor is confined to loopback. The additional device
-//! ceremony can only enter it from the disposable test build.
-#[cfg(test)]
+//! One admitted device review selects the foreground writer's route.
+//! The separate rehearsal and all test transports are loopback only.
 mod device_dispatch;
-use crate::operator_connection::review_channel::device_before::SelectedBefore;
+use crate::operator_connection::review_channel::device_before::{DeviceRoute, SelectedBefore};
 mod selections;
 
 use super::super::successor::RouteLease;
@@ -51,19 +49,53 @@ const SPANS: [(u16, usize); 5] = [
 const SECTION_COUNT: usize = 13;
 const SECTION_BYTES: usize = 96;
 
-// Synthetic loopback limits only, not measured hardware timing guarantees.
-const CONFIGURE: Duration = Duration::from_secs(20);
-const POSTCHECK: Duration = Duration::from_secs(20);
+// The continuous Before measured on the selected device in Task-182.
+// A single observation sets a refusal floor, never a timing guarantee.
+const OBSERVED_BEFORE: Duration = Duration::from_millis(12_533);
 const JOURNAL_MARGIN: Duration = Duration::from_secs(2);
 const POST_TAIL: Duration = RETIRE.saturating_add(LIMIT).saturating_add(JOURNAL_MARGIN);
-const RESTART_TAIL: Duration = LIMIT.saturating_add(POSTCHECK).saturating_add(POST_TAIL);
-const CONFIGURE_TAIL: Duration = RETIRE.saturating_add(RESTART_TAIL);
-const UNLOAD_WINDOW: Duration = CONFIGURE.saturating_add(CONFIGURE_TAIL);
-// Extra simulator allowance for a new tunnel, full identity check, one
-// authorization, the complete Before and intent/outcome persistence.
-const PREFIX: Duration = Duration::from_secs(20);
-#[cfg(test)]
-const DEVICE_WINDOW: Duration = PREFIX.saturating_add(UNLOAD_WINDOW);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Schedule {
+    stage: Duration,
+    restart_tail: Duration,
+    configure_tail: Duration,
+    unload: Duration,
+    pub(crate) dispatch: Duration,
+}
+
+impl Schedule {
+    // Reserve one work interval for each full comparison and the intervening
+    // configuration. Keep the fork's retirement and cleanup caps separate.
+    const fn new(stage: Duration) -> Self {
+        let restart_tail = LIMIT.saturating_add(stage).saturating_add(POST_TAIL);
+        let configure_tail = RETIRE.saturating_add(restart_tail);
+        let unload = stage.saturating_add(configure_tail);
+        Self {
+            stage,
+            restart_tail,
+            configure_tail,
+            unload,
+            dispatch: stage.saturating_add(unload),
+        }
+    }
+
+    pub(crate) fn for_locked_before(observed: Duration) -> Result<Self, Failure> {
+        if observed.is_zero() || observed > Duration::from_secs(90) {
+            return Err(Failure::Budget);
+        }
+        // Keep at least one whole observed cycle, one full request timeout
+        // and a filing margin per interval. Round up, never truncate.
+        let sample = observed.max(OBSERVED_BEFORE);
+        let seconds = sample.as_secs() + u64::from(sample.subsec_nanos() != 0);
+        Ok(Self::new(
+            Duration::from_secs(seconds) + LIMIT + JOURNAL_MARGIN,
+        ))
+    }
+}
+
+// The original rehearsal has no locked continuous measurement.
+const SIMULATION: Schedule = Schedule::new(Duration::from_secs(20));
 
 struct WorkWindow {
     deadline: Instant,
@@ -264,6 +296,7 @@ fn now() -> u64 {
 }
 
 struct Driver<'a> {
+    schedule: Schedule,
     work: Option<WorkWindow>,
     last_wall: Cell<Duration>,
     rt: Runtime,
@@ -614,7 +647,7 @@ impl Driver<'_> {
                 if !sequence.writes.as_ref().is_some_and(Selections::exhausted) {
                     return Err(Failure::Selection);
                 }
-                require_window(self.remaining()?, RETIRE + RESTART_TAIL)?;
+                require_window(self.remaining()?, RETIRE + self.schedule.restart_tail)?;
                 let mut request = ConnectedBasicRestart::new(address);
                 let started = Instant::now();
                 let BasicRestartObservation::TransportAcknowledgedUnverified = self
@@ -669,7 +702,7 @@ impl StepJournal<'_> {
                 .is_ok_and(|steps| std::ptr::eq(self.steps, steps))
         {
             report.result = self
-                .drive(reviewed, cancel, key, &mut report, self.gateway, last_wall)
+                .drive(reviewed, cancel, key, &mut report, None, last_wall)
                 .map(|observed| {
                     last_wall = observed;
                     ReadbackOutcome::MatchingAfter
@@ -771,14 +804,22 @@ impl StepJournal<'_> {
         cancel: &AtomicBool,
         key: AuthorizeRequest,
         report: &mut Report,
-        local_peer: SocketAddrV4,
+        device: Option<&DeviceRoute>,
         last_wall: Duration,
     ) -> Result<Duration, Failure> {
-        if !loopback(local_peer) {
-            return Err(Failure::Route);
-        }
+        let (peer, schedule) = match device {
+            Some(bound) if self.device_replacement => {
+                bound.destination(self.gateway, self.target)?;
+                (Peer::Device(bound, self.gateway), bound.schedule()?)
+            }
+            None if !self.device_replacement && loopback(self.gateway) => {
+                (Peer::Loopback(self.gateway), SIMULATION)
+            }
+            _ => return Err(Failure::Route),
+        };
         let rt = runtime()?;
         let mut driver = Driver {
+            schedule,
             work: None,
             last_wall: Cell::new(last_wall),
             rt,
@@ -791,12 +832,12 @@ impl StepJournal<'_> {
         };
         if self.device_replacement {
             self.check_binding(now())?;
-            driver.begin_window(PREFIX, UNLOAD_WINDOW)?;
+            driver.begin_window(schedule.stage, schedule.unload)?;
         }
         // Always retire the first tunnel before independent postconditions.
         with_session(
             &mut driver,
-            Peer::Loopback(local_peer),
+            peer,
             &mut report.sessions[0],
             |driver, session, interface| {
                 let mut sequence = Sequence {
@@ -810,10 +851,10 @@ impl StepJournal<'_> {
             },
         )?;
         self.check_binding(now())?;
-        driver.begin_window(POSTCHECK, POST_TAIL)?;
+        driver.begin_window(schedule.stage, POST_TAIL)?;
         with_session(
             &mut driver,
-            Peer::Loopback(local_peer),
+            peer,
             &mut report.sessions[1],
             |driver, session, interface| self.after(driver, session, interface),
         )?;
@@ -837,6 +878,7 @@ impl StepJournal<'_> {
         sequence: &mut Sequence,
         quarantine: &mut bool,
     ) -> Result<(), Failure> {
+        let schedule = driver.schedule;
         // Keep blocking journal I/O outside the Tokio runtime. No detached
         // work or timeout can discard a response after possible dispatch.
         loop {
@@ -847,13 +889,13 @@ impl StepJournal<'_> {
                 {
                     return Err(Failure::Changed);
                 }
-                if let Err(reason) = driver.begin_window(CONFIGURE, CONFIGURE_TAIL) {
+                if let Err(reason) = driver.begin_window(schedule.stage, schedule.configure_tail) {
                     return Err(self.refuse_timing(reason));
                 }
                 self.persist(serde_json::json!({"kind":"before_confirmed","observed_image_sha256":evidence.observed_image_sha256,"at_utc_seconds":now()}))?;
                 if let Err(reason) = driver
                     .remaining()
-                    .and_then(|left| require_window(left, UNLOAD_WINDOW))
+                    .and_then(|left| require_window(left, schedule.unload))
                 {
                     return Err(self.refuse_timing(reason));
                 }
@@ -865,7 +907,7 @@ impl StepJournal<'_> {
             if self.index == 50
                 && let Err(reason) = driver
                     .budget(LIMIT)
-                    .and_then(|_| driver.begin_window(RETIRE, RESTART_TAIL))
+                    .and_then(|_| driver.begin_window(RETIRE, schedule.restart_tail))
             {
                 return Err(self.refuse_timing(reason));
             }
@@ -878,14 +920,14 @@ impl StepJournal<'_> {
             if index == 10
                 && let Err(reason) = driver
                     .remaining()
-                    .and_then(|left| require_window(left, UNLOAD_WINDOW))
+                    .and_then(|left| require_window(left, schedule.unload))
             {
                 return Err(self.refuse_timing(reason));
             }
             if index == 50
                 && let Err(reason) = driver
                     .remaining()
-                    .and_then(|left| require_window(left, RETIRE + RESTART_TAIL))
+                    .and_then(|left| require_window(left, RETIRE + schedule.restart_tail))
             {
                 return Err(self.refuse_timing(reason));
             }
@@ -972,7 +1014,9 @@ fn runtime() -> Result<Runtime, Failure> {
         .map_err(|_| Failure::Runtime)
 }
 
+#[derive(Clone, Copy)]
 enum Peer<'a> {
+    Device(&'a DeviceRoute, SocketAddrV4),
     Loopback(SocketAddrV4),
     Before(&'a SelectedBefore<'a>),
 }
@@ -989,6 +1033,7 @@ fn with_session<T>(
 ) -> Result<T, Failure> {
     let gateway = match route {
         Peer::Loopback(gateway) if loopback(gateway) => gateway,
+        Peer::Device(sealed, expected) => sealed.destination(expected, driver.target)?,
         Peer::Before(selected) => selected.destination(driver.target)?,
         _ => return Err(Failure::Route),
     };
@@ -1059,6 +1104,7 @@ pub(crate) fn continuous_before(
     cleanup: &mut Cleanup,
 ) -> Result<Sample, Failure> {
     let mut driver = Driver {
+        schedule: SIMULATION,
         work: None,
         last_wall: Cell::new(*last_wall),
         rt: runtime()?,
@@ -1146,6 +1192,7 @@ impl RouteLease {
             return Err(Failure::Route);
         }
         let mut driver = Driver {
+            schedule: SIMULATION,
             work: None,
             last_wall: Cell::new(Duration::ZERO),
             rt: runtime()?,
@@ -1222,49 +1269,103 @@ mod sampling_tests {
     }
 
     #[test]
-    fn timing_synthetic_window_and_persistence_loss_never_renew_authority() {
-        assert_eq!(UNLOAD_WINDOW, Duration::from_secs(76));
+    fn device_dispatch_reserves_observed_time_without_extending_the_deadline() {
+        for observed in [Duration::ZERO, Duration::from_secs(91), Duration::MAX] {
+            assert_eq!(Schedule::for_locked_before(observed), Err(Failure::Budget));
+        }
+        let prior = Schedule::for_locked_before(Duration::from_millis(12_533)).unwrap();
+        assert_eq!(prior.stage, Duration::from_secs(20));
+        assert_eq!(prior.dispatch, Duration::from_secs(96));
+        assert_eq!(prior.unload, Duration::from_secs(76));
+        // A faster sample cannot lower the recorded floor. A slower one
+        // increases all three work windows, including the read after restart.
         assert_eq!(
-            require_window(UNLOAD_WINDOW, UNLOAD_WINDOW),
+            Schedule::for_locked_before(Duration::from_millis(200)),
+            Ok(prior)
+        );
+        assert_eq!(
+            Schedule::for_locked_before(Duration::from_secs(13)),
+            Ok(prior)
+        );
+        let slow = Schedule::for_locked_before(Duration::from_millis(13_001)).unwrap();
+        assert_eq!(slow.stage, Duration::from_secs(21));
+        assert_eq!(slow.dispatch, Duration::from_secs(99));
+        assert_eq!(slow.unload, Duration::from_secs(78));
+        assert_eq!(slow.configure_tail, Duration::from_secs(57));
+        assert_eq!(slow.restart_tail, Duration::from_secs(45));
+        assert_eq!(
+            require_window(slow.dispatch, slow.dispatch),
+            Err(Failure::Budget)
+        );
+        let late = Schedule::for_locked_before(Duration::from_secs(16)).unwrap();
+        assert_eq!(
+            require_window(Duration::from_secs(104), late.dispatch),
+            Err(Failure::Budget)
+        );
+    }
+
+    #[test]
+    fn timing_synthetic_window_and_persistence_loss_never_renew_authority() {
+        assert_eq!(SIMULATION.unload, Duration::from_secs(76));
+        assert_eq!(
+            require_window(SIMULATION.unload, SIMULATION.unload),
             Err(Failure::Budget)
         );
         assert_eq!(
-            require_window(UNLOAD_WINDOW + Duration::from_nanos(1), UNLOAD_WINDOW),
+            require_window(
+                SIMULATION.unload + Duration::from_nanos(1),
+                SIMULATION.unload
+            ),
             Ok(())
         );
         // The same signed deadline can pass before persistence and fail after
         // it. No newly allocated stage window can restore the missing time.
         assert_eq!(
-            require_window(Duration::from_secs(77), UNLOAD_WINDOW),
+            require_window(Duration::from_secs(77), SIMULATION.unload),
             Ok(())
         );
         assert_eq!(
-            require_window(Duration::from_secs(75), UNLOAD_WINDOW),
-            Err(Failure::Budget)
-        );
-        assert_eq!(
-            work_budget(UNLOAD_WINDOW, CONFIGURE, CONFIGURE_TAIL, LIMIT),
-            Ok(LIMIT)
-        );
-        assert_eq!(
-            work_budget(CONFIGURE_TAIL, CONFIGURE, CONFIGURE_TAIL, LIMIT),
-            Err(Failure::Budget)
-        );
-        assert_eq!(
-            work_budget(UNLOAD_WINDOW, Duration::ZERO, CONFIGURE_TAIL, LIMIT),
+            require_window(Duration::from_secs(75), SIMULATION.unload),
             Err(Failure::Budget)
         );
         assert_eq!(
             work_budget(
-                UNLOAD_WINDOW,
+                SIMULATION.unload,
+                SIMULATION.stage,
+                SIMULATION.configure_tail,
+                LIMIT
+            ),
+            Ok(LIMIT)
+        );
+        assert_eq!(
+            work_budget(
+                SIMULATION.configure_tail,
+                SIMULATION.stage,
+                SIMULATION.configure_tail,
+                LIMIT
+            ),
+            Err(Failure::Budget)
+        );
+        assert_eq!(
+            work_budget(
+                SIMULATION.unload,
+                Duration::ZERO,
+                SIMULATION.configure_tail,
+                LIMIT
+            ),
+            Err(Failure::Budget)
+        );
+        assert_eq!(
+            work_budget(
+                SIMULATION.unload,
                 Duration::from_millis(1),
-                CONFIGURE_TAIL,
+                SIMULATION.configure_tail,
                 LIMIT
             ),
             Ok(Duration::from_millis(1))
         );
         assert_eq!(
-            work_budget(POST_TAIL, POSTCHECK, POST_TAIL, LIMIT),
+            work_budget(POST_TAIL, SIMULATION.stage, POST_TAIL, LIMIT),
             Err(Failure::Budget)
         );
     }

@@ -338,7 +338,7 @@ fn on_terminal<T: Terminal>(
     result.map(|value| AuthorizeRequest::new(*value))
 }
 
-/// Host-only entry. No executable calls this module in this increment.
+/// Foreground entry after the live operator receipt and protected journal.
 pub(super) fn request(
     deadline: Instant,
     cancelled: &AtomicBool,

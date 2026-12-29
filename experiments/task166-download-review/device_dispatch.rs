@@ -1,58 +1,97 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Compiled only in the local simulator suite. No endpoint or terminal
-//! credential can be supplied to an installed service by this module.
+//! Consume the only handoff from a recorded device review. The test
+//! build has a local peer and an injected credential, the foreground
+//! library has the original protected route and terminal only.
+#[cfg(test)]
+use super::AtomicBool;
 use super::{
-    AtomicBool, AuthorizeRequest, DEVICE_WINDOW, Duration, Failure, Instant, JournalError,
-    ReadbackOutcome, Report, State, loopback, now, require_window,
+    AuthorizeRequest, Duration, Failure, Instant, JournalError, ReadbackOutcome, Report, Schedule,
+    State, now, require_window,
 };
 use crate::operator_connection::review_channel::device_before::device_review::{
-    RecordedDevice, RehearsalParts,
+    DispatchParts, RecordedDevice,
 };
 use serde_json::json;
 use sha2::Digest;
 
-fn input_limit(started: Instant, deadline: Instant) -> Result<Instant, Failure> {
+#[cfg(test)]
+const REFUSAL: &str = "device_rehearsal_filing_refusal.v1";
+#[cfg(not(test))]
+const REFUSAL: &str = "device_writer_filing_refusal.v1";
+
+// The route is already sealed by the continuous Before. This helper
+// formats additional evidence only. It cannot open a session.
+fn mark_foreground(record: &mut serde_json::Value, elapsed: Duration) -> Result<(), Failure> {
+    let schedule = Schedule::for_locked_before(elapsed)?;
+    let nanos = u64::try_from(elapsed.as_nanos()).map_err(|_| Failure::Budget)?;
+    record["kind"] = json!("device_writer_terminal.v1");
+    record["locked_before_ns"] = json!(nanos);
+    record["dispatch_reserve_seconds"] = json!(schedule.dispatch.as_secs());
+    Ok(())
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn input_limit(
+    started: Instant,
+    deadline: Instant,
+    schedule: Schedule,
+) -> Result<Instant, Failure> {
     let left = deadline.saturating_duration_since(started);
-    require_window(left, DEVICE_WINDOW)?;
+    require_window(left, schedule.dispatch)?;
     started
-        .checked_add((left - DEVICE_WINDOW).min(Duration::from_secs(30)))
+        .checked_add((left - schedule.dispatch).min(Duration::from_secs(30)))
         .ok_or(Failure::Budget)
 }
 
 impl RecordedDevice<'_> {
-    // No caller-selected peer, journal, plan, clock or cancellation flag.
-    // The fixture can decline to supply its one synthetic input.
+    #[cfg(test)]
     pub(crate) fn rehearse_for_fixture(
         self,
         input: impl FnOnce(Instant, &AtomicBool) -> Option<AuthorizeRequest>,
     ) -> Report {
-        let mut trial = self.into_rehearsal_parts();
+        self.dispatch(input).0
+    }
+
+    pub(crate) fn dispatch(
+        self,
+        #[cfg(test)] input: impl FnOnce(Instant, &AtomicBool) -> Option<AuthorizeRequest>,
+    ) -> (Report, Option<String>) {
+        let mut operation = self.into_dispatch_parts();
         let mut report = Report {
             result: Err(Failure::Route),
             sessions: Default::default(),
             quarantine: false,
         };
-        let key = match trial.input_once(input) {
+        let key = match operation.input_once(
+            #[cfg(test)]
+            input,
+        ) {
             Ok(key) => key,
             Err(error) => {
                 report.result = Err(error);
-                if let Err(error) = trial.journal.refuse_device_review(trial.wall.as_secs()) {
+                if let Err(error) = operation
+                    .journal
+                    .refuse_device_review(operation.wall.as_secs())
+                {
                     report.result = Err(error.into());
                     report.quarantine = true;
                 }
-                return report;
+                return (report, None);
             }
         };
-        let result = trial.journal.drive(
-            &trial.reviewed,
-            trial.cancellation.flag(),
+        let result = operation.journal.drive(
+            &operation.reviewed,
+            operation.cancellation.flag(),
             key,
             &mut report,
-            trial.peer,
-            trial.wall,
+            Some(operation.route),
+            operation.wall,
         );
         report.result = result.map(|last_wall| {
-            trial.wall = last_wall;
+            operation.wall = last_wall;
             ReadbackOutcome::MatchingAfter
         });
         if report.sessions.iter().any(|session| {
@@ -60,15 +99,21 @@ impl RecordedDevice<'_> {
         }) {
             report.quarantine = true;
         }
-        if let Err(error) = trial.file(&mut report) {
+        if let Err(error) = operation.file(&mut report) {
             report.result = Err(error);
             report.quarantine = true;
         }
-        report
+        // The held files were compared again after the terminal sync.
+        // The caller receives a digest only after this value and its lease drop.
+        let pin = report
+            .result
+            .is_ok()
+            .then(|| hex(&operation.journal.journal_hash.clone().finalize()));
+        (report, pin)
     }
 }
 
-impl RehearsalParts<'_> {
+impl DispatchParts<'_> {
     // Preserve the earlier end of either clock, including a deadline
     // shortened between issuing the challenge and delivering the receipt.
     fn check_time(&mut self) -> Result<(), Failure> {
@@ -89,29 +134,34 @@ impl RehearsalParts<'_> {
     }
 
     fn before_contact(&mut self) -> Result<Instant, Failure> {
-        if !loopback(self.peer)
-            || !self.journal.device_replacement
-            || !self.journal.gateway.ip().is_private()
-            || self.journal.gateway.port() != 3671
-            || self.journal.target.secure_required
-        {
+        if !self.journal.device_replacement {
             return Err(Failure::Route);
         }
+        self.route
+            .destination(self.journal.gateway, self.journal.target)?;
         self.journal.expires = self.journal.expires.min(self.expires);
         self.journal.deadline = self.journal.deadline.min(self.deadline);
         self.check_time()?;
         self.journal
             .bind_device_review(self.wall.as_secs(), self.journal.deadline)?;
         self.check_time()?;
-        input_limit(Instant::now(), self.journal.deadline)
+        input_limit(
+            Instant::now(),
+            self.journal.deadline,
+            self.route.schedule()?,
+        )
     }
 
     fn input_once(
         &mut self,
-        input: impl FnOnce(Instant, &AtomicBool) -> Option<AuthorizeRequest>,
+        #[cfg(test)] input: impl FnOnce(Instant, &AtomicBool) -> Option<AuthorizeRequest>,
     ) -> Result<AuthorizeRequest, Failure> {
         let limit = self.before_contact()?;
-        let key = input(limit, self.cancellation.flag()).ok_or(Failure::Authorization)?;
+        #[cfg(test)]
+        let supplied = input(limit, self.cancellation.flag());
+        #[cfg(not(test))]
+        let supplied = self.route.input(limit, self.cancellation.flag());
+        let key = supplied.ok_or(Failure::Authorization)?;
         self.before_contact()?;
         if Instant::now() >= limit {
             return Err(Failure::Budget);
@@ -120,7 +170,11 @@ impl RehearsalParts<'_> {
     }
 
     fn check_comparison(&mut self, report: &Report) -> Result<(), Failure> {
-        if self.journal.state != State::PostconditionsPending || self.journal.index != 53 {
+        if report.result != Ok(ReadbackOutcome::MatchingAfter)
+            || !report.quarantine
+            || self.journal.state != State::PostconditionsPending
+            || self.journal.index != 53
+        {
             return Err(Failure::Selection);
         }
         if report.sessions.iter().any(|session| {
@@ -135,7 +189,7 @@ impl RehearsalParts<'_> {
 
     // Use the existing checked journal so the same held descriptors,
     // file digests and two-entry directory remain authoritative through
-    // the final sync. No separate writer receipt exists in this rehearsal.
+    // the final sync. There is no separately writable success receipt.
     fn file(&mut self, report: &mut Report) -> Result<(), Failure> {
         if report.result.is_ok()
             && let Err(error) = self.check_comparison(report)
@@ -145,16 +199,12 @@ impl RehearsalParts<'_> {
         }
         let binding = self.journal.binding.as_ref().ok_or(Failure::Selection)?;
         let prefix = self.journal.journal_hash.clone().finalize();
-        let hex = |bytes: &[u8]| {
-            bytes
-                .iter()
-                .map(|byte| format!("{byte:02x}"))
-                .collect::<String>()
-        };
-        self.journal.persist(json!({
-            "kind": "device_rehearsal_terminal.v1",
+        let peer = self
+            .route
+            .destination(self.journal.gateway, self.journal.target)?;
+        let mut record = json!({
             "plan_sha256": self.journal.plan_sha256,
-            "observed_gateway": self.peer,
+            "observed_gateway": peer,
             "assertion_sha256": hex(binding.assertion_sha256()),
             "journal_prefix_sha256": hex(&prefix),
             "proposal_sha256": self.journal.proposal_sha256,
@@ -165,15 +215,23 @@ impl RehearsalParts<'_> {
             "quarantine": report.quarantine,
             "physical_success": false,
             "functional_effect": "not_tested",
-        }))?;
+        });
+        #[cfg(not(test))]
+        mark_foreground(&mut record, self.route.before_duration())?;
+        #[cfg(test)]
+        {
+            record["kind"] = json!("device_rehearsal_terminal.v1");
+        }
+        self.journal.persist(record)?;
         if report.result.is_ok() {
+            #[cfg(test)]
             if self.journal.expire_after_terminal {
                 self.journal.deadline = Instant::now();
             }
             if let Err(error) = self.check_comparison(report) {
                 self.journal
                     .persist(json!({
-                        "kind": "device_rehearsal_filing_refusal.v1",
+                        "kind": REFUSAL,
                         "proposal_sha256": self.journal.proposal_sha256,
                         "at_utc_seconds": now(),
                         "result": error.key(),
@@ -193,22 +251,41 @@ mod tests {
     use super::*;
 
     #[test]
+    fn device_dispatch_foreground_evidence_keeps_the_unrounded_observation() {
+        let mut record = json!({"physical_success":false});
+        assert_eq!(
+            mark_foreground(&mut record, Duration::ZERO),
+            Err(Failure::Budget)
+        );
+        assert_eq!(record, json!({"physical_success":false}));
+        mark_foreground(&mut record, Duration::from_nanos(13_000_000_001)).unwrap();
+        assert_eq!(
+            record,
+            json!({
+                "kind":"device_writer_terminal.v1","locked_before_ns":13_000_000_001_u64,
+                "dispatch_reserve_seconds":99,"physical_success":false
+            })
+        );
+    }
+
+    #[test]
     fn input_reserves_the_complete_device_window_and_never_extends_it() {
         let start = Instant::now();
-        let edge = start + DEVICE_WINDOW;
-        assert_eq!(DEVICE_WINDOW, Duration::from_secs(96));
-        assert_eq!(input_limit(start, start), Err(Failure::Budget));
-        assert_eq!(input_limit(start, edge), Err(Failure::Budget));
+        let schedule = Schedule::for_locked_before(Duration::from_millis(12_533)).unwrap();
+        let edge = start + schedule.dispatch;
+        assert_eq!(schedule.dispatch, Duration::from_secs(96));
+        assert_eq!(input_limit(start, start, schedule), Err(Failure::Budget));
+        assert_eq!(input_limit(start, edge, schedule), Err(Failure::Budget));
         assert_eq!(
-            input_limit(start, edge + Duration::from_nanos(1)),
+            input_limit(start, edge + Duration::from_nanos(1), schedule),
             Ok(start + Duration::from_nanos(1))
         );
         assert_eq!(
-            input_limit(start, start + Duration::from_secs(120)),
+            input_limit(start, start + Duration::from_secs(120), schedule),
             Ok(start + Duration::from_secs(24))
         );
         assert_eq!(
-            input_limit(start, start + Duration::from_secs(300)),
+            input_limit(start, start + Duration::from_secs(300), schedule),
             Ok(start + Duration::from_secs(30))
         );
     }
