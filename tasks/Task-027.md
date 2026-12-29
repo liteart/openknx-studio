@@ -476,3 +476,41 @@ now exercises the dedicated replacement page before dispatch. The
 property browser and installed helper were unchanged. A real operator
 session must still use a qualified protected channel, an exact selected
 proposal and fresh device observations. Neither hardware test has run.
+
+### One local operator connection · 2026-12-29
+
+Editor `1c81f08ac34ff0b1343ac1e9054ea1cf2be1c9e5` adds the
+[private connection](../docs/POC-C-DOWNLOAD-PLAN.md#operator-connection-in-the-connected-rehearsal)
+to the temporary connected build. The [Task-168](Task-168.md) environment,
+product, fork and peer pins are unchanged. The new test initially failed
+to compile with missing channel modules. A full socket close during the
+first fault test stopped processing before persistence. A separate trailing
+byte case reported an I/O error before reaching the intended check. Kept
+the read half open in that case and moved the test-only receipt interruption
+to immediately after persistence.
+
+PASS for `python3 -B experiments/task166-download-review/verify_connected.py`
+with the [archived writer](../docs/POC-C-DOWNLOAD-PLAN.md#reproduce-with-the-historical-writer)
+and [connected environment](../docs/POC-C-DOWNLOAD-PLAN.md#connected-loopback-rehearsal).
+All 45 tests passed, including five simulated ceremonies over macOS Unix
+sockets. The two channel tests also passed ten consecutive runs of the
+same generated test executable with
+`root_passkey::tests::replacement_channel_ --test-threads=1`.
+Formatting, Clippy, scope, whitespace and independent static review passed.
+
+Unexpected peers, a property command, a target override, duplicate or
+invalid requests and trailing data were rejected. Injected failure sending
+the receipt left the assertion and initial journal intact, blocked a new
+lease and returned no executable journal. The two peers ran unprivileged.
+The tests checked rejection by the normal privilege checks separately.
+
+Private logs in `private/evidence/task166-download-approval-20261229/`
+
+| Log | SHA-256 |
+|---|---|
+| `channel-half.log` | `b6da99a4e63961fb72c58d1a6a470f731749a2ec50b512cb5dca93bd9bfe575c` |
+| `channel-repeat.log` | `1995c9c37c0b64a5515bc85d59d6c17a13264cad6853a0f55920ace63b51f26c` |
+
+The installed property service was neither contacted nor changed. No
+privileged replacement host, real operator session, physical application
+download or functional test was run. The hardware criteria remain open.
