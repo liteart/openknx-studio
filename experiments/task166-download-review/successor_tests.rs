@@ -524,9 +524,12 @@ fn abandoned_sample_blocks_successor_even_after_unlock() {
 }
 
 fn selected_input(fixture: &SuccessorFixture, proposal: &DownloadProposal) -> serde_json::Value {
+    let material = input_bytes();
+    stage_material(fixture, &material);
     let raw = std::fs::read(fixture.directory.path().join("write-plan.json")).unwrap();
     serde_json::json!({
-        "schema": 1,
+        "schema": 2,
+        "material_sha256": <[u8; 32]>::from(Sha256::digest(material)),
         "property_plan_sha256": fixture.pins.property_plan,
         "property_file_sha256": <[u8; 32]>::from(Sha256::digest(raw)),
         "spent_assertion_sha256": fixture.pins.assertion,
@@ -556,10 +559,11 @@ fn protected_selection_rejects_missing_malformed_mismatched_and_stale_inputs() {
     let selection = selected_input(&fixture, &proposal);
     let valid = selection.to_string();
     let positional = serde_json::json!([
-        1,
+        2,
         selection["property_plan_sha256"],
         selection["property_file_sha256"],
         selection["spent_assertion_sha256"],
+        selection["material_sha256"],
         selection["proposal_sha256"],
         150
     ]);
@@ -571,13 +575,14 @@ fn protected_selection_rejects_missing_malformed_mismatched_and_stale_inputs() {
         "property_plan_sha256",
         "property_file_sha256",
         "spent_assertion_sha256",
+        "material_sha256",
         "proposal_sha256",
         "expires_at_utc_seconds",
         "physical_authorization",
     ] {
         let mut invalid = selection.clone();
         invalid[key] = match key {
-            "schema" => serde_json::json!(2),
+            "schema" => serde_json::json!(1),
             "expires_at_utc_seconds" => serde_json::json!(100),
             "physical_authorization" => serde_json::json!(true),
             "proposal_sha256" => serde_json::json!([0u8; 32].to_vec()),
@@ -589,7 +594,7 @@ fn protected_selection_rejects_missing_malformed_mismatched_and_stale_inputs() {
     }
     stage_selection(
         &fixture,
-        valid.replacen('{', "{\"schema\":1,", 1).as_bytes(),
+        valid.replacen('{', "{\"schema\":2,", 1).as_bytes(),
     );
     assert!(acquire(100).is_err());
     std::fs::remove_file(&path).unwrap();

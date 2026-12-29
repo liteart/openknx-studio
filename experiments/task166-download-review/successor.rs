@@ -14,6 +14,8 @@ use serde::Deserialize;
 use std::{fs::File, io::Write, os::unix::fs::MetadataExt};
 use webauthn_rs::prelude::Passkey;
 
+#[path = "material.rs"]
+pub(crate) mod material;
 #[path = "presentation.rs"]
 pub(crate) mod presentation;
 #[path = "property_history.rs"]
@@ -41,6 +43,7 @@ struct Selection {
     property_plan_sha256: [u8; 32],
     property_file_sha256: [u8; 32],
     spent_assertion_sha256: [u8; 32],
+    material_sha256: [u8; 32],
     proposal_sha256: [u8; 32],
     expires_at_utc_seconds: u64,
 }
@@ -48,6 +51,7 @@ struct Selection {
 enum Source {
     Protected {
         file: [u8; 32],
+        material: [u8; 32],
         proposal: [u8; 32],
         expires: u64,
     },
@@ -58,13 +62,19 @@ enum Source {
 impl Source {
     fn check(&self, parent: &File, now: u64) -> Result<(), Error> {
         match self {
-            Self::Protected { file, expires, .. } => {
+            Self::Protected {
+                file,
+                material,
+                expires,
+                ..
+            } => {
                 if now >= *expires {
                     return Err(Error::Expired);
                 }
                 if <[u8; 32]>::from(Sha256::digest(snapshot(parent, SELECTION)?)) != *file {
                     return Err(REJECT);
                 }
+                material::checked_files(parent, *material)?;
             }
             #[cfg(test)]
             Self::Synthetic => {}
@@ -225,7 +235,10 @@ pub(crate) struct RouteLease {
 
 impl RouteLease {
     #[cfg(not(test))]
-    pub(crate) fn acquire(now: u64) -> Result<Self, Error> {
+    pub(crate) fn acquire(
+        now: u64,
+        cancel: &std::sync::atomic::AtomicBool,
+    ) -> Result<(Self, material::Prepared), Error> {
         if nix::unistd::geteuid().as_raw() != 0 || nix::unistd::getegid().as_raw() != 0 {
             return Err(REJECT);
         }
@@ -235,7 +248,7 @@ impl RouteLease {
                 .ok_or(REJECT)?,
         )
         .map_err(|_| REJECT)?;
-        Self::selected(parent, now)
+        Self::selected(parent, now)?.prepare(cancel)
     }
 
     #[cfg(test)]
@@ -251,7 +264,10 @@ impl RouteLease {
             return Err(REJECT);
         }
         let selection: Selection = unique_json(&bytes).map_err(|_| REJECT)?;
-        if selection.schema != 1 || selection.proposal_sha256 == [0; 32] {
+        if selection.schema != 2
+            || selection.proposal_sha256 == [0; 32]
+            || selection.material_sha256 == [0; 32]
+        {
             return Err(REJECT);
         }
         let pins = Pins {
@@ -260,6 +276,7 @@ impl RouteLease {
         };
         let source = Source::Protected {
             file: Sha256::digest(bytes).into(),
+            material: selection.material_sha256,
             proposal: selection.proposal_sha256,
             expires: selection.expires_at_utc_seconds,
         };

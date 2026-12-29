@@ -230,7 +230,7 @@ It cannot exclude other commissioning tools on the line.
 
 ### Protected selection for review
 
-The non-test entry point in this proof takes only the current UTC time.
+The non-test entry point takes the current UTC time and a cancellation flag.
 It opens `replacement-selection.json` beside the fixed enrollment under
 the same exclusive lock. The service reader checks root ownership,
 mode 0600, link count, ACL, file type and stability. Input is a single
@@ -239,10 +239,11 @@ positional arrays. Each SHA-256 value is an array of 32 unsigned bytes.
 
 | Field | Meaning |
 |---|---|
-| `schema` | Integer 1 |
+| `schema` | Integer 2 |
 | `property_plan_sha256` | Digest of the canonical prior property plan |
 | `property_file_sha256` | Digest of the original write-plan file bytes |
 | `spent_assertion_sha256` | Digest of the complete spent assertion file |
+| `material_sha256` | Digest of the complete protected material file |
 | `proposal_sha256` | Digest of the exact private replacement proposal including the expected starting image and review material hashes |
 | `expires_at_utc_seconds` | Same exclusive deadline as that proposal |
 
@@ -253,6 +254,46 @@ the selected lifetime. A different proposal requires a separate selection.
 Only tests can supply synthetic pins directly. The selection conveys no
 authorization. No installer, firmware identification, device access key,
 operator interaction or real dispatch is provided by this reader.
+
+### Protected replacement material
+
+[Task-170](../tasks/Task-170.md) uses two fixed files beside the selection
+while the predecessor store is locked. The selection now requires schema
+2 and a material digest. There is no fallback to an earlier selection.
+The original property plan and spent assertion retain their own schemas.
+
+- `replacement.knxprod` must contain exactly the 601,604 registered bytes
+  with the [Task-026 product digest](../tasks/Task-026.md#reproduction-pins).
+  The reader checks ownership, mode 0600, single link, regular file,
+  access control and stable metadata via an open descriptor. It hashes
+  the bounded bytes before handing them to the existing profile parser.
+- `replacement-material.json` uses the same file checks and 16 KiB
+  limit as the selection. Require one schema 1 object with exactly the
+  fields below. No filename, access key, prior memory image, command or
+  additional operation can be supplied.
+
+| Field | Meaning |
+|---|---|
+| `schema`, `operation_id` | Integer 1 and a nonzero 16-byte array |
+| `individual`, `group` | Three unsigned byte components each, validated by knust. The individual address must match the previous route |
+| `serial`, `mask`, `application` | Six serial bytes, unsigned 16-bit mask and five application bytes for the selected device |
+| `direct_line_confirmed`, `secure_required` | Required booleans true and false respectively |
+| `plan_sha256` | Lowercase hexadecimal digest of the previously reviewed plan preview |
+| `installed_firmware`, `firmware_record_sha256` | Exact display token and 32 unsigned bytes identifying the retained observation |
+| `effects`, `recovery` | The two literal UTF-8 review texts, each at most 8 KiB within the combined record limit |
+
+The gateway comes from the previous route and the deadline from the
+selection. Rebuild the three-second startup change and one object 0
+switch binding. Match the preview digest before sampling. Reconstruct
+the proposal only with a separate complete sample. The firmware token,
+texts and proposal digest must pass the existing review checks. The
+origin of the observation, recovery source and freshness of the sample
+remain the responsibility of the qualified host and operator.
+
+The verifier checks both input files again before sampling, before
+issuing a challenge and before durable reservation. Tests substitute a
+private directory owned by the test user. The non-test entry requires
+root and wheel. This proof does not provision files or authorize a run.
 
 ### Separate operator page
 

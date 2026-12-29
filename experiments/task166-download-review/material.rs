@@ -1,0 +1,232 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Rebuild only the selected temporary toggle. No caller-supplied file,
+//! starting bytes, authorization key, executable steps or arbitrary payloads.
+use super::{
+    Digest, Error, File, Mode, OFlag, OperatorReview, ProposalScope, REJECT, Readback, Reviewed,
+    RouteLease, Sha256, Source, macos_config, openat, snapshot, unique_json,
+};
+use knust::protocol::{GroupAddress, IndividualAddress, dpt::DptType};
+use knx_selected_product_parser::{
+    GLASS_LITE_REGISTERED_SHA256, GlassLiteBinding,
+    glass_lite_plan::{DownloadProposal, Plan, Target, build},
+    sha256,
+};
+use serde::Deserialize;
+use std::{
+    io::Read,
+    net::SocketAddrV4,
+    os::unix::fs::MetadataExt,
+    sync::atomic::{AtomicBool, Ordering},
+};
+
+const ARCHIVE_BYTES: u64 = 601_604;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Input {
+    schema: u8,
+    operation_id: [u8; 16],
+    individual: [u8; 3],
+    group: [u8; 3],
+    serial: [u8; 6],
+    mask: u16,
+    application: [u8; 5],
+    direct_line_confirmed: bool,
+    secure_required: bool,
+    plan_sha256: String,
+    installed_firmware: String,
+    firmware_record_sha256: [u8; 32],
+    effects: String,
+    recovery: String,
+}
+
+pub(crate) struct Prepared {
+    input: Input,
+    plan: Plan,
+    target: Target,
+    gateway: SocketAddrV4,
+    expires: u64,
+    expected: [u8; 32],
+}
+
+// The product is larger than the configuration limit. Never relax that
+// limit for JSON. Check the exact registered bytes before invoking the parser.
+fn archive(parent: &File) -> Result<Vec<u8>, Error> {
+    let file = File::from(
+        openat(
+            parent,
+            "replacement.knxprod",
+            OFlag::O_RDONLY | OFlag::O_NOFOLLOW | OFlag::O_NONBLOCK | OFlag::O_CLOEXEC,
+            Mode::empty(),
+        )
+        .map_err(|_| REJECT)?,
+    );
+    let stamp = || {
+        let m = file.metadata().map_err(|_| REJECT)?;
+        if !m.is_file()
+            || m.mode() & 0o7777 != 0o600
+            || m.uid() != nix::unistd::geteuid().as_raw()
+            || m.nlink() != 1
+            || m.len() != ARCHIVE_BYTES
+        {
+            return Err(REJECT);
+        }
+        macos_config::no_granting_acl(&file).map_err(|_| REJECT)?;
+        Ok((
+            m.dev(),
+            m.ino(),
+            m.mtime(),
+            m.mtime_nsec(),
+            m.ctime(),
+            m.ctime_nsec(),
+        ))
+    };
+    let before = stamp()?;
+    let mut bytes = Vec::with_capacity(ARCHIVE_BYTES as usize);
+    (&file)
+        .take(ARCHIVE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| REJECT)?;
+    if before != stamp()?
+        || bytes.len() as u64 != ARCHIVE_BYTES
+        || sha256(&bytes) != GLASS_LITE_REGISTERED_SHA256
+    {
+        return Err(REJECT);
+    }
+    Ok(bytes)
+}
+
+pub(super) fn checked_files(
+    parent: &File,
+    expected: [u8; 32],
+) -> Result<(Vec<u8>, Vec<u8>), Error> {
+    let bytes = snapshot(parent, "replacement-material.json")?;
+    if <[u8; 32]>::from(Sha256::digest(&bytes)) != expected
+        || bytes.iter().find(|b| !b.is_ascii_whitespace()) != Some(&b'{')
+    {
+        return Err(REJECT);
+    }
+    Ok((bytes, archive(parent)?))
+}
+
+impl RouteLease {
+    #[cfg(test)]
+    pub(crate) fn prepared_fixture(
+        parent: &File,
+        now: u64,
+        cancel: &AtomicBool,
+    ) -> Result<(Self, Prepared), Error> {
+        Self::selected_fixture(parent, now)?.prepare(cancel)
+    }
+
+    pub(super) fn prepare(self, cancel: &AtomicBool) -> Result<(Self, Prepared), Error> {
+        let (hash, expected, expires) = match self.source {
+            Source::Protected {
+                material,
+                proposal,
+                expires,
+                ..
+            } => (material, proposal, expires),
+            #[cfg(test)]
+            Source::Synthetic => return Err(REJECT),
+        };
+        if cancel.load(Ordering::Acquire) {
+            return Err(REJECT);
+        }
+        let (bytes, archive) = checked_files(&self.parent, hash)?;
+        let input: Input = unique_json(&bytes).map_err(|_| REJECT)?;
+        let [area, line, device] = input.individual;
+        let address = IndividualAddress::try_new(area, line, device).map_err(|_| REJECT)?;
+        let (gateway, prior) = self.route();
+        if input.schema != 1
+            || address.to_string() != prior
+            || !input.direct_line_confirmed
+            || input.secure_required
+            || input.operation_id == [0; 16]
+            || input.firmware_record_sha256 == [0; 32]
+        {
+            return Err(REJECT);
+        }
+        let target = Target {
+            address: address.raw(),
+            serial: input.serial,
+            mask: input.mask,
+            application: input.application,
+            secure_required: input.secure_required,
+        };
+        let [main, middle, sub] = input.group;
+        let binding = GlassLiteBinding {
+            object_ref_id: "M-0083_A-0090-13-D12F_O-0_R-51".into(),
+            object_number: 0,
+            group_address: GroupAddress::try_new(main, middle, sub).map_err(|_| REJECT)?,
+            dpt: DptType::Switch,
+            secure_required: input.secure_required,
+        };
+        let plan = build(&archive, target, 3, &binding, cancel).map_err(|_| Error::PlanMismatch)?;
+        let prepared = Prepared {
+            input,
+            plan,
+            target,
+            gateway,
+            expires,
+            expected,
+        };
+        prepared.reviewed()?;
+        if cancel.load(Ordering::Acquire) {
+            return Err(REJECT);
+        }
+        Ok((self, prepared))
+    }
+}
+
+impl Prepared {
+    pub(crate) fn target(&self) -> Target {
+        self.target
+    }
+
+    pub(crate) fn reviewed(&self) -> Result<Reviewed<'_>, Error> {
+        self.plan
+            .review(&self.input.plan_sha256)
+            .map_err(|_| Error::PlanMismatch)
+    }
+
+    pub(crate) fn scope(&self) -> ProposalScope<'_> {
+        ProposalScope {
+            operation_id: self.input.operation_id,
+            gateway: self.gateway,
+            direct_line_confirmed: self.input.direct_line_confirmed,
+            installed_firmware: &self.input.installed_firmware,
+            firmware_record_sha256: self.input.firmware_record_sha256,
+            effects_record_sha256: Sha256::digest(self.input.effects.as_bytes()).into(),
+            recovery_record_sha256: Sha256::digest(self.input.recovery.as_bytes()).into(),
+            expires_at_utc_seconds: self.expires,
+        }
+    }
+
+    // The input schema has no field for a stored image. A trusted caller
+    // supplies the separate readback, whose digest must reproduce the pin.
+    pub(crate) fn proposal(
+        &self,
+        before: &Readback<'_>,
+        now: u64,
+    ) -> Result<DownloadProposal, Error> {
+        let proposal = self
+            .reviewed()?
+            .propose_replacement(self.scope(), before, now)
+            .map_err(|_| Error::PlanMismatch)?;
+        self.review(&proposal)?;
+        Ok(proposal)
+    }
+
+    pub(crate) fn review<'a>(
+        &'a self,
+        proposal: &'a DownloadProposal,
+    ) -> Result<OperatorReview<'a>, Error> {
+        if <[u8; 32]>::from(Sha256::digest(proposal.private_record().as_bytes())) != self.expected {
+            return Err(Error::PlanMismatch);
+        }
+        proposal
+            .operator_review(&self.input.effects, &self.input.recovery)
+            .map_err(|_| Error::PlanMismatch)
+    }
+}
