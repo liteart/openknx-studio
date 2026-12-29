@@ -916,3 +916,12 @@ A fresh comparison under the execution lease remains mandatory.
 | `continuous-before-1/attempt.json` | `899153d1cba22e3e4710e1bfdde3a05c0d3df6797ee36dce6ebaf647334f4052` |
 | `continuous-before-1/switch-readback.jsonl` | `8e0025beb537d82eeb3ef3c094c9352c3b2ae56c7836af7497480779ad681601` |
 | `continuous-before-1/outcome.json` | `b177ce1aa49498db623ee99a24c36b32a5c0c52bc1dde4e73eefa1cb4c091183` |
+
+### Separate device review · 2026-12-29
+
+[Task-183](Task-183.md) at `54115a892e2386d4e36c3cea179af934fdc6113e` binds the device purpose and
+the 54 rendered steps to a distinct proposal, credential challenge,
+stored assertion and journal. A rehearsal cannot substitute. The
+software-authenticator tests provide no live operator approval.
+A protected input for one device authorization, a qualified driver
+and a real installed test remain outstanding.
