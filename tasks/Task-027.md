@@ -1077,3 +1077,14 @@ changed. An additive installation, authorized placement, two-sided
 connection observation and explicit preservation of its closed socket
 are still required. No assertion, device access or functional result
 was obtained.
+
+### Explicit preservation of a closed diagnostic socket · 2026-12-29
+
+[Task-199](Task-199.md) at `40297edbe338e6837f75ead30c9681aa008153ad` verified pairing, lease
+rechecks and a no-replace rename of the closed diagnostic socket
+in temporary macOS stores. The original socket inode remained
+available and the listener name accepted a fresh local bind. This
+does not establish a successful installed diagnostic. A person must
+compare both successful command results with the same reviewed
+proposal. Packaging, authorized installation and placement,
+cross-account evidence and the physical experiment remain open.
