@@ -589,3 +589,60 @@ quarantine decision and cleanup of both sessions even if the step file
 has a partial line. An unavailable receipt fails closed. The temporary
 directory is discarded after assertions. No physical success or functional
 effect can be established here. A possible write still requires quarantine.
+
+## Functional switch observation
+
+[Task-174](../tasks/Task-174.md) correlates the command group with a
+distinct feedback group. The command must come from the selected button.
+The feedback source must be the independently verified reporting device.
+Supply the initial state separately and verify both group declarations
+as non-Secure DPT 1.001. A one-bit payload alone cannot establish that
+type. Never use an old project export as a measurement of current state.
+
+For this test, record the initial light state, have the operator press
+the selected button twice with time to observe each result and record
+whether the physical light changed after each press. Keep the observations
+separate from the indicated source addresses, which are unauthenticated.
+The software does not issue lighting commands, poll for status or infer
+a physical press. There is no feedback association in the new button
+image. A first toggle can repeat the initial state. That window cannot
+establish two transitions.
+
+The evaluator consumes one completed receiver report. Confirmed gateway
+disconnect is required even with four matching events. Exactly four
+selected writes must arrive in strictly increasing receive-time order.
+
+| Event | Required source | Required state |
+|---|---|---|
+| First command | Button | Opposite of the initial state |
+| First feedback | Reporter | Same as the first command |
+| Second command | Button | Initial state |
+| Second feedback | Reporter | Initial state |
+
+A second sender, additional selected write, missing feedback, ambiguous
+ordering or a frame marked as repeated on the medium makes the result
+inconclusive. Identical IP retransmissions have already been handled by
+the fork. The result retains the two state transitions and their relative
+command and feedback times. It cannot prove causation, delivery across
+the entire bus, actuator state or physical operation. Task-027 still
+requires current routing, independent postconditions and physical evidence.
+
+### Reproducing the feedback experiment
+
+Set `OBS_FORK` to a clean local checkout of the
+[Task-173 pin](../tasks/Task-173.md#technical-acceptance--2026-12-29).
+The observer and the Task-165 writer have separate pins. Use the pinned
+Rust 1.99.1 toolchain, Python 3 and the provisioned offline Cargo cache.
+
+```sh
+python3 -IB poc/product-download/function-proof/verify.py
+python3 -IB poc/product-download/function-proof/verify.py --loopback
+```
+
+The first command runs only policy tests. The second also runs the
+receiver over owned IPv4 loopback sockets. There is no device endpoint
+argument. Each run exports the exact fork blobs into a private temporary
+directory and adds the editor test modules to the exported test target
+to reuse its peer. The fork worktree, manifests and lockfile remain
+unchanged. The proof checks the resolved host features and compiles
+only with `dpt`. Its results cannot authorize a physical download.
