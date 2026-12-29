@@ -124,13 +124,23 @@ features = ["rt", "net", "time"]
         # Only stage_input supplies the terminal module. No endpoint, network
         # driver or executable path for either peer is needed in this build.
         return pinned / "Cargo.lock"
+    with (broker / "Cargo.toml").open("a") as manifest:
+        manifest.write('\n[[bin]]\nname = "task192-replacement-host"\npath = "src/connection_main.rs"\n')
+    verify.copy_review_source("connection_main.rs", broker / "src/connection_main.rs")
+    verify.copy_review_source("connection_check.rs", broker / "src/macos_service/connection_check.rs")
     verify.copy_review_source("review_channel.rs", broker / "src/operator_connection/review_channel.rs")
     verify.copy_review_source("review_endpoint.rs", broker / "src/macos_service/review_endpoint.rs")
     with (broker / "src/macos_service.rs").open("a") as target:
-        target.write("\npub(crate) mod review_endpoint;\n")
+        target.write("\npub(crate) mod review_endpoint;\npub mod connection_check;\n")
     # Only the explicitly connected rehearsal includes tests that bind real
     # ephemeral loopback TCP or create UnixStream software pairs.
     browser = broker / "src/operator_browser"
+    client = browser / "review_client"
+    (client / "connection_probe").mkdir(parents=True)
+    verify.copy_review_source("connection_probe.rs", client / "connection_probe.rs")
+    verify.copy_review_source("connection_probe_tests.rs", client / "connection_probe/tests.rs")
+    with (browser / "review_client.rs").open("a") as source:
+        source.write("\npub(crate) mod connection_probe;\n")
     verify.copy_review_source("review_browser_tests.rs", browser / "review_browser_tests.rs")
     with (browser / "review_client.rs").open("a") as source:
         source.write('\n#[cfg(test)]\nimpl Client {\n'
@@ -182,11 +192,12 @@ impl Client {
         src.write("\npub(crate) mod connected;\n")
     shutil.copyfile(verify.HERE / "connected_tests.rs", journal / "connected_tests.rs")
     verify.copy_review_source("endpoint_tests.rs", journal / "endpoint_tests.rs")
-    for name in ("device_before_tests.rs", "device_review_tests.rs", "device_dispatch_tests.rs", "host_dispatch_tests.rs"):
+    for name in ("connection_tests.rs", "device_before_tests.rs", "device_review_tests.rs", "device_dispatch_tests.rs", "host_dispatch_tests.rs"):
         verify.copy_review_source(name, journal / name)
     with (journal.parent / "tests.rs").open("a") as src:
         src.write('\ninclude!("replacement/connected_tests.rs");\ninclude!("replacement/endpoint_tests.rs");\n')
         src.write('include!("replacement/device_before_tests.rs");\n')
+        src.write('include!("replacement/connection_tests.rs");\n')
         src.write('include!("replacement/device_review_tests.rs");\n')
         src.write('include!("replacement/device_dispatch_tests.rs");\n')
         src.write('include!("replacement/host_dispatch_tests.rs");\n')
@@ -214,7 +225,7 @@ def check_metadata(metadata):
 
 if __name__ == "__main__":
     options = sys.argv[1:]
-    if options not in ([], ["--terminal-only"], ["--device-only"]):
-        raise SystemExit("Expected no arguments, --terminal-only or --device-only.")
+    if options not in ([], ["--terminal-only"], ["--device-only"], ["--connection-only"]):
+        raise SystemExit("Expected no arguments, --terminal-only, --device-only or --connection-only.")
     verify.run(connected=True, terminal_only=options == ["--terminal-only"],
-               device_only=options == ["--device-only"])
+               device_only=options == ["--device-only"], connection_only=options == ["--connection-only"])

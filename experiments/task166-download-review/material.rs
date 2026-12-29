@@ -286,6 +286,12 @@ impl RouteLease {
 }
 
 impl Prepared {
+    /// Digest in the locked selection. A connection check cannot observe
+    /// the device or reconstruct a new proposal from the expected bytes.
+    pub(crate) fn selected_proposal_sha256(&self) -> [u8; 32] {
+        self.expected
+    }
+
     pub(crate) fn is_device_replacement(&self) -> bool {
         matches!(self.input.purpose, Purpose::Device)
     }

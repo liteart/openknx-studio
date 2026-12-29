@@ -5,6 +5,7 @@ use super::socket_access::restrict_socket;
 use crate::{
     macos_config,
     macos_peer::ExpectedOperator,
+    operator_browser::review_client::connection_probe::Proof,
     operator_connection::review_channel::{Cancellation, Handler, Operator},
     root_passkey::replacement::successor::{RouteLease, material::Prepared},
 };
@@ -14,7 +15,7 @@ use std::{
     fs::{self, File},
     os::unix::{
         fs::{FileTypeExt, MetadataExt, PermissionsExt},
-        net::UnixListener,
+        net::{UnixListener, UnixStream},
     },
     path::{Path, PathBuf},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
@@ -116,6 +117,19 @@ pub(crate) fn admit_installed(
     cancellation: Cancellation,
     deadline: Instant,
 ) -> Result<Handler, Error> {
+    installed(cancellation, deadline)?.admit()
+}
+
+#[cfg(not(test))]
+pub(super) fn probe_installed(
+    cancellation: Cancellation,
+    deadline: Instant,
+) -> Result<Proof, Error> {
+    installed(cancellation, deadline)?.probe()
+}
+
+#[cfg(not(test))]
+fn installed(cancellation: Cancellation, deadline: Instant) -> Result<Endpoint, Error> {
     let window = Window::new(deadline)?;
     if geteuid().as_raw() != 0 || nix::unistd::getegid().as_raw() != 0 {
         return Err(Error::Policy);
@@ -128,6 +142,9 @@ pub(crate) fn admit_installed(
     }
     let startup =
         super::replacement_host::qualify(cancellation.flag()).map_err(|_| Error::Policy)?;
+    if !startup.material.is_device_replacement() {
+        return Err(Error::Policy);
+    }
     // This entry belongs to a dedicated one-use process. Keep the restrictive
     // mask for the entire process, including the interval before the ACL.
     nix::sys::stat::umask(nix::sys::stat::Mode::from_bits_truncate(0o077));
@@ -139,8 +156,7 @@ pub(crate) fn admit_installed(
         startup.acl,
         cancellation,
         window,
-    )?
-    .admit()
+    )
 }
 
 impl Endpoint {
@@ -312,7 +328,7 @@ impl Endpoint {
         self.gate()
     }
 
-    pub(crate) fn admit(mut self) -> Result<Handler, Error> {
+    fn accept_first(&mut self) -> Result<UnixStream, Error> {
         let stream = loop {
             self.gate()?;
             match self.listener.as_ref().ok_or(Error::Endpoint)?.accept() {
@@ -331,6 +347,38 @@ impl Endpoint {
         if let Some(signal) = self.before_frame.take() {
             signal.try_send(()).map_err(|_| Error::Policy)?;
         }
+        Ok(stream)
+    }
+
+    pub(crate) fn probe(mut self) -> Result<Proof, Error> {
+        if !self.prepared.is_device_replacement() {
+            return Err(Error::Policy);
+        }
+        let stream = self.accept_first()?;
+        let received = Operator::probe_until(
+            stream,
+            &self.policy,
+            self.deadline,
+            &self.cancellation,
+            &self.prepared.selected_proposal_sha256(),
+        );
+        if self.cancellation.cancelled() {
+            return Err(Error::Cancelled);
+        }
+        let (mut stream, proof) = received.map_err(Error::Admission)?;
+        self.check_selected()?;
+        crate::operator_connection::write_reply(&mut stream, &proof.reply(), self.deadline)
+            .map_err(Error::Admission)?;
+        self.check_selected()?;
+        stream
+            .shutdown(std::net::Shutdown::Write)
+            .map_err(|_| Error::Endpoint)?;
+        self.gate()?;
+        Ok(proof)
+    }
+
+    pub(crate) fn admit(mut self) -> Result<Handler, Error> {
+        let stream = self.accept_first()?;
         #[cfg(test)]
         let admitted =
             Operator::synthetic_until(stream, &self.policy, self.deadline, &self.cancellation);

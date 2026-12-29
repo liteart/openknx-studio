@@ -37,7 +37,9 @@ def copy_review_source(name, target):
     shutil.copyfile(path, target)
 
 
-def run(connected=False, *, terminal_only=False, device_only=False, after_reader=None):
+def run(connected=False, *, terminal_only=False, device_only=False, after_reader=None, connection_only=False):
+    if connection_only and (not connected or terminal_only or device_only or after_reader is not None):
+        raise ValueError("The connection suite requires a separate connected proof.")
     if after_reader is not None and (not connected or terminal_only or device_only):
         raise ValueError("Unexpected independent reader mode")
     if device_only and (terminal_only or not connected):
@@ -193,17 +195,24 @@ def run(connected=False, *, terminal_only=False, device_only=False, after_reader
             cargo("test", "--locked", "--offline", "--lib", verify_connected.INPUT_TESTS)
             return
         clients = ["--bin", "task169-replacement-review", "--bin", "task172-replacement-check", "--bin", "task176-prepare-review"]
+        if connected:
+            clients.extend(["--bin", "task192-replacement-host"])
         cargo("build", "--locked", "--offline", "--lib", *clients)
         cargo("clippy", "--locked", "--offline", "--lib", "--tests", *clients, "--", "-D", "warnings")
         if after_reader is not None:
             cargo("test", "--locked", "--offline", "--lib", "--", "--show-output",
                   "--test-threads=1", "protected_writer_handoff")
             return
+        if connection_only:
+            cargo("test", "--locked", "--offline", "--lib", "--", "--show-output",
+                  "--test-threads=1", "replacement_connection_", "replacement_endpoint_")
+            return
         if device_only:
             cargo("test", "--locked", "--offline", "--lib", "--", "--show-output",
                   "--test-threads=1", "device_before", "device_review", "device_dispatch")
             return
         cargo("test", "--locked", "--offline", "--lib", "--", "--show-output", "root_passkey::tests::", "assertion_store::tests::",
+              "macos_service::connection_check::tests::", "operator_browser::review_client::connection_probe::tests::",
               "root_passkey::replacement::successor::preparation::preview::tests::",
               "root_passkey::replacement::step_journal::tests::",
               "root_passkey::replacement::step_journal::connected::sampling_tests::",

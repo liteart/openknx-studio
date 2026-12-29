@@ -6,6 +6,7 @@ use super::{
     Error, ExpectedOperator, MAX_FRAME, SESSION_TIMEOUT, getegid, geteuid, now, read_exact,
     remaining, require_operator_peer, unique_json, write_reply,
 };
+use crate::operator_browser::review_client::connection_probe::{FRAME_LIMIT, Proof};
 use crate::root_passkey::replacement::{
     step_journal::{
         StepJournal,
@@ -94,6 +95,43 @@ impl Operator {
         deadline: Instant,
         cancellation: Option<&Cancellation>,
     ) -> Result<Self, Error> {
+        let (session, request) = Self::receive(stream, policy, deadline, cancellation, MAX_FRAME)?;
+        if request != serde_json::json!({"schema": 1, "operation": "begin_replacement"}) {
+            return Err(Error::InvalidRequest);
+        }
+        Ok(session)
+    }
+
+    // The check consumes the socket. A diagnostic frame never yields an
+    // Operator to the caller, even when it comes from the enrolled account.
+    pub(crate) fn probe_until(
+        stream: UnixStream,
+        policy: &ExpectedOperator,
+        deadline: Instant,
+        cancellation: &Cancellation,
+        selected: &[u8; 32],
+    ) -> Result<(UnixStream, Proof), Error> {
+        #[cfg(not(test))]
+        if geteuid().as_raw() != 0 || getegid().as_raw() != 0 {
+            return Err(Error::RootServiceRequired);
+        }
+        let (mut session, request) =
+            Self::receive(stream, policy, deadline, Some(cancellation), FRAME_LIMIT)?;
+        let proof = Proof::for_request(&request, selected).ok_or(Error::InvalidRequest)?;
+        if session.read_some(&mut [0], cancellation)? != 0 {
+            return Err(Error::InvalidFrame);
+        }
+        session.recheck_peer(policy)?;
+        Ok((session.stream, proof))
+    }
+
+    fn receive(
+        stream: UnixStream,
+        policy: &ExpectedOperator,
+        deadline: Instant,
+        cancellation: Option<&Cancellation>,
+        limit: usize,
+    ) -> Result<(Self, serde_json::Value), Error> {
         let peer = require_operator_peer(&stream, policy)?;
         if !policy.permits_assertion(&peer) {
             return Err(Error::OperatorPeerDenied);
@@ -107,20 +145,22 @@ impl Operator {
             #[cfg(test)]
             interrupt_receipt: false,
         };
-        let request: serde_json::Value = unique_json(&session.read_body_until(cancellation)?)
+        let request = unique_json(&session.read_body_until(cancellation, limit)?)
             .map_err(|_| Error::InvalidRequest)?;
-        if request != serde_json::json!({"schema": 1, "operation": "begin_replacement"}) {
-            return Err(Error::InvalidRequest);
-        }
-        let peer = require_operator_peer(&session.stream, policy)?;
-        if (peer.uid(), peer.gid()) != session.account || !policy.permits_assertion(&peer) {
+        session.recheck_peer(policy)?;
+        Ok((session, request))
+    }
+
+    fn recheck_peer(&self, policy: &ExpectedOperator) -> Result<(), Error> {
+        let peer = require_operator_peer(&self.stream, policy)?;
+        if (peer.uid(), peer.gid()) != self.account || !policy.permits_assertion(&peer) {
             return Err(Error::OperatorPeerDenied);
         }
-        Ok(session)
+        Ok(())
     }
 
     fn read_body(&mut self) -> Result<Vec<u8>, Error> {
-        self.read_body_until(None)
+        self.read_body_until(None, MAX_FRAME)
     }
 
     fn read_part(
@@ -133,6 +173,17 @@ impl Operator {
         };
         let mut remaining_bytes = bytes;
         while !remaining_bytes.is_empty() {
+            let n = self.read_some(remaining_bytes, cancellation)?;
+            if n == 0 {
+                return Err(Error::InvalidFrame);
+            }
+            remaining_bytes = &mut remaining_bytes[n..];
+        }
+        Ok(())
+    }
+
+    fn read_some(&mut self, bytes: &mut [u8], cancellation: &Cancellation) -> Result<usize, Error> {
+        loop {
             if cancellation.cancelled() {
                 return Err(Error::Timeout);
             }
@@ -141,9 +192,14 @@ impl Operator {
                     remaining(self.deadline)?.min(std::time::Duration::from_millis(10)),
                 ))
                 .map_err(|_| Error::Io)?;
-            match self.stream.read(remaining_bytes) {
-                Ok(0) => return Err(Error::InvalidFrame),
-                Ok(size) => remaining_bytes = &mut remaining_bytes[size..],
+            match self.stream.read(bytes) {
+                Ok(n) => {
+                    if cancellation.cancelled() {
+                        return Err(Error::Timeout);
+                    }
+                    remaining(self.deadline)?;
+                    return Ok(n);
+                }
                 Err(error)
                     if matches!(
                         error.kind(),
@@ -154,17 +210,17 @@ impl Operator {
                 Err(_) => return Err(Error::Io),
             }
         }
-        if cancellation.cancelled() {
-            return Err(Error::Timeout);
-        }
-        remaining(self.deadline).map(|_| ())
     }
 
-    fn read_body_until(&mut self, cancellation: Option<&Cancellation>) -> Result<Vec<u8>, Error> {
+    fn read_body_until(
+        &mut self,
+        cancellation: Option<&Cancellation>,
+        limit: usize,
+    ) -> Result<Vec<u8>, Error> {
         let mut size = [0; 4];
         self.read_part(&mut size, cancellation)?;
         let len = u32::from_be_bytes(size) as usize;
-        if len == 0 || len > MAX_FRAME {
+        if len == 0 || len > limit {
             return Err(Error::InvalidFrame);
         }
         let mut body = vec![0; len];

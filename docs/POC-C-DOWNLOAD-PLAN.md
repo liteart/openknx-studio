@@ -644,6 +644,66 @@ programming permission. Keep an abandoned socket and any associated
 records for reconciliation. Never select the property endpoint when
 the replacement endpoint is unavailable.
 
+### Checking the operator connection without a device read
+
+[Task-192](../tasks/Task-192.md) adds `task192-replacement-host` only to
+the temporary connected build. It has three exact modes. There is
+no action on an empty, unknown or extended command line. The
+[original checker](#replacement-host-check) remains a different
+executable and rejects both connection flags. A digest of that
+checker cannot qualify the foreground host.
+
+| Argument | Account and action |
+|---|---|
+| `--check-replacement` | Root and wheel. Check the installed image and protected records, then exit without listening. |
+| `--serve-connection-check` | Root and wheel. Repeat qualification, require device material and serve one diagnostic for up to 30 seconds including startup. |
+| `--check-operator-connection` | The selected login user. Contact the fixed replacement socket once. Allow up to 2 seconds for connection within 5 seconds total. |
+
+For a separately approved installation, first check the actual
+installed image with its own pins. Verify the intended proposal digest
+in the [prepared preview](#preview-the-prepared-device-review).
+Use two local terminals. Start the foreground server in one, then the
+operator check in the other. The ordinary browser review, enrollment,
+property service and any other commissioning work must stay closed
+during the test. Do not supply a passkey, a device key or a path.
+No live test is run by the build instructions below.
+
+The server keeps the same lease, store, account and native socket
+ACL as [installed admission](#installed-operator-admission). Both
+directions require a single length-prefixed JSON object, at most
+512 bytes, followed by EOF. The request has schema 1, operation
+`check_replacement_connection` and a fresh 32-byte correlation
+generated on the client. The reply has schema 1, operation
+`replacement_connection_checked`, the same correlation and
+`proposal_sha256` from the locked selection. Both values use 64
+lowercase hexadecimal digits. The probe cannot produce an admitted
+review handler. A real review command fails the diagnostic. A probe
+command fails real admission. Neither failure opens another slot.
+
+Require **both** commands to exit successfully. Match the two
+`connection_check.correlation` lines and compare both
+`proposal_sha256` lines with the independently checked proposal.
+A one-sided result is inconclusive even if a complete frame arrived.
+A match demonstrates the connection for this check. It cannot serve
+as a challenge, approval, observation of device state or authorization
+for a subsequent operation.
+
+The listener closes before reading the first command. The named socket
+remains in the protected store after exit, even on success. Never
+replace an existing name or retry after a failed connection. Record
+the result, confirm process exit and reconcile the retained name
+and store under administrator control before any subsequent start.
+If the endpoint identity or outcome is uncertain, preserve it for
+investigation. This executable offers no cleanup or dispatch command.
+
+```sh
+python3 -B experiments/task166-download-review/verify_connected.py --connection-only
+```
+
+The test build uses disposable directories, native ACLs and temporary
+Unix sockets with a same-account peer. It does not install anything or
+qualify access across accounts on the intended machine.
+
 ### One protected device ceremony
 
 [Task-187](../tasks/Task-187.md) consumes the retained continuous
