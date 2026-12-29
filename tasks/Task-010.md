@@ -919,3 +919,80 @@ files had changed and the previous build directory became unavailable.
 Windows build, input and output hashes, and the four owned
 containment cases. The updated guest profile requires a new original
 runtime observation. No original code or bus test ran in that task.
+
+### Correlate both guest control records · 2026-12-29
+
+PASS for the [offline window comparison](../experiments/dca-constructor/TASK010-GUEST-OBSERVATION.md#compare-the-two-guest-control-records)
+at `cf2db6b9a92c4bec16e179930b0c7468ffdcdbfe`. The existing four
+files can now be checked together with six control records and an
+empty stderr file. The original test still requires the independent
+external observations and the actual window.
+
+The initial synthetic suite failed because the option was absent.
+Two later reproductions showed that a repeated monitor event and an
+impossible link check count could pass the first comparison. The
+reviewed version rejects both. Six focused tests passed, including
+a short denial and a long UI interval with 20 samples. Independent
+source review and a focused rerun found no remaining blocker for the
+offline check.
+
+Windows PowerShell 5.1.26100.10248 on the development guest serialized
+11 **synthetic** rows for the five worker files and a six-event helper
+log. The private `Serialize-WindowFixture.ps1` records the corresponding
+`ConvertTo-Json -InputObject ... -Depth 7 -Compress` commands with a
+fixture-only header. The Mac comparator accepted those rows with the
+synthetic host pins and matched the private report, reference manifest,
+observer and policy helper hashes independently. One read-only aggregate
+of `Get-NetFirewallRule -PolicyStore ActiveStore` found the expected
+`Enforced` status on existing rules, including combinations with
+`ProfileInactive`, and no rules bearing the proposed test prefix.
+That inventory says nothing about the enforcement of future rules.
+
+The private worker and helper SHA-256 values were respectively
+`8d1fb9bf58338ff9fb0eeeab58603887e009f6b9d0699c2d6d2e9aa993cc0b14` and
+`5633ef4da78a7f7a0951e6575d92d36e3757c836d13656a4e28ec7172fef2f33`.
+They remain local. This check ran neither worker nor helper against
+Windows policy. Firewall changes, external traffic observation, original
+CvNext denial and UI execution remain NOT RUN for this window.
+
+On macOS 27.2.1 arm64 with Python 3.14.6, PowerShell 7.6.7 and Rust
+1.99.1, all 18 constructor tests with the private historical inputs,
+293 observer checks, host denial checks, 58 workspace tests, one
+separately selected archived test and 34 script tests passed. From the
+root with the pinned tools and private fixture variables:
+
+```sh
+D=experiments/dca-constructor
+G=private/evidence/task010-guest-20261229
+export TASK010_UI_EVIDENCE="$PWD/private/evidence/task010-sdk-wrapper/iteration01"
+python3 -IB -m unittest discover -s "$D" -p test_guest_window.py -v
+python3 -IB "$G/compare_window_fixture.py"
+"$PWSH" -NoLogo -NoProfile -NonInteractive -File "$D/Test-GuestObservation.ps1"
+"$PWSH" -NoLogo -NoProfile -NonInteractive -File "$D/Test-HostBusDenial.ps1" -SelfTest
+python3 -IB -m unittest discover -s "$D" -p 'test_*.py' -v
+ruff check "$D/audit_guest_run.py" "$D/test_guest_window.py"
+ruff format --check --line-length 100 "$D/audit_guest_run.py" "$D/test_guest_window.py"
+export CARGO_TARGET_DIR="$PWD/target"
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked --offline -- -D warnings
+cargo test --workspace --locked --offline
+cargo test --locked --offline --test task020-guard archived_owner_transcript_matches_the_validated_plan -- --ignored
+python3 -B -m unittest discover -s scripts
+python3 -B scripts/check_project_scope.py
+rustfmt --edition 2024 --check --config skip_children=true "$PROOF"/*.rs
+ruff check "$PROOF"/{verify,verify_connected,foreground_build,test_foreground_build}.py
+rustfmt --edition 2024 --check --config skip_children=true experiments/task153-broker/src/service_upgrade.rs
+git diff --check
+```
+
+Private logs under the Task-010 guest evidence directory
+
+| File | SHA-256 |
+|---|---|
+| `010-window-red.log` | `c4242721e3a2feefcd0098247d6b5aafee65aea39ce2ed7f74853fe46a96fedd` |
+| `010-window-duplicate-red.log` | `96f860fd467f0f77076b8136a9d4cdc961d284dc8fcdb9a94a123ca772168e38` |
+| `010-window-matrix.log` | `4283dde5ef338e5599b7a31ee245215d7984d4b6ba2dc0f9561c5b574fe61ed5` |
+| `010-window-wire.log` | `0399035ce3ac2b96ca74db62f23e82f9ef1dfb49e1e05fd479a1f2676a7b7bd8` |
+| `010-window-wire-audit.log` | `ccc3429649df9a9e5982a96640509675e3df3f5a8a7161f22ed5a706af9f0782` |
+| `010-window-all.log` | `0d05dacf70f676f8c9d7493079c43615a005681d6a078787fe924c8ba4a1667d` |
+| `010-firewall-active.log` | `3458026540d7ea3f7cca30ec7ffebc2abbc379e661ca80a16d09a1447b9be55f` |
