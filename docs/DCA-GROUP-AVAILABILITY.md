@@ -213,6 +213,88 @@ pressing either button. Calling a getter that may construct a view or
 assigning a new data context would change the state being measured.
 A missing view remains inconclusive.
 
+### Startup and direct content references
+
+[Task-207](../tasks/Task-207.md) asks which references belong to the
+main dialog constructor and which occur in other methods. Use the same
+fixed DCA, restricted launcher, owner-only stage and pinned PowerShell
+as above. Keep the output private.
+
+```sh
+python3 -IB experiments/dca-metadata/run_probe.py --experiment dialog-startup \
+  --stage "$PRIVATE_STAGE" --pwsh "$PWSH" --output "$PRIVATE_STAGE/observation.json"
+```
+
+The [reader](../experiments/dca-integration/GroupAvailabilityMetadata.cs)
+uses [the method declarations](https://learn.microsoft.com/en-us/dotnet/api/system.reflection.metadata.typedefinition.getmethods?view=net-10.0)
+of the exact `MainDialog` type (`02000046`). It visits the bodies with
+a nonzero relative virtual address. It looks for the commissioning view
+getter `06000442`, the content setter `06000441` and the content field
+`040001A5` as direct token operands. In constructor `0600042B` it also
+records direct calls, constructions and method pointer loads whose
+method definition belongs to the same type. The report distinguishes
+[a method pointer load](https://learn.microsoft.com/en-us/dotnet/api/system.reflection.emit.opcodes.ldftn?view=net-10.0)
+from [a call](https://learn.microsoft.com/en-us/dotnet/api/system.reflection.emit.opcodes.call?view=net-10.0).
+For a call to either accessor it reports an immediately preceding
+`call` or `callvirt` to a method definition on the same type. This
+checks adjacency only. Different paths can reach the same instruction.
+
+The per-type limits are 128 methods, 65,536 bytes of IL, 8,192
+instructions and 64 sites. The per-method limits, input identity and
+16,384-byte and 96-container output bounds remain in force. The
+earlier menu check still runs separately inside the reader. This
+additional inventory reads no string literal values.
+
+Up to 24 additional entries can identify startup relationships.
+They cover occurrences of two fixed handler tokens, a contiguous
+constructor reference and following call when present, and local calls
+and method pointers in the loaded handler. They also include calls
+and constructions with a direct member reference on the named
+`System.ComponentModel.BackgroundWorker` type reference. This last
+match uses a namespace and a type name with an assembly reference
+as the resolution scope. The reader does not resolve the assembly
+or follow generic or indirect calls. A nearby constructor alone
+does not identify a delegate. The reader counts overlapping sites
+once within this second list. The expected typed observation has
+SHA-256 `190bc9d7e5e9fdcb2991e22d17bd904bdd5eb0f3a7bce1aa6e7669ed65a14ea2`.
+
+#### What the pinned image contains
+
+The reader covered 41 bodies from 41 declarations. It recorded
+38 sites and 22 startup entries. One instruction can appear in
+both lists. The archived UI entry and the selection map above
+agree on the constructor and both toolbar calls. Decimal offsets
+refer to each method's own body.
+
+| Method | Observed sites |
+|---|---|
+| Constructor `0600042B`, 119 bytes | Calls `InitializeComponent` at 65. At 102, 108 and 113 it loads a pointer to `0600042D`, references the `RoutedEventHandler` constructor and calls `add_Loaded`. No direct reference to either selected accessor or the content field. |
+| `MainDialog_Loaded` `0600042D` | Reads the content field at 1. Calls `StartProjectLoader` at 354. |
+| `StartProjectLoader` `06000432` | References `add_DoWork` at 48. The pointer to `06000434` at 55 precedes the `RunWorkerCompletedEventHandler` constructor reference at 61 and `add_RunWorkerCompleted` at 66. A `RunWorkerAsync` call occurs at 77. |
+| `BackgroundWorker_LoadDataCompleted` `06000434`, 324 bytes | Calls the commissioning getter at 301 and the content setter at 306. The toolbar calls the same pair at 2 and 7. |
+
+Three other calls to the setter follow getters for the description
+editor, scenes and templates. Of the 29 references to `040001A5`,
+28 read the field. The single direct store is in the setter at 34.
+Import, export and sync methods also refer to a background worker.
+A worker call alone cannot identify the project loader.
+
+The [loaded event](https://learn.microsoft.com/en-us/dotnet/api/system.windows.frameworkelement.loaded?view=windowsdesktop-10.0),
+[window rendering](https://learn.microsoft.com/en-us/dotnet/api/system.windows.window.contentrendered?view=windowsdesktop-10.0)
+and [worker completion](https://learn.microsoft.com/en-us/dotnet/api/system.componentmodel.backgroundworker.runworkercompleted?view=net-10.0)
+are different observations. Completion can also follow cancellation
+or an error. This sequence of references identifies another candidate
+path to the commissioning view without a toolbar click. It cannot
+prove that handlers ran, which branch they took, when the worker
+finished or which view was on screen.
+
+Two archived inspections ended about 18 and 20 ms after the first
+visible marker. Their logs identify no active child at completion.
+An early miss leaves later display open. In an isolated run compare
+the initial view with a later passive observation of the existing
+tree before considering any navigation. Neither pressing a button
+nor invoking a getter is part of this check.
+
 ### Existing visual candidates in the read-only inspector
 
 [Task-013](../tasks/Task-013.md) observes the nodes already dequeued

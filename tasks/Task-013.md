@@ -694,3 +694,17 @@ Private logs under the Task-010 guest evidence directory
 | `013-wfp-storage.log` | `a6a7dee694440f05b27fc2865d54d007976be3cf41ae42e3b9df11e3cd0877d0` |
 | `013-wfp-nonwindows-repeat.log` | `893f729131496e2da42ea0c6df7e84dabccf53e4360afcc82ea1513dfd4c9503` |
 | `013-wfp-project.log` | `7c66054db04cbc30c1f2c55319caa5e85ce960a70f49aba3cfe06bcc55beb569` |
+
+### When to observe the original child view · 2026-12-29
+
+[Task-207](Task-207.md) at `a5e05af89f6537f7e6aff0f8841f84d6447cbdd3`
+found a second reference to the commissioning getter and content setter
+inside a worker completion method. The loaded handler refers to the
+project loader. The [static inventory](../docs/DCA-GROUP-AVAILABILITY.md#startup-and-direct-content-references)
+cannot place worker completion relative to the initial inspection.
+The two archived scans ended within 20 ms of the visible marker.
+A later passive observation of the same disabled root could distinguish
+a change in displayed content without navigation. It would still leave
+the actual completion event, command routing and denied callback open.
+No original execution or isolation evidence was added. AC-001 and
+AC-002 remain open.
