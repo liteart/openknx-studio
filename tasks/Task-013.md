@@ -9,7 +9,7 @@ Demonstrate fail-closed PoC DCA bus isolation
 | Field | Value |
 |---|---|
 | Task ID | Task-013 |
-| Status | In progress |
+| Status | Blocked |
 | Stage | PoC |
 | Priority within stage | P0 |
 | Component / Git project | knx-editor / poc/dca-host test harness |
@@ -39,7 +39,7 @@ Prove the offline DCA experiment cannot accidentally write to a KNX installation
 
 - [ ] AC-001: No live KNX traffic is sent during the offline experiment.
 - [ ] AC-002: A requested bus operation fails explicitly instead of appearing successful.
-- [ ] AC-003: Any direct-driver requirement is preserved as an unresolved risk for production integration.
+- [x] AC-003: Any direct-driver requirement is preserved as an unresolved risk for production integration.
 
 ## Dependencies to Other Tasks
 
@@ -86,6 +86,50 @@ See [RISKS-AND-INPUTS.md](../docs/RISKS-AND-INPUTS.md). Do not guess missing app
 
 ## Completion Record
 
+### Remaining work — 2026-12-29
+
+Task-012 is accepted. Independent review at `881314e87bf80c9371f99d03a580dfc99429abcd`
+confirmed the following limits.
+
+- AC-003 is met. All eight private static reports match the size and
+  SHA-256 pins in `task013-bus-isolation/selected-evidence.json` (manifest
+  SHA-256 `d157259be9c02aa87207285094578c96b63d44359ccfc749d969c1634f51f8bc`).
+  The inspected SDK path requests a Falcon connection and references its
+  bus. Whether runtime access can be mediated remains unresolved. Keep
+  this integration disabled. See [the risk register](../docs/RISKS-AND-INPUTS.md).
+- TEST-003 passes for the owned fixture. The old receipt check accepted
+  six case markers even when the unregistered denial was removed. The
+  independently reviewed change in `1079eda25e8c57e8ad200b4bcea6dd9326e0dfed`
+  now requires six ordered denial and case pairs, the exact suite
+  result and successful final record. It accepted the original Windows
+  `b13502` log and rejected a copy without that denial.
+- AC-001 and TEST-002 remain unproven. Both native process-containment
+  receipts and the historical firewall hashes match. The job limit in
+  `8d691a02701441e63efc0cbacae4127b7daaff11` addresses child processes.
+  It leaves existing services, management exceptions, passthrough and
+  driver access outside the test. The old firewall rules have expired.
+- AC-002 and TEST-001 remain NOT RUN for the original UI. The prepared
+  SDK availability probe returns before displaying the UI. An unaddressed
+  fixture can refuse a status request before the host callback. Another
+  branch can reach authorization changes, so that action is unsuitable
+  as a benign test without further qualification.
+
+Next, verify isolation from outside the Windows guest, including redirected
+devices and any network or service route to KNX. One option is a console with no
+guest management exception. Configure and verify the temporary 15-minute firewall
+and observation window for the run. Keep the original entry denied until
+a verified isolation capability and a genuinely benign UI trigger exist.
+Record the callback, explicit denial and independent traffic observation
+for the same run. A missing driver or an early refusal cannot substitute.
+
+On macOS arm64 with PowerShell 7.6.7, `pwsh -NoLogo -NoProfile -NonInteractive
+-File experiments/dca-constructor/Test-HostBusDenial.ps1 -SelfTest` passed
+the policy checks and one positive and six negative synthetic receipt cases.
+See `private/evidence/open-tasks-20261229/013{,-receipt,-static}.log`.
+No new Windows, vendor, firewall or hardware activity occurred.
+
+### Earlier evidence
+
 On 2026-11-13 Simon confirmed that no external devices are connected to the
 dev VM. This is an owner-provided environment statement; it is not an
 independent inventory of passthrough configuration, drivers or process
@@ -114,14 +158,14 @@ or network isolation, or constitute the previously rejected vendor test.
 
 | Field | Initial value |
 |---|---|
-| Implementation / report status | In progress; owned deny-only profile and pre-start isolation guard only |
+| Implementation / report status | Blocked on isolated Windows execution and a benign original UI connection trigger |
 | Source commit(s) | `9bb5eb7dea7c3ec9e0ca77efde60f7cc13fb2065`; source audit below |
 | Tests executed | Owned Windows denial/entry tests PASS; TEST-001–002 NOT RUN, TEST-003 owned fixture PASS |
 | Evidence location | Private Task013 evidence below |
-| Acceptance criteria met | None asserted |
+| Acceptance criteria met | AC-003 only. TEST-003 passed with owned callbacks. |
 | Technical outcome | Known and unregistered owned host callbacks deny; original runtime/network isolation not established |
 | Gate outcome, when applicable | Not evaluated |
-| Reviewer | Unassigned |
+| Reviewer | Independent agent review of the evidence and receipt validator. No maintainer approval. |
 
 Update this record only with observed results. Follow the task-scoped branch/commit policy in [AGENTS.md](../AGENTS.md).
 
