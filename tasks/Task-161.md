@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Task ID | Task-161 |
-| Status | In review |
+| Status | Done |
 | Stage | PoC protocol capability discovery |
 | Component | knust-fork / KNXnet/IP tunnel |
 | Dependencies | Task-017, Task-151; related: Task-021, Task-160 |
@@ -29,6 +29,27 @@ fork revision and checks. No hardware contact or fork publication is included.
 
 ## Completion record
 
+### Technical acceptance — 2026-12-29
+
+The feature query and offline-default example meet the bounded read
+criteria. All 161 protocol tests, eleven peer tests and six example tests
+passed. The saved stdout from `private/evidence/task161-gateway-20261113/`
+matches the hash below and records remote cleanup. The bound of 240
+applies only to that gateway. Route capacity remains unqualified.
+
+The following checks passed on macOS arm64 with Rust 1.99.1 at local fork
+`f9441237b878b48c4423076044c50a80ec0f4202`, an ancestor of Task-021 revision
+`4cc15e1af93f5570fafc57676520f0441895b349`. The private log is
+`private/evidence/open-tasks-20261229/161.log`. The fork package was rebuilt in a private target directory. No device was contacted.
+
+```sh
+cargo test --locked --offline --no-default-features --features dpt --lib protocol::
+cargo test --locked --offline --no-default-features --features dpt --test test_tunnel_capacity --example readonly_tunnel_capacity
+cargo clippy --locked --offline --no-default-features --features dpt --lib --test test_tunnel_capacity --example readonly_tunnel_capacity -- -D warnings
+```
+
+### Earlier evidence
+
 The read-only Feature07 codec and owning query are committed in local
 unpublished fork `152e1f0f4a56be93babf361d9dd8672f31b1a900`, based on
 `1275bacee12c087dc2a6d0335aedd862c023d58e`. Interleaved traffic returns an
@@ -42,7 +63,7 @@ checks. An independent reviewer repeated the 11 peer and two codec tests;
 its sequence-ordering finding was fixed and rechecked. Exact commands and
 standard references are in `TASK161-TUNNEL-CAPACITY.md` at the fork commit.
 Gateway compatibility, Windows, long APDUs and a full download remain NOT RUN;
-final acceptance is in review and the fork is not published.
+the fork remains unpublished.
 
 ### Gateway observation — 2026-11-13
 
@@ -51,7 +72,7 @@ The reviewed offline-default example was committed in local unpublished fork
 `f9f7354429387be3e899203431e57cc13fa4049c`. Six example tests and focused
 Clippy passed; independent review repeated all six tests. With the owner's
 gateway-read authorization, the example was run once on macOS arm64 using
-`--execute 192.168.1.50:3671 --non-secure`. The gateway returned Feature07
+`--execute <gateway> --non-secure`. The gateway returned Feature07
 maximum APDU length 240; the gateway disconnect received remote confirmation.
 No device operation was requested. Private stdout SHA-256 is
 `b85622caff1526c6fa3e4a3ffdfc37f323f3bff79b7c1a6baf9716076198c769`; stderr
