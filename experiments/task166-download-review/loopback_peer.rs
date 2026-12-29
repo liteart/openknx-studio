@@ -29,7 +29,7 @@ impl EventSink for QuietSink {
     fn emit(&self, _event: Event) {}
 }
 
-fn run(wrong_serial: bool) -> Result<(), &'static str> {
+fn run(wrong_serial: bool, seed: bool) -> Result<(), &'static str> {
     // The runner may terminate us sooner. This limit also bounds an idle
     // simulator or an abandoned runner; no device or cleanup action is implied.
     std::thread::spawn(|| {
@@ -47,8 +47,29 @@ fn run(wrong_serial: bool) -> Result<(), &'static str> {
     if archive.len() > MAX_ARCHIVE {
         return Err("fixture_oversized");
     }
-    let product =
+    let mut product =
         read_knxprod_bytes(&archive, Some(APPLICATION)).map_err(|_| "fixture_rejected")?;
+    // Optional synthetic After image for Task-180 only. The simulator
+    // initializes these five ranges through its public product model.
+    if seed {
+        if !product.compare_mems.is_empty() {
+            return Err("existing_comparison");
+        }
+        let mut input = std::io::stdin().lock();
+        for (address, length) in [
+            (0x4000, 1),
+            (0x4003, 2),
+            (0x4201, 3),
+            (0x4400, 364),
+            (0x456c, 498),
+        ] {
+            let mut data = vec![0; length];
+            input
+                .read_exact(&mut data)
+                .map_err(|_| "short_comparison")?;
+            product.compare_mems.push((address, data));
+        }
+    }
     let mut serial = vec![0, 0x83, 1, 2, 3, 4];
     if wrong_serial {
         serial[5] ^= 1;
@@ -99,11 +120,17 @@ fn main() {
     };
     let option = args.next();
     let wrong_serial = option.as_deref() == Some(std::ffi::OsStr::new("--wrong-serial"));
-    if mode != "--synthetic" || (option.is_some() && !wrong_serial) || args.next().is_some() {
-        eprintln!("loopback_peer.arguments_rejected: Use --synthetic [--wrong-serial].");
+    let seed = option.as_deref() == Some(std::ffi::OsStr::new("--seed-comparison"));
+    if mode != "--synthetic"
+        || (option.is_some() && !wrong_serial && !seed)
+        || args.next().is_some()
+    {
+        eprintln!(
+            "loopback_peer.arguments_rejected: Use --synthetic [--wrong-serial|--seed-comparison]."
+        );
         std::process::exit(2);
     }
-    if let Err(key) = run(wrong_serial) {
+    if let Err(key) = run(wrong_serial, seed) {
         eprintln!("loopback_peer.{key}: The synthetic peer stopped.");
         std::process::exit(1);
     }

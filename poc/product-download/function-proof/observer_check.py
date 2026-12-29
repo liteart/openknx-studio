@@ -43,22 +43,25 @@ def packages(path):
     }
 
 
-def main(args):
-    if args not in ([], ["--loopback"], ["--build-observer"]):
+def main(args, readback=None):
+    name = readback.NAME if readback else "task179-switch-observer"
+    build_mode = "--build-readback" if readback else "--build-observer"
+    expected_lock = readback.LOCK if readback else LOCK
+    if args not in ([], ["--loopback"], [build_mode]):
         raise ValueError("unexpected mode")
     if os.geteuid() == 0 or sys.platform != "darwin" or os.uname().machine != "arm64":
         raise ValueError("unprivileged macOS arm64 required")
     tools = runpy.run_path(str(ROOT / "experiments/task020-guard/run_adapter_check.py"))
     git = tools["git_bytes"]
-    fork = Path(os.environ["OBS_FORK"]).resolve(strict=True)
-    revision = POLICY["REVISION"]
+    fork = Path(os.environ["PLAN_FORK" if readback else "OBS_FORK"]).resolve(strict=True)
+    revision = readback.REVISION if readback else POLICY["REVISION"]
     if (
         Path(os.fsdecode(git(fork, "rev-parse", "--show-toplevel")).strip()).resolve() != fork
         or git(fork, "rev-parse", "HEAD").decode().strip() != revision
         or git(fork, "status", "--porcelain", "--untracked-files=all")
     ):
         raise ValueError("clean observation fork required")
-    with tempfile.TemporaryDirectory(prefix="task179-") as tmp:
+    with tempfile.TemporaryDirectory(prefix=name + "-") as tmp:
         work = Path(tmp).resolve()
         env = tools["isolated_build_env"](work)
         source = work / "fork"
@@ -87,22 +90,25 @@ def main(args):
                 raise ValueError("unexpected observer source")
             dest.write_bytes(path.read_bytes())
 
-        for name, dest in [
-            ("observer.rs", "main.rs"),
-            ("assessment.rs", "assessment.rs"),
-            ("observer_tests.rs", "observer_tests.rs"),
-        ]:
-            copy(name, src / dest)
+        copy("evidence.rs", src / "evidence.rs")
         tests = project / "tests"
         tests.mkdir()
-        # Reuse the original public-API peer fixture without implementing
-        # a handshake or transport codec in the editor.
-        peer = (source / "tests/test_passive_group.rs").read_text()
-        (tests / "command.rs").write_text(peer + "\nmod observer_peer;\n")
-        copy("observer_peer.rs", tests / "observer_peer.rs")
+        if readback:
+            manifest = readback.prepare(work, src, tests, copy, MANIFEST)
+            test_file = tests / "command.rs"
+        else:
+            manifest = MANIFEST
+            copy("observer.rs", src / "main.rs")
+            for module in ("assessment.rs", "observer_tests.rs"):
+                copy(module, src / module)
+            # Reuse the fork fixture without duplicating a protocol codec.
+            peer = (source / "tests/test_passive_group.rs").read_text()
+            (tests / "command.rs").write_text(peer + "\nmod observer_peer;\n")
+            test_file = tests / "observer_peer.rs"
+            copy("observer_peer.rs", test_file)
         # Avoid Cargo auto-discovering the included test module as a target.
         (project / "Cargo.toml").write_text(
-            MANIFEST.replace("[package]", "[package]\nautotests = false")
+            manifest.replace("[package]", "[package]\nautotests = false")
             + '\n[[test]]\nname="command"\npath="tests/command.rs"\n'
         )
 
@@ -128,7 +134,7 @@ def main(args):
             "--config",
             "skip_children=true",
             *sorted(src.glob("*.rs")),
-            tests / "observer_peer.rs",
+            test_file,
         )
         info = json.loads(
             run(
@@ -146,7 +152,7 @@ def main(args):
             | packages(ROOT / "experiments/task153-broker/Cargo.lock")
             | packages(ROOT / "poc/product-download/Cargo.lock")
         )
-        if packages(lock) - allowed or tools["digest"](lock) != LOCK:
+        if packages(lock) - allowed or tools["digest"](lock) != expected_lock:
             raise ValueError("unexpected combined observer lock " + tools["digest"](lock))
         ids = [p["id"] for p in info["packages"] if p["name"] == "knust"]
         if len(ids) != 1 or [n["features"] for n in info["resolve"]["nodes"] if n["id"] in ids] != [
@@ -155,27 +161,31 @@ def main(args):
             raise ValueError("unexpected fork features")
         flags = ["--locked", "--offline"]
         run("cargo", "clippy", *flags, "--all-targets", "--", "-D", "warnings")
-        run("cargo", "build", *flags, "--bin", "task179-switch-observer")
-        groups = [["--bin", "task179-switch-observer", "--"]]
+        run("cargo", "build", *flags, "--bin", name)
+        groups = [["--bin", name, "--"]]
         if args == ["--loopback"]:
-            groups.append(["--test", "command", "--", "observer_peer::"])
+            if readback:
+                readback.peer(work, env, tools)
+            groups.append(["--test", "command", "--", "" if readback else "observer_peer::"])
         for group in groups:
             result = run("cargo", "test", *flags, *group, "--test-threads=1")
             print(result, end="")
             if not re.search(r"test result: ok\. [1-9]\d* passed; 0 failed; 0 ignored;", result):
                 raise ValueError("missing required observer tests")
         if (
-            tools["digest"](lock) != LOCK
+            tools["digest"](lock) != expected_lock
             or tools["digest"](source / "Cargo.lock") != POLICY["LOCK"]
         ):
             raise ValueError("lock changed")
-        if args == ["--build-observer"]:
+        if args == [build_mode]:
             # No endpoint or observation arguments reach the binary here.
-            binary = work / "target/debug/task179-switch-observer"
+            binary = work / "target/debug" / name
             parent = ROOT / "private/evidence"
             if parent.is_symlink() or not parent.is_dir() or parent.stat().st_uid != os.geteuid():
                 raise ValueError("private evidence directory required")
-            directory = Path(tempfile.mkdtemp(prefix="task179-observer-", dir=parent))
+            directory = Path(
+                tempfile.mkdtemp(prefix=name + "-" if readback else "task179-observer-", dir=parent)
+            )
             output = directory / binary.name
             if binary.is_symlink() or not binary.is_file() or binary.stat().st_size > 134217728:
                 raise ValueError("unexpected observer binary")

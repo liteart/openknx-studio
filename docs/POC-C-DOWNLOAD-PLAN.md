@@ -762,6 +762,64 @@ nor the older sectional sample establishes time bounds for a real
 device or filesystem. Do not apply these simulation thresholds as a
 hardware qualification.
 
+## Independent image readback
+
+[Task-180](../tasks/Task-180.md) covers one independent observation after
+the writer has retired. Check the original operation receipt, actual
+retirement, absence of concurrent commissioning, direct route and target
+against current evidence before considering any contact. A declaration
+or hash in the input cannot establish any of these facts. A different
+device, unresolved writer or uncertain closure stops this procedure.
+
+On macOS arm64, with the pinned toolchain and clean Task-165 checkout
+in `PLAN_FORK`, run `python3 -IB poc/product-download/function-proof/postcheck_check.py`.
+The default runs offline checks. The separate `--loopback` mode requires
+the registered private `KNXPROD_GLASS_LITE_FIXTURE` and stock `PLAN_SIM`
+from the connected rehearsal. It uses synthetic identity and a selected
+memory image supplied to the local simulator through its public product
+model. Only `--build-readback` exports a private uninstalled binary.
+Neither builder mode accepts an operator endpoint.
+
+Use a private directory with mode 0700. Keep the exact registered
+`replacement.knxprod` and `switch-readback.json` as separately owned
+regular files with mode 0600, one link and no granting ACL. The input
+is a single JSON object of at most 4096 bytes with exactly these fields.
+
+| Field | Meaning |
+|---|---|
+| `schema` | Integer 1 |
+| `gateway` | Private or loopback IPv4 socket with nonzero port. The final octet must be 1 through 254 |
+| `individual`, `group` | Individual target and selected command group, each as three unsigned byte components |
+| `serial`, `mask`, `application` | Array of six bytes, unsigned 16-bit integer and array of five bytes |
+| `secure_required` | False |
+| `direct_line_confirmed`, `writer_retired` | Both true after independent confirmation |
+| `plan_sha256`, `download_receipt_sha256` | Distinct nonzero lowercase SHA-256 strings for the selected plan and the prior operation receipt |
+| `expires_at_utc_seconds` | Exclusive integer deadline with more than 90 and at most 300 seconds remaining |
+
+Run the binary from this directory. `--check-readback` with the exact
+input file SHA-256 reconstructs the fixed three-second object-zero
+DPT 1.001 profile offline and checks the plan digest. Only the separate
+`--readback-after` mode with that same pin requests contact. It reserves
+and syncs `switch-readback.jsonl` before any connection. Never delete a
+partial record to resume. Its existence prevents a second run there.
+
+Each of 13 sections repeats interface and device capacity, mask,
+control, serial, application and three loaded-state checks. The five
+spans use at most 96 bytes per session and 12 per memory read. No
+credential, authorization request, write, restart or automatic replay
+is available. Cancellation stops the next request after the current
+exchange returns. Device and gateway cleanup have separate bounds of
+12 and 5 seconds. A failed opening may leave a reservation uncertain.
+
+The terminal entry records the primary outcome, section lengths and
+closure results. Matching requires the complete 868-byte After
+comparison, confirmed cleanup, stable private inputs and valid timing.
+Only a matching run emits `readback_sha256` over both synced lines for
+the next observation. Check both records and the private input before
+using that reference. No raw device image is logged. This sectional
+sample cannot prove an atomic snapshot, successful download or physical
+effect. Check the actual function separately.
+
 ## Functional switch observation
 
 [Task-174](../tasks/Task-174.md) correlates the command group with a

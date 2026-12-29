@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
+use super::evidence::check_parent;
 use super::*;
-use std::os::unix::fs::PermissionsExt;
+use nix::unistd::geteuid;
+use std::fs::File;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 
 fn valid() -> Value {
     json!({"schema":1,"gateway":"127.0.0.1:3671","command_group":[1,2,3],"feedback_group":[1,2,4],
