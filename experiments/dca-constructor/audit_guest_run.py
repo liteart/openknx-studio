@@ -30,6 +30,24 @@ FILES = {
     "original": ("original.log", 65536),
     "launcher": ("launcher.log", 131072),
 }
+WINDOW_FILES = {
+    "selection": ("selection.json", 16384),
+    "active": ("active.json", 16384),
+    "process": ("process.json", 16384),
+    "end": ("end.json", 16384),
+    "status": ("status.json", 16384),
+    "events": ("events.jsonl", 73728),
+    "stderr": ("launcher.stderr", 0),
+}
+# One measured guest build and its separately reviewed observer and policy helper.
+WINDOW_PINS = {
+    "build": "81fdd4da412eacfccf5d773d88a5381d88be6dba",
+    "collector": "5eb216ce9043fe27d89e70258ede76403236269b",
+    "report": "18D7A53DDD3CFD5C6C84795EAD9151839A2D5D16D8E246505EE2D39AAC168643",
+    "reference": "ACB27092FF23DEAED14A7D8FB2C2328EA0C410008F9F77C1F6C69A8172543CFD",
+    "observer": "bd80ca46a83ffd211ac3554c079a3d0d7e21ae0c3a0c10a9d86f77bd87692ff3",
+    "helper": "5633ef4da78a7f7a0951e6575d92d36e3757c836d13656a4e28ec7172fef2f33",
+}
 LIMITS = {
     "registry": (40, 40000),
     "install_roots": (7, 30000),
@@ -52,17 +70,20 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def read_inputs():
+def read_inputs(*, window=False):
     """Read only regular, single-link files in the current local evidence directory."""
     result = {}
     directory = os.open(Path.cwd(), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
-        for key, (name, limit) in FILES.items():
+        selected = FILES | WINDOW_FILES if window else FILES
+        for key, (name, limit) in selected.items():
             try:
                 flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
                 info = os.stat(name, dir_fd=directory, follow_symlinks=False)
                 require(
-                    stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and 0 < info.st_size <= limit,
+                    stat.S_ISREG(info.st_mode)
+                    and info.st_nlink == 1
+                    and (info.st_size == 0 if key == "stderr" else 0 < info.st_size <= limit),
                     "storage",
                 )
                 with os.fdopen(os.open(name, flags, dir_fd=directory), "rb") as stream:
@@ -85,7 +106,7 @@ def read_inputs():
     return result
 
 
-def document(data):
+def document(data, *, status=False):
     def unique(pairs):
         result = dict(pairs)
         require(len(pairs) == len(result), "duplicate")
@@ -94,13 +115,17 @@ def document(data):
     def invalid_number(_text):
         raise Invalid("number")
 
+    def elapsed(text):
+        require(re.fullmatch(r"[0-9]{1,3}\.[0-9]{1,16}", text), "seconds")
+        return float(text)
+
     try:
         require(0 < len(data) <= 16384, "length")
         value = json.loads(
             data.decode("utf-8-sig"),
             object_pairs_hook=unique,
             parse_constant=invalid_number,
-            parse_float=invalid_number,
+            parse_float=elapsed if status else invalid_number,
         )
         require(isinstance(value, dict), "object")
         return value
@@ -452,12 +477,12 @@ def check_launcher(data, case):
     # The Windows child emits one ASCII Console.WriteLine for the selected rejection.
     size = 0 if case == "edit" else len(failure) + 2
     match = re.fullmatch(
-        r"LAUNCH_START pid=[1-9][0-9]* mode="
+        r"LAUNCH_START pid=(?P<child>[1-9][0-9]{0,9}) mode="
         + MODE
         + r" deadline-seconds=([1-9][0-9]{0,2}) capture-bytes=65536 descendants=DENIED_BY_JOB_LIMIT active-process-limit=2",
         start,
     )
-    require(match and int(match[1]) == (660 if case == "edit" else 45), "job")
+    require(match and int(match[2]) == (660 if case == "edit" else 45), "job")
     result = re.fullmatch(
         r"LAUNCH_RESULT reason=EXIT child-exit=([0-9]+) child-exit-confirmed=true captured-bytes=([0-9]{1,5}) descendants=DENIED_BY_JOB_LIMIT job-empty-except-launcher=true",
         end,
@@ -481,10 +506,235 @@ def check_launcher(data, case):
         and 32 <= int(cleanup[3]) <= 64 * 1024 * 1024,
         "cleanup",
     )
-    return int(match[1])
+    return int(match[2]), number(int(match["child"]), 1)
 
 
-def compare(data, run_id, case):
+TICKS = 10_000_000
+
+
+def exact(actual, **expected):
+    # Plain dict equality in Python equates true with 1, and false with 0.
+    require(json.dumps(actual, sort_keys=True) == json.dumps(expected, sort_keys=True), "control")
+
+
+def policy_events(data, common, network, profiles, directions, prefix, session):
+    require(data.endswith(b"\n") and data.count(b"\n") <= 36, "events")
+    rows = data[:-1].split(b"\n")
+    require(5 <= len(rows) <= 36, "event_count")
+    expected = ["BASELINE", "ENFORCED"] + ["MONITOR"] * (len(rows) - 5)
+    expected += ["WORKER_FINISH", "END_ENFORCED", "CLEANUP"]
+    times, details, milliseconds = [], [], []
+    for line, kind in zip(rows, expected):
+        require(0 < len(line) < 8192, "event_limit")
+        row = document(line)
+        times.append(ticks(row.pop("utc", None)))
+        milliseconds.append(number(row.pop("ms", None), 0, 899999))
+        details.append(row.pop("detail", None))
+        require(type(details[-1]) is dict, "detail")
+        exact(row, **common, event=kind)
+
+    require(times == sorted(times) and milliseconds == sorted(milliseconds), "chronology")
+    origin = times[0] - milliseconds[0] * 10000
+    # Independently sampled clocks may differ. Flag a discrepancy over one
+    # second for manual inspection. Neither clock may exceed the actual window.
+    for utc, ms in zip(times, milliseconds):
+        require(abs(utc - origin - ms * 10000) <= TICKS, "clock")
+    baseline, enforced, *checks, finish, final, cleanup = details
+    worker = number(baseline.pop("worker", None), 1)
+    number(baseline.pop("task_count", None), 1, 4096)
+    exact(
+        baseline,
+        network=network,
+        profiles=profiles,
+        log=r"%systemroot%\system32\LogFiles\Firewall\pfirewall.log",
+        allowed=False,
+        blocked=False,
+        max_kb=4096,
+        rules=0,
+        historical_task=0,
+        session=session,
+        window_seconds=900,
+    )
+    expiry = ticks(enforced.pop("expiry", None))
+    require(
+        abs(expiry - origin - 900 * TICKS) <= TICKS
+        and times[-1] < min(expiry, origin + 900 * TICKS),
+        "expiry",
+    )
+    exact(
+        enforced,
+        network=network,
+        rules=[prefix + "-" + direction for direction in directions],
+        direction=directions,
+        profile="Any",
+        action="Block",
+        enforcement="Enforced",
+        addresses="Any",
+        ports="Any",
+        interfaces="Any",
+        protocol="Any",
+        program="Any",
+        service="Any",
+        allowed_log=True,
+        blocked_log=True,
+    )
+    # First poll at 30 s. The next poll is scheduled 30 seconds after
+    # rounding the current clock to a whole second. Replays can otherwise
+    # look like extra coverage. Flag gaps spanning two polling periods.
+    samples = milliseconds[2:-3]
+    require(milliseconds[1] < 75_000, "activation")
+    previous = 0
+    for sample in samples:
+        require(sample >= 30_000 and sample - previous >= 29_500, "monitor_order")
+        require(sample - max(previous, milliseconds[1]) < 60_000, "monitor_gap")
+        previous = sample
+    # The completion signal can arrive during the one-second wait.
+    require(milliseconds[-3] <= max(previous + 31_500, milliseconds[1] + 1000), "monitor_missing")
+    for check in [*checks, final]:
+        exact(check, **network)
+    exact(finish, complete=True, exited=False)
+    exact(
+        cleanup,
+        worker_exited=False,
+        worker_finished=True,
+        processes_quiet=True,
+        restored_in_window=True,
+        failure=False,
+        rule_count=2,
+        profiles_touched=3,
+    )
+    return times, worker
+
+
+def check_window(data, run_id, case, before, after, start, finish, deadline, child):
+    """Compare two local reporters. Neither establishes the external link or traffic."""
+    for observation_data in (before, after):
+        require(
+            observation_data["schema"] == V2
+            and observation_data["windows_build"] == 26300
+            and observation_data["netfx_release"] == 534296
+            and observation_data["indicator_total"] == 1
+            and observation_data["inventory"]["adapters"]["non_loopback"] == 1,
+            "window_guest",
+        )
+    require(data["stderr"] == b"", "stderr")
+    common = dict(run=run_id, case=case)
+    selected, active, process, end, status = (
+        document(data[name], status=name == "status")
+        for name in ("selection", "active", "process", "end", "status")
+    )
+    opened, ready, closed, recorded = (
+        ticks(item.pop("utc", None)) for item in (selected, active, end, status)
+    )
+    profiles = ["Domain", "Private", "Public"]
+    directions = ["Inbound", "Outbound"]
+    prefix = "DcaObservation-" + run_id
+    network = selected.pop("network", None)
+    require(type(network) is dict, "network")
+    index = number(network.get("index"), 1)
+    exact(
+        network,
+        count=1,
+        status="Disconnected",
+        media="Disconnected",
+        index=index,
+        operational="Down",
+    )
+    session = number(selected.pop("session", None), 1)
+    exact(
+        selected,
+        **common,
+        **WINDOW_PINS,
+        binding="CONSOLE_DEV_NONADMIN",
+        bus="DENIED",
+        hardware="NOT_RUN",
+    )
+    exact(
+        active,
+        **common,
+        network=network,
+        directions=directions,
+        rules=prefix,
+        state="Enforced",
+        profiles=profiles,
+    )
+    times, worker = policy_events(
+        data["events"], common, network, profiles, directions, prefix, session
+    )
+
+    code, option = (
+        (0, "--ui-state-edit 600")
+        if case == "edit"
+        else (2, "--runtime-dependency-negative cvnext")
+    )
+    started = ticks(process.pop("started", None))
+    finished = ticks(process.pop("finished", None))
+    launcher = number(process.pop("pid", None), 1)
+    require(len({worker, launcher, child}) == 3, "process_ids")
+    checks = number(process.pop("link_checks", None), 0, deadline + 14)
+    runtime = finished - started
+    require(
+        runtime <= (deadline + 14) * TICKS
+        and (runtime <= 3 * TICKS or checks > 0)
+        and checks * TICKS <= runtime,
+        "runtime",
+    )
+    exact(
+        process,
+        **common,
+        seconds=deadline,
+        option=option,
+        exit=code,
+        stdout=len(data["launcher"]),
+        stderr=0,
+    )
+    exact(end, **common, network=network, process_exit=code, enforced=True)
+    seconds = status.pop("worker_s", None)
+    require(
+        type(seconds) in (int, float)
+        and 0 < seconds < 900
+        and abs(seconds * TICKS - (recorded - opened)) <= TICKS,
+        "worker_duration",
+    )
+    exact(
+        status,
+        **common,
+        result="COLLECTED_REQUIRES_OFFLINE_AUDIT",
+        failure="",
+        line=0,
+        quiet=True,
+        helper_started=True,
+        confirmed_restored=True,
+        error_signal=False,
+        child=code,
+    )
+    require(
+        opened
+        <= times[0]
+        <= times[1]
+        <= ready
+        <= ticks(before["started_utc"])
+        <= ticks(before["finished_utc"])
+        <= started
+        <= start
+        <= finish
+        <= finished
+        <= ticks(after["started_utc"])
+        <= ticks(after["finished_utc"])
+        <= closed
+        <= times[-3]
+        <= times[-2]
+        <= times[-1]
+        <= recorded
+        < opened + 900 * TICKS,
+        "control_interval",
+    )
+
+
+def compare(data, run_id, case, *, window=False):
+    files = FILES | WINDOW_FILES if window else FILES
+    for key, (_, maximum) in files.items():
+        require(key in data and type(data[key]) is bytes and len(data[key]) <= maximum, "missing")
     require(
         isinstance(run_id, str) and re.fullmatch("[a-f0-9]{32}", run_id) and int(run_id, 16),
         "run_id",
@@ -510,7 +760,7 @@ def compare(data, run_id, case):
     )
     expected_pins = host_pins(before["windows_build"], before["netfx_release"])
     start, finish = check_host(data["original"], case, expected_pins=expected_pins)
-    deadline = check_launcher(data["launcher"], case)
+    deadline, child = check_launcher(data["launcher"], case)
     first, last = ticks(before["started_utc"]), ticks(after["finished_utc"])
     require(
         first
@@ -523,7 +773,7 @@ def compare(data, run_id, case):
         and finish - start <= deadline * 10000000,
         "interval",
     )
-    return {
+    result = {
         "assessment": "LOCAL_CORRESPONDENCE_ONLY",
         "case": case,
         "run_id": run_id,
@@ -531,17 +781,26 @@ def compare(data, run_id, case):
         "historical_cleanup_matches": before["indicator_total"],
         "external_isolation": "NOT_ESTABLISHED",
         "runtime_authorized": False,
-        "receipt_sha256": {k: digest(data[k]) for k in FILES},
+        "receipt_sha256": {k: digest(data[k]) for k in files},
     }
+    if window:
+        check_window(data, run_id, case, before, after, start, finish, deadline, child)
+        result.update(guest_controls="LOCAL_RECORDS_ONLY", traffic_observation="NOT_ESTABLISHED")
+    return result
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("case", choices=["edit", "cvnext"])
     parser.add_argument("run_id")
+    parser.add_argument(
+        "--window", action="store_true", help="also check both guest control records"
+    )
     args = parser.parse_args()
     try:
-        result = compare(read_inputs(), args.run_id, args.case)
+        result = compare(
+            read_inputs(window=args.window), args.run_id, args.case, window=args.window
+        )
     except (OSError, ValueError, OverflowError, RecursionError):
         print("guest_audit.inconclusive", file=sys.stderr)
         return 2

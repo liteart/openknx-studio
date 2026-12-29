@@ -162,6 +162,56 @@ independently. The tool cannot detect a fabricated set of matching files.
   This negative remains unobserved on Windows. Retain a differing failure
   for investigation without rewriting the log.
 
+## Compare the two guest control records
+
+For the specific Windows 26300 guest run with the reviewed v2 observer
+and policy helper, use the additional offline check below. Keep the
+four files above and all seven additional files in one private local
+directory. Copy the originals byte for byte after restoration, retaining
+the source copies and their provenance. An empty `launcher.stderr` is
+required. Omitting the file cannot establish that it was empty.
+
+| File | What must agree |
+|---|---|
+| `selection.json` | Case, ID, build, collector, report, reference and helper pins, non-elevated console session and disconnected adapter |
+| `active.json` | The same adapter, profiles, rule group and both directions |
+| `process.json` | Distinct worker, launcher and child IDs, options, byte counts, elapsed time, link checks and expected exit |
+| `launcher.stderr` | Zero bytes |
+| `end.json` | Enforcement and adapter state after both captures |
+| `events.jsonl` | The separately recorded baseline, enforcement, periodic checks, worker completion, final enforcement and cleanup |
+| `status.json` | Completed evidence collection, quiet processes and a confirmed restoration without a failure signal |
+
+```sh
+python3 -IB "$audit" "$case_name" "$run_id" --window
+```
+
+The check binds all eleven file digests to one local report. It repeats
+the four-file comparison, requires the measured cleanup artifact and
+checks that both observations enclose the same host logs and fall inside
+the recorded policy window. Both guest clocks must fit within 900 seconds.
+The comparator flags discrepancies over one second between separately
+sampled elapsed and UTC times. The helper schedules a first check after
+30 seconds, rounds to whole seconds for subsequent checks and polls for
+completion at one-second intervals. Duplicate samples, gaps covering
+two polling intervals and missing final coverage require investigation.
+The worker's own process and link checks are separate.
+
+Collect the observer and helper source hashes, build report, reference
+manifest and the elevated event file independently. The expected
+digests are in `WINDOW_PINS`. A different build or provisioning set
+requires its own comparison. Do not edit receipts to match a profile.
+Exit 2 is inconclusive. Never fall back to the four-file result to
+qualify a missing control record.
+
+Even exit 0 only reports `guest_controls=LOCAL_RECORDS_ONLY`.
+The comparison cannot authenticate the log producers or observe network
+traffic. Match the hypervisor identity, device assignments, management
+paths, link state and independently timed traffic observations to this
+same run. Review the separate firewall logs and verify the actual cleanup.
+An empty traffic file, a guest claim, or an unchanged pair of snapshots
+cannot independently establish network isolation or rule restoration.
+The comparator always leaves authorization false.
+
 ## Reproduce the owned checks from the repository root
 
 ```sh
