@@ -394,3 +394,39 @@ The previous hardware transcript is still owner-reported. The protected
 files on the installation were not inspected. This test grants no current
 device authority and does not replace the fresh before-image, service
 qualification, operator review or functional test.
+
+### Locked read before review · 2026-12-29
+
+Editor `08f80580c2768347ce20f996c4e464d24a711704`, same local Task-165 fork, peer and product
+pins, macOS arm64 and Rust 1.99.1. Repeated the Task-166 default
+`python3 -B experiments/task166-download-review/verify.py` check and
+[connected rehearsal](../docs/POC-C-DOWNLOAD-PLAN.md#connected-loopback-rehearsal)
+using the [historical writer](../docs/POC-C-DOWNLOAD-PLAN.md#reproduce-with-the-historical-writer)
+for the latter. Formatting, Clippy, scope, whitespace and independent
+static review passed after fixing an initially missing reservation for
+uncertain cleanup. PASS for 35 tests with the default writer and 39 in
+the connected build including the common tests.
+
+The peer supplies only an endpoint. A separate read under the store lock
+checks all 868 bytes before the synthetic challenge. A wrong serial
+stopped review with confirmed closure. A silent UDP endpoint and an
+abandoned reservation each prevented a new lease after unlock. Invalid
+route, address, cancellation and expiry were rejected before contact.
+The separate dispatch tests stopped on stale serial or changed final
+byte before unload. The original peer still failed at step 30 and the
+corrected peer matched after 51 intents. Both remained quarantined.
+
+Private logs in `private/evidence/task166-download-approval-20261229/`
+
+| Log | SHA-256 |
+|---|---|
+| `route-fence.log` | `d8eedd21d17c4489c7905fc6f2336b4c0a48377061c70852edd7ee139c101b2e` |
+| `route-fence-udp.log` | `e2fb83c01d94cb02bd14bb5306b66870f662439aa2f6e943941d41faa01a9655` |
+
+The owner provided the digest of the spent assertion. It is stored
+privately alongside the previous plan references. Local checks covered
+the archived plan, installed binary signature and digest, and visible
+file metadata. The protected assertion and six journal files still
+require independent verification inside the trusted service. No new
+device access, installation, physical approval or hardware test occurred
+in this increment. TEST-001 and TEST-002 remain NOT RUN.

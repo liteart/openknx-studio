@@ -231,8 +231,9 @@ Require nondecreasing timestamps. An already started restoration may finish
 after the approval expires. This check concerns historical file evidence.
 It cannot identify the current device or prove exclusive use of the bus.
 
-The second check, before storing the response, compares a digest of the
-original plan file and all six named records. The successor envelope now
+The lease checks the original plan file and all six named records when
+acquiring the lock. Before issuing the challenge and before storing the
+response, it repeats the checks and compares the combined digest. The successor envelope now
 uses schema 2 and includes `property_history_sha256`. An existing envelope
 of either schema still prevents reuse. The reader never deletes a route
 marker or repairs a predecessor.
@@ -311,8 +312,9 @@ The original peer is required for the failure case. Neither peer is shipped.
 
 The script checks both Rust source trees and Cargo files, the license,
 product archive, clean fork revision, exact feature set and combined lock.
-It builds each peer separately. Use a private build directory and keep
-the temporary peer's initial image pipe private.
+It builds each peer separately. Use a private build directory. Each
+peer announces only its endpoint. The driver obtains the starting
+image through the fork's typed management reads on loopback.
 
 ```sh
 umask 077
@@ -322,7 +324,18 @@ rustfmt --edition 2024 --check --config skip_children=true experiments/task166-d
 python3 -B experiments/task166-download-review/verify_connected.py
 ```
 
-The driver checks identity before a single synthetic authorization, reads
+Before the challenge, the driver holds the store lock and reserves
+`sampling.pending` in the empty successor directory. Both the file and
+directory are synced before possible contact. An interruption or uncertain
+close leaves the marker in place and blocks reacquisition. Only absent
+contact or confirmed cleanup permits removing it and syncing the directory.
+The driver checks the selected route, capacity, identity, control and load
+states, then reads five spans in chunks of at most 12 bytes without a key.
+Only a complete different starting image with confirmed cleanup can return
+to the caller for review. The store lock continues through the challenge,
+dispatch and final cleanup. Separate tools on the bus remain independent.
+
+During dispatch the driver checks identity before a single synthetic authorization, reads
 all five spans and compares the starting digest before unload. A separate
 PID14 read must confirm Verify Mode before the first memory write. After
 the fork retires the restart and the gateway closes, a fresh tunnel checks
