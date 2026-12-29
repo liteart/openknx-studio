@@ -436,3 +436,15 @@ Private logs under the Task-010 guest evidence directory
 | `013-callercompare.log` | `50c3b7d43c9e0bf5bba49ec9094b90e0116c00b5a739d479f8c612f2179c825b` |
 | `013-callerlocal.log` | `4d1d4163a0f501cdeeb8607f8a04532ba421814f7953111813c932a707a39f0f` |
 | `013-callerproject.log` | `67882a1bf1fd7cd97bd4d21ad2afb627ec73b1f17794f00f2445931824f8b6e5` |
+
+### Distinguishing the main toolbar from the inner button · 2026-12-29
+
+The [static selection map](../docs/DCA-GROUP-AVAILABILITY.md#from-the-main-dialog-to-the-group-tree)
+at `a58ed0d381d066864e144c1f61ec7f828aa6ef46` connects the returned
+dialog to a constructor for the commissioning view. [Task-206](Task-206.md)
+compares the earlier window and connector evidence. The inner button
+references the commissioning worker. Keep it out of the test. Even
+the outer handler can reach view construction and content changes.
+Inspect the already rendered tree before considering navigation.
+A visible main dialog alone gives no evidence of an active group
+tree. Neither AC-001 nor AC-002 was exercised by this analysis.
