@@ -47,6 +47,7 @@ EXPERIMENTS = (
     "project-trace-encryptor-parameter",
     "group-availability",
     "group-query",
+    "view-selection",
     "sdk-address",
 )
 PINS = (
@@ -359,6 +360,106 @@ def typed_digest(report):
     return hashlib.sha256(canonical.encode("ascii")).hexdigest()
 
 
+VIEW_SELECTION_LIMITATIONS = [
+    "Only the toolbar handler and its selected getter and setter bodies are inventoried.",
+    "Call order and metadata references do not establish runtime effects or reachable branches.",
+    "Called constructors and methods are not followed. Static initializers and event effects remain unexamined.",
+    "View display, WPF routing, commissioning actions, bus isolation and runtime values are NOT RUN.",
+    "The reader does not resolve or report string literal values from these three method bodies.",
+]
+
+
+VIEW_SELECTION_DIGEST = "9565493261d8781815d62481e349ed626b1e67f7b5c9abaa438a76969c65cf30"
+
+
+def check_view_selection(report):
+    """Validate the selected identities and the independently observed typed digest."""
+    def need(value):
+        if not value:
+            raise ProbeError("DCAPROBE_REPORT_SHAPE")
+
+    def text(value, maximum=2048):
+        return type(value) is str and len(value) <= maximum and not any(ord(c) < 32 for c in value)
+
+    def integer(value, minimum=0, maximum=32768):
+        return type(value) is int and minimum <= value <= maximum
+
+    def token(value):
+        return type(value) is str and len(value) == 8 and all(c in "0123456789ABCDEF" for c in value)
+
+    filename, size, digest = PINS[0]
+    expected_input = [{"filename": filename, "bytes": size, "sha256": digest, "identity": GROUP_IDENTITY}]
+    need(type(report) is dict and report.keys() == {
+        "schema_version", "operation", "runtime_execution", "rights", "inputs", "observations",
+    })
+    need(type(report["schema_version"]) is int and report["schema_version"] == 1)
+    need(report["operation"] == "static_dca_view_selection"
+         and report["runtime_execution"] == "NOT_RUN" and report["rights"] == "UNRESOLVED")
+    need(json.dumps(report["inputs"], sort_keys=True) == json.dumps(expected_input, sort_keys=True))
+    observations = report["observations"]
+    need(type(observations) is dict and observations.keys() == {
+        "types", "methods", "unsupported_patterns", "limitations",
+    })
+    need(observations["limitations"] == VIEW_SELECTION_LIMITATIONS)
+    types = observations["types"]
+    need(type(types) is list and len(types) == 2)
+    for value, role, selected, name in zip(types, ("main_dialog", "commissioning_view"),
+                                         ("02000046", "0200003E"),
+                                         ("Dali.DcaApp.MainDialog", "Dali.DcaApp.CommissioningView"), strict=True):
+        need(type(value) is dict and value.keys() == {"role", "token", "name", "attributes", "base"})
+        need((value["role"], value["token"], value["name"]) == (role, selected, name))
+        need(integer(value["attributes"], 0, 0xFFFFFFFF) and (value["base"] is None or text(value["base"])))
+    methods = observations["methods"]
+    need(type(methods) is list and len(methods) == 3)
+    for value, role, selected, name in zip(methods, ("toolbar", "getter", "setter"),
+                                         ("06000447", "06000442", "06000441"),
+                                         ("ToolStripButtonCommissioning_Click", "get_CommissioningView", "set_ContentView"),
+                                         strict=True):
+        need(type(value) is dict and value.keys() == {
+            "role", "token", "owner", "name", "attributes", "impl_attributes", "return_type",
+            "parameter_types", "body_bytes", "selected_call_offset", "calls", "fields", "exception_regions",
+        })
+        need((value["role"], value["token"], value["owner"], value["name"])
+             == (role, selected, "Dali.DcaApp.MainDialog", name))
+        need(integer(value["attributes"], 0, 65535) and integer(value["impl_attributes"], 0, 65535)
+             and text(value["return_type"]) and integer(value["body_bytes"], 1)
+             and integer(value["selected_call_offset"], -1, value["body_bytes"] - 1))
+        need(type(value["parameter_types"]) is list and len(value["parameter_types"]) <= 32
+             and all(text(item) for item in value["parameter_types"]))
+        for key in ("calls", "fields"):
+            members = value[key]
+            need(type(members) is list and len(members) <= 16)
+            for member in members:
+                field = key == "fields"
+                need(type(member) is dict and member.keys() == {
+                    "token", "owner", "name", "attributes", "offset",
+                    "type" if field else "signature", "access" if field else "kind",
+                })
+                need(token(member["token"]) and text(member["owner"], 1024) and text(member["name"], 256)
+                     and integer(member["attributes"], -1, 65535)
+                     and integer(member["offset"], 0, value["body_bytes"] - 1)
+                     and text(member["type" if field else "signature"]))
+                need(member["access" if field else "kind"] in
+                     (("read", "write", "address") if field else ("call", "virtual", "constructor", "jump")))
+        regions = value["exception_regions"]
+        need(type(regions) is list and len(regions) <= 8)
+        for region in regions:
+            need(type(region) is dict and region.keys() == {
+                "kind", "try_offset", "try_length", "handler_offset", "handler_length",
+                "catch_type", "filter_offset", "covers_selected_call",
+            })
+            need(region["kind"] in ("Catch", "Filter", "Finally", "Fault")
+                 and type(region["covers_selected_call"]) is bool
+                 and (region["catch_type"] is None or text(region["catch_type"])))
+            for key in ("try_offset", "try_length", "handler_offset", "handler_length", "filter_offset"):
+                need(integer(region[key], -1 if key == "filter_offset" else 0))
+    flags = observations["unsupported_patterns"]
+    need(type(flags) is list and len(flags) <= 16 and all(text(flag, 128) for flag in flags)
+         and flags == sorted(set(flags)))
+    if typed_digest(observations) != VIEW_SELECTION_DIGEST:
+        raise ProbeError("DCAPROBE_REPORT_DRIFT")
+
+
 def check_sdk_address(report):
     """Validate the fixed schema and the independently observed typed report."""
     def need(value):
@@ -447,7 +548,7 @@ def run(stage_value, pwsh_value, output_value=None, *, experiment="reference-map
         raise ProbeError("DCAPROBE_EXPERIMENT")
     if sys.platform != "darwin":
         raise ProbeError("DCAPROBE_MACOS_REQUIRED")
-    group = experiment in ("group-availability", "group-query")
+    group = experiment in ("group-availability", "group-query", "view-selection")
     if (group or experiment == "sdk-address") and output_value is None:
         raise ProbeError("DCAPROBE_OUTPUT_PATH")
     stage = checked_path(stage_value)
@@ -465,6 +566,7 @@ def run(stage_value, pwsh_value, output_value=None, *, experiment="reference-map
         "sdk-address": worker_base.parent / "dca-integration" / "Read-SdkAddressMetadata.ps1",
         "group-availability": worker_base.parent / "dca-integration" / "Read-GroupAvailabilityMetadata.ps1",
         "group-query": worker_base.parent / "dca-integration" / "Read-GroupAvailabilityMetadata.ps1",
+        "view-selection": worker_base.parent / "dca-integration" / "Read-GroupAvailabilityMetadata.ps1",
         "reference-map": worker_base / "Read-ReferenceMetadata.ps1",
         "member-map": worker_base.parent / "dca-member-map" / "Read-MemberMetadata.ps1",
         "entrypoint-map": worker_base.parent / "dca-integration" / "Read-EntrypointMetadata.ps1",
@@ -538,6 +640,8 @@ def run(stage_value, pwsh_value, output_value=None, *, experiment="reference-map
         command = PROJECT_ID_COMMAND
     if experiment == "group-query":
         command = PROJECT_ID_COMMAND.rstrip() + " -Query\n"
+    if experiment == "view-selection":
+        command = PROJECT_ID_COMMAND.rstrip() + " -ViewSelection\n"
     if experiment == "project-undo-manager":
         command = PROJECT_ID_COMMAND
     if experiment == "project-undo-store-provider":
@@ -564,7 +668,7 @@ def run(stage_value, pwsh_value, output_value=None, *, experiment="reference-map
     if group:
         # Count opening delimiters even inside strings before decoding.
         output = raw[1]
-        containers = 96 if experiment == "group-query" else 24
+        containers = 96 if experiment in ("group-query", "view-selection") else 24
         if len(output) > 16384 or output.count(b"{") + output.count(b"[") > containers:
             raise ProbeError("DCAPROBE_OUTPUT_LIMIT")
     if experiment == "sdk-address":
@@ -582,6 +686,7 @@ def run(stage_value, pwsh_value, output_value=None, *, experiment="reference-map
                 "sdk-address": "static_dca_sdk_address",
                 "group-availability": "static_dca_group_availability",
                 "group-query": "static_dca_group_query",
+                "view-selection": "static_dca_view_selection",
                 "reference-map": "static_candidate_contract_map",
                 "member-map": "static_candidate_member_map",
                 "entrypoint-map": "static_dca_entrypoint_map",
@@ -611,7 +716,9 @@ def run(stage_value, pwsh_value, output_value=None, *, experiment="reference-map
         raise ProbeError("DCAPROBE_REPORT_PINS")
     if experiment == "sdk-address":
         check_sdk_address(report)
-    if group:
+    if experiment == "view-selection":
+        check_view_selection(report)
+    elif group:
         check_group_availability(report, query=experiment == "group-query")
     if experiment in ("project-construction", "project-services", "project-providers", "project-constructors") and observed[3].get("identity") != OBJECT_MODEL_IDENTITY:
         raise ProbeError("DCAPROBE_REPORT_IDENTITY")

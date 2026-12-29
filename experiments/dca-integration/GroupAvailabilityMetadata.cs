@@ -1658,17 +1658,135 @@ namespace Task201
             return "PASS owned_query_cases=" + passed + " original_input=NOT_READ runtime_execution=NOT_RUN";
         }
 
+        static object[] ViewSelectionMethods(PEReader pe, MetadataReader r, int[] tokens,
+            string owner, SortedSet<string> flags)
+        {
+            Need(tokens.Length == 3 && tokens.Distinct().Count() == 3, "VIEW_METHOD_SELECTION");
+            var handler = Body(pe, r, tokens[0], owner + ".ToolStripButtonCommissioning_Click");
+            var getter = Call(r, handler, owner + ".get_CommissioningView");
+            var setter = Call(r, handler, owner + ".set_ContentView");
+            Need(getter.Token == tokens[1] && setter.Token == tokens[2]
+                && getter.Offset < setter.Offset, "VIEW_ACCESSOR_RELATIONSHIP");
+            return new object[] {
+                QueryMethodInfo(pe, r, tokens[0], owner + ".ToolStripButtonCommissioning_Click",
+                    "toolbar", setter, flags),
+                QueryMethodInfo(pe, r, tokens[1], owner + ".get_CommissioningView", "getter", null, flags),
+                QueryMethodInfo(pe, r, tokens[2], owner + ".set_ContentView", "setter", null, flags)
+            };
+        }
+
+        static object ViewSelectionObservations(PEReader pe, MetadataReader r)
+        {
+            var flags = new SortedSet<string>(StringComparer.Ordinal);
+            var types = new List<object>();
+            int[] tokens = { 0x02000046, 0x0200003e };
+            string[] names = { "Dali.DcaApp.MainDialog", View };
+            for (int i = 0; i < tokens.Length; i++)
+            {
+                var handle = MetadataTokens.TypeDefinitionHandle(tokens[i] & 0xffffff);
+                var type = r.GetTypeDefinition(handle);
+                Need(TypeName(r, handle) == names[i], "VIEW_TYPE_IDENTITY");
+                types.Add(Obj("role", i == 0 ? "main_dialog" : "commissioning_view",
+                    "token", Hex(tokens[i]), "name", names[i], "attributes", (int)type.Attributes,
+                    "base", type.BaseType.IsNil ? null : QueryExactTypeIdentity(r, type.BaseType)));
+            }
+            var methods = ViewSelectionMethods(pe, r, new[] { 0x06000447, 0x06000442, 0x06000441 },
+                names[0], flags);
+            return Obj("types", types, "methods", methods, "unsupported_patterns", flags.ToArray(),
+                "limitations", new[] {
+                    "Only the toolbar handler and its selected getter and setter bodies are inventoried.",
+                    "Call order and metadata references do not establish runtime effects or reachable branches.",
+                    "Called constructors and methods are not followed. Static initializers and event effects remain unexamined.",
+                    "View display, WPF routing, commissioning actions, bus isolation and runtime values are NOT RUN.",
+                    "The reader does not resolve or report string literal values from these three method bodies."
+                });
+        }
+
+        public static string SelfTestViewSelection()
+        {
+            int passed = 0;
+            foreach (int variant in new[] { 0, 1, 2, 3 })
+            {
+                var metadata = new MetadataBuilder();
+                metadata.AddModule(0, metadata.GetOrAddString("Owned.ViewSelection"),
+                    metadata.GetOrAddGuid(Guid.Empty), default, default);
+                metadata.AddTypeDefinition(TypeAttributes.NotPublic, default,
+                    metadata.GetOrAddString("<Module>"), default,
+                    MetadataTokens.FieldDefinitionHandle(1), MetadataTokens.MethodDefinitionHandle(1));
+                metadata.AddTypeDefinition(TypeAttributes.Public, metadata.GetOrAddString("Owned"),
+                    metadata.GetOrAddString("MainDialog"), default,
+                    MetadataTokens.FieldDefinitionHandle(1), MetadataTokens.MethodDefinitionHandle(1));
+                byte[] handler = Bytes(w => {
+                    w.Write((byte)0x28); w.Write(variant == 2 ? 0x06000003 : 0x06000002);
+                    if (variant == 1) { w.Write((byte)0x28); w.Write(0x06000002); }
+                    w.Write((byte)0x28); w.Write(variant == 2 ? 0x06000002 : 0x06000003);
+                    w.Write((byte)0x2a);
+                });
+                var stream = new BlobBuilder();
+                stream.WriteInt32(0);
+                int[] offsets = new int[3];
+                for (int i = 0; i < 3; i++)
+                {
+                    byte[] body = i == 0 ? handler : new byte[] { 0x2a };
+                    offsets[i] = stream.Count;
+                    stream.WriteByte((byte)((body.Length << 2) | 2));
+                    stream.WriteBytes(body);
+                }
+                string[] names = { "ToolStripButtonCommissioning_Click", "get_CommissioningView",
+                    variant == 3 ? "Changed" : "set_ContentView" };
+                for (int i = 0; i < 3; i++)
+                    metadata.AddMethodDefinition(MethodAttributes.Public | MethodAttributes.Static,
+                        MethodImplAttributes.IL, metadata.GetOrAddString(names[i]),
+                        metadata.GetOrAddBlob(new byte[] { 0, 0, 1 }), offsets[i], MetadataTokens.ParameterHandle(1));
+                var image = new BlobBuilder();
+                new ManagedPEBuilder(new PEHeaderBuilder(), new MetadataRootBuilder(metadata), stream,
+                    flags: CorFlags.ILOnly).Serialize(image);
+                using (var pe = new PEReader(ImmutableArray.Create(image.ToArray())))
+                {
+                    var reader = pe.GetMetadataReader();
+                    var flags = new SortedSet<string>(StringComparer.Ordinal);
+                    Action inspect = () => ViewSelectionMethods(pe, reader, new[] { 0x06000001,
+                        0x06000002, 0x06000003 }, "Owned.MainDialog", flags);
+                    if (variant == 0)
+                    {
+                        var value = ViewSelectionMethods(pe, reader, new[] { 0x06000001,
+                            0x06000002, 0x06000003 }, "Owned.MainDialog", flags);
+                        Need(value.Length == 3 && flags.Count == 0
+                            && (int)((Dictionary<string, object>)value[0])["selected_call_offset"] == 5,
+                            "VIEW_SELFTEST");
+                        QueryOutputLimit(JsonSerializer.Serialize(value));
+                        Reject(() => ViewSelectionMethods(pe, reader, new[] { 0x06000001,
+                            0x06000001, 0x06000003 }, "Owned.MainDialog", flags), "VIEW_METHOD_SELECTION");
+                        Reject(() => ViewSelectionMethods(pe, reader, new[] { 0x06000001,
+                            0x06000002 }, "Owned.MainDialog", flags), "VIEW_METHOD_SELECTION");
+                        Reject(() => ViewSelectionMethods(pe, reader, new[] { 0x06000001,
+                            0x06000002, 0x06000003 }, "Owned.Other", flags), "METHOD_IDENTITY");
+                        passed += 3;
+                    }
+                    else Reject(inspect, variant == 2 ? "VIEW_ACCESSOR_RELATIONSHIP" : "CALL_RELATIONSHIP");
+                    passed++;
+                }
+            }
+            return "PASS owned_view_selection_cases=" + passed
+                + " original_input=NOT_READ runtime_execution=NOT_RUN";
+        }
+
         public static string Read(string path, string suppliedHash)
         {
-            return ReadProfile(path, suppliedHash, false);
+            return ReadProfile(path, suppliedHash, 0);
         }
 
         public static string ReadQuery(string path, string suppliedHash)
         {
-            return ReadProfile(path, suppliedHash, true);
+            return ReadProfile(path, suppliedHash, 1);
         }
 
-        static string ReadProfile(string path, string suppliedHash, bool query)
+        public static string ReadViewSelection(string path, string suppliedHash)
+        {
+            return ReadProfile(path, suppliedHash, 2);
+        }
+
+        static string ReadProfile(string path, string suppliedHash, int profile)
         {
             Need(Path.IsPathFullyQualified(path) && !path.StartsWith("//", StringComparison.Ordinal) && !path.StartsWith("\\\\", StringComparison.Ordinal), "LOCAL_PATH");
             var f = new FileInfo(path);
@@ -1720,17 +1838,20 @@ namespace Task201
                         "The selected getter skips the SDK request when HasIndividualAddress is false.",
                         "No SDK implementation, host callback, denial, isolation or hardware result is established."
                     });
-                if (query)
+                if (profile == 1)
                     observations.Add("query", QueryObservations(pe, r));
+                if (profile == 2)
+                    observations = (Dictionary<string, object>)ViewSelectionObservations(pe, r);
                 string result = JsonSerializer.Serialize(Obj(
-                    "schema_version", 1, "operation", query ? "static_dca_group_query" : "static_dca_group_availability",
+                    "schema_version", 1, "operation", profile == 2 ? "static_dca_view_selection"
+                        : profile == 1 ? "static_dca_group_query" : "static_dca_group_availability",
                     "runtime_execution", "NOT_RUN", "rights", "UNRESOLVED",
                     "inputs", new[] { Obj("filename", "MDT-DaliDcaPlus.dll",
                         "bytes", InputSize, "sha256", InputHash,
                         "identity", name + ", Version=" + a.Version +
                             ", Culture=neutral, PublicKeyToken=" + PublicKeyToken(r, a.PublicKey)) },
                     "observations", observations));
-                if (query)
+                if (profile != 0)
                     QueryOutputLimit(result);
                 else
                     Need(Utf8.GetByteCount(result) <= 16384, "OUTPUT_LIMIT");

@@ -140,6 +140,79 @@ attribution leaves the observation inconclusive. Do not set the cache,
 supply a new address, invoke a command or grant a connection to make
 the callback happen.
 
+## From the main dialog to the group tree
+
+[Task-206](../tasks/Task-206.md) relates the original window to the
+view that owns the group tree. Use a fresh restricted stage and the
+same private input as above.
+
+```sh
+python3 -IB experiments/dca-metadata/run_probe.py --experiment view-selection \
+  --stage "$PRIVATE_STAGE" --pwsh "$PWSH" --output "$PRIVATE_STAGE/observation.json"
+```
+
+The reader checks the same menu and original identities first. It
+selects two declared types and three method bodies. Each inventory
+admits at most 16 calls, 16 field references and eight exception
+regions. The wrapper requires the exact typed observation with
+SHA-256 `9565493261d8781815d62481e349ed626b1e67f7b5c9abaa438a76969c65cf30`.
+Keep the 16,384-byte worker bound and 96 opening container limit.
+
+### Two different buttons
+
+Both historical [visible runs](../tasks/Task-010.md#visible-original-ui-checkpoint--2026-11-02)
+recorded `Dali.DcaApp.MainDialog` before the first visible marker.
+Neither log identifies the active child. The archived `GetDcaUi`
+body (`0600001E`) references the main dialog constructor
+(`0600042B`). A constructor reference does not establish which
+instance or branch was used at runtime.
+
+| Declaring control | Connector and field | Click handler | Direct evidence |
+|---|---|---|---|
+| Main dialog `02000046` | `06000452`, button `040001B8` | `06000447` | Calls the view getter and content setter |
+| Commissioning view `0200003E` | `06000376`, button `04000166` | `06000353` | Takes a delegate target for `StartCommissioning` (`06000369`) |
+
+The archived connectors each reference a routed event handler
+constructor and the click subscription. The second connector also
+stores the separate group tree at `04000167`. Keep the inner action
+out of the availability experiment. A label alone cannot distinguish
+the two controls. See Microsoft's
+[IComponentConnector.Connect](https://learn.microsoft.com/en-us/dotnet/api/system.windows.markup.icomponentconnector.connect?view=windowsdesktop-10.0)
+and [ButtonBase.Click](https://learn.microsoft.com/en-us/dotnet/api/system.windows.controls.primitives.buttonbase.click?view=windowsdesktop-10.0)
+for the WPF contracts.
+
+### Observed selection methods
+
+Both selected types directly reference the WPF `UserControl` base.
+All three methods are declared on the main dialog. Offsets below are
+decimal. None of these bodies has a local exception region.
+
+| Method | Direct evidence |
+|---|---|
+| Toolbar handler `06000447`, 13 bytes | Calls the getter at 2 and setter at 7. The archived body agrees on both tokens, signatures and offsets. |
+| Getter `06000442`, 26 bytes | Reads `040001A6` at 1, references the commissioning view constructor `06000339` at 9, writes that field at 14 and reads it again at 20. The declared result and field type are `FrameworkElement`. |
+| Setter `06000441`, 219 bytes | Accepts a `FrameworkElement`. Its 15 call sites and 16 field references include a write to `040001A5` at 34. The scroll viewer `040001BC` occurs at 21 and 75, with content setters at 27 and 86. |
+
+The setter references the data context getter at 46, the active
+device getter `06000421` at 56 and the data context setter at 61.
+The active device result type is the same `ChannelManager` expected
+by the availability handler. Other sites concern visibility, layout,
+a scenes tree rebuild at 157 and four property change notifications.
+The reader flags literal references in these three methods without
+resolving their values. The separate command registration check reads
+the two suffixes it verifies. This inventory leaves data flow across
+branches and effects of callees open.
+
+This connects the selected declarations and identifies where to
+observe the actual control and data context. It leaves the initial
+content, live bindings, constructor effects, notifications and
+[loaded events](https://learn.microsoft.com/en-us/dotnet/api/system.windows.frameworkelement.loaded?view=windowsdesktop-10.0)
+open. Observe the existing rendered tree in an isolated session
+before considering navigation. This evidence gives no basis for
+pressing either button. Calling a getter that may construct a view or
+assigning a new data context would change the state being measured.
+A missing view remains inconclusive.
+
 ## Consequences for an isolated test
 
 The existing diagnostic invokes the SDK directly before original UI

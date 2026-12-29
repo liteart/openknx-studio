@@ -12,3 +12,4 @@ if (-not ('Task201.GroupAvailabilityMetadata' -as [type])) {
 }
 [Task201.GroupAvailabilityMetadata]::SelfTest()
 [Task201.GroupAvailabilityMetadata]::SelfTestQuery()
+[Task201.GroupAvailabilityMetadata]::SelfTestViewSelection()

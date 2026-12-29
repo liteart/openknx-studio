@@ -5,7 +5,8 @@
 param(
  [Parameter(Mandatory)][string] $InputPath,
  [Parameter(Mandatory)][string] $InputSha256,
- [switch] $Query
+ [switch] $Query,
+ [switch] $ViewSelection
 )
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
@@ -18,7 +19,10 @@ try {
    'System.Linq', 'System.Reflection.Primitives', 'System.Reflection.Emit.ILGeneration'
   ) -TypeDefinition ([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'GroupAvailabilityMetadata.cs')))
  }
- if ($Query) {
+ if ($Query -and $ViewSelection) { throw 'DCAGROUP_PROFILE' }
+ if ($ViewSelection) {
+  [Task201.GroupAvailabilityMetadata]::ReadViewSelection($InputPath,$InputSha256)
+ } elseif ($Query) {
   [Task201.GroupAvailabilityMetadata]::ReadQuery($InputPath,$InputSha256)
  } else {
   [Task201.GroupAvailabilityMetadata]::Read($InputPath,$InputSha256)
