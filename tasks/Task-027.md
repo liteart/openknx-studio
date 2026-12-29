@@ -1134,3 +1134,50 @@ and `200-installed.log`
 The checks ran no installed program and accessed no protected material
 or device. Placement, installed execution, operator admission, timing,
 fresh physical evidence and authorization remain open.
+
+### Installed operator check on disposable review files · 2026-12-29
+
+PASS for a local, non-root inspection at editor
+`2b1fb771b3d6cddea481c16e76966d0263bc4a6f`.
+The owner-installed placement command from Task-200 accepted two
+new disposable sets with `--check-review-files`. The other
+installed programs were never launched. Both receipts reported
+`published=false`. No protected store access, session, assertion,
+device authorization or KNX traffic occurred.
+
+Each run verified the retained Task-197 inventory and installed code
+identities. The 13 prior reads reproduced 868 bytes and their comparison
+digests. The retained Task-182 continuous receipt independently matched
+the same observed and planned digests. Each run used the selected
+device, route, installed firmware observation, effects and recovery
+texts with a fresh random 16-byte operation ID and a three-minute local
+document expiry. The Task-197 preparer generated the selection and host
+records and the static preview. The independent comparison checked all
+54 steps and six files, their order, UID binding and metadata, preview
+fields, content policy and HTML digest. The installed command took
+1.358 and 1.133 seconds respectively in these checks. These are offline
+inspection times outside the timed review. Neither run established the
+current physical state, a bound on preparation time or live admission.
+
+On the second disposable set, changing one hex digit in the HTML
+proposal digest, host code identity or material plan digest separately
+caused exit 1 with `Source`, no receipt and unchanged input files. Both
+sets were discarded. Neither is a candidate for placement. A real
+candidate needs a fresh preparation and independent comparison.
+
+From the private Task-027 evidence directory, with the same pinned
+toolchain and private product input as Task-197, run
+`python3 -IB installed_review.py --inspect-offline` and
+`python3 -IB installed_review_denial.py --inspect-offline`. The scripts
+also call `check_one_continuous.py` and `trial197b_prepare.py`. This
+is a private reproduction record. No local input or actual address is
+part of the source tree.
+
+| File | SHA-256 |
+|---|---|
+| `installed_review.py` | `395689f8ae89bb931a6401404b3193dbf8d1bbcb912d402bbd09cc00f0420684` |
+| `installed_review_run1.log` | `33489f4d4942e8338d539d9a5aaf8ec693ec33ac119cb892f3fdbd8481ba42b9` |
+| `installed_review_denial.py` | `6081b6811724e08152a7fb340c3010115fd58b5b19ccc514cf9cfde49ece5f91` |
+| `installed_review_denial.log` | `991e3ea7bd3f55e2fc119299efa884573f3c157a9e645da65222f70c29ded101` |
+| `check_one_continuous.py` | `8c87d28440029bd969941845596b5258a9ed0033e2f57e3deadfc406afb943ad` |
+| `trial197b_prepare.py` | `49f9be344a46f79e41a1284cea18f6e537c9264e4fb6bc6f96276c47c6b4ce04` |
