@@ -14,6 +14,8 @@ use serde::Deserialize;
 use std::{fs::File, io::Write, os::unix::fs::MetadataExt};
 use webauthn_rs::prelude::Passkey;
 
+#[path = "presentation.rs"]
+pub(crate) mod presentation;
 #[path = "property_history.rs"]
 mod property_history;
 

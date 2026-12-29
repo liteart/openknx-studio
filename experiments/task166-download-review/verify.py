@@ -90,12 +90,21 @@ def run(connected=False):
             shutil.copyfile(HERE / source, verifier / source)
         journal = verifier / "replacement"
         journal.mkdir()
-        for source in ("step_journal.rs", "step_journal_tests.rs", "successor.rs", "successor_tests.rs", "property_history.rs"):
+        for source in ("step_journal.rs", "step_journal_tests.rs", "successor.rs", "successor_tests.rs", "property_history.rs",
+                       "presentation.rs", "review_tests.rs"):
             shutil.copyfile(HERE / source, journal / source)
+        browser = broker / "src/operator_browser"
+        for name in ("review_bridge.rs", "review.html", "review.js", "review_test.mjs"):
+            path = HERE / name
+            if path.is_symlink() or not path.is_file() or path.stat().st_size > 65536:
+                raise ValueError("Invalid replacement page input")
+            shutil.copyfile(path, browser / name)
+        with (broker / "src/operator_browser.rs").open("a") as source:
+            source.write("\n#[allow(dead_code)]\npub(crate) mod review_bridge;\n")
         with (broker / "src/root_passkey.rs").open("a") as source:
             source.write("\n#[allow(dead_code)]\npub(crate) mod replacement;\n")
         with (verifier / "tests.rs").open("a") as source:
-            source.write('\ninclude!("replacement_tests.rs");\ninclude!("replacement/step_journal_tests.rs");\ninclude!("replacement/successor_tests.rs");\n')
+            source.write('\ninclude!("replacement_tests.rs");\ninclude!("replacement/step_journal_tests.rs");\ninclude!("replacement/successor_tests.rs");\ninclude!("replacement/review_tests.rs");\n')
 
         allowed = pinned_packages(BROKER / "Cargo.lock") | pinned_packages(PRODUCT / "Cargo.lock")
         lock = LOCK

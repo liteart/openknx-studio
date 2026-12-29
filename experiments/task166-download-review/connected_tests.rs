@@ -72,11 +72,14 @@ fn connected_peer_runs_only_on_loopback() {
             let proposal = reviewed
                 .propose_replacement(scope, &before, clock())
                 .unwrap();
-            let (pending, challenge) = lease.begin(test_review(&proposal), clock()).unwrap();
-            let response = sign(&mut fixture.authenticator, challenge);
-            let journal = pending
-                .finish(&response, &reviewed, scope, &before, clock())
+            let (pending, ready) = lease
+                .present(test_review(&proposal), &reviewed, scope, &before, clock())
                 .unwrap();
+            let (submission, run) = submit_in_simulated_page(&ready, &mut fixture.authenticator);
+            let (journal, receipt) = pending
+                .submit(&submission, &reviewed, scope, &before, clock())
+                .unwrap();
+            run.confirm(&receipt);
             (journal, proposal.digest().to_owned())
         };
         let (journal, digest) = if mode == "wrong_serial" {

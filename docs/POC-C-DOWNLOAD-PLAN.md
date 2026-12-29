@@ -239,6 +239,36 @@ Only tests can supply synthetic pins directly. The selection conveys no
 authorization. No installer, firmware identification, device access key,
 operator interaction or real dispatch is provided by this reader.
 
+### Separate operator page
+
+The [Task-168 proof](../tasks/Task-168.md) uses a dedicated page in the
+temporary build. It requires Node on PATH for the simulated DOM. Keep the
+property interface separate. Its automatic restoration wording would be
+incorrect for an application replacement.
+
+1. Under the held lease, `present` reconstructs the proposal and requests
+   a challenge for that exact record. One private response contains the
+   challenge, the earlier of both deadlines, the proposal and its SHA-256,
+   the affected functions and the manual recovery text.
+2. The request router uses Task-153's origin and session checks. It serves
+   static content separately, delivers the private response once and
+   accepts one finish body after that response. The page verifies all
+   three digests, renders literal text, and checks the visible fields
+   before the passkey prompt and again before submission.
+3. The page submits only the credential. The consuming Rust session checks
+   the assertion, the exact review and the protected files. Only a durable
+   successor reservation and journal can return `replacement_recorded`.
+   This receipt refers to the proposal digest. It establishes neither
+   dispatch nor a device outcome. A lost reply requires inspection.
+
+In the test, Rust creates a software assertion for its challenge and a
+Node process supplies it to the page's simulated credential API. Rust
+verifies the serialized form and sends the actual receipt back to the
+waiting page. The private test files and pipe exist only in the harness.
+The authenticated service channel, bootstrap in an isolated operator
+session and actual browser interaction still require live qualification.
+The verifier cannot independently attest what a person saw on a screen.
+
 ## Prior property journal
 
 The successor checks the Task-153 property plan against the spent assertion,
