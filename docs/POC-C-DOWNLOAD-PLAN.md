@@ -396,6 +396,48 @@ below. Loss of the receipt after recording results in a cancelled
 terminal report without a programming connection. A completed recording
 cannot be reused. This test provides no activation path for hardware.
 
+### Check-only candidate on macOS
+
+[Task-177](../tasks/Task-177.md) stages a local arm64 candidate for
+checking a proposed installation. Use the registered product environment
+from [the offline proof](#reproduce-with-the-historical-writer). The
+script uses the local pinned toolchain and caches. The page test
+requires the pinned Homebrew Node v25.6.1 launcher on arm64. Run
+unprivileged. Choose a new short lowercase alphanumeric name for each
+build and record the returned inventory digest before checking it.
+
+```sh
+proof=experiments/task166-download-review
+python3 -IB "$proof/test_checker_candidate.py"
+python3 -IB "$proof/checker_candidate.py" --stage-checker "$name"
+python3 -IB "$proof/checker_candidate.py" --check-inventory "$name" "$digest"
+python3 -IB "$proof/test_checker_candidate.py" --with-candidate "$name" "$digest"
+```
+
+Keep the successful stage command's `inventory_sha256` independently as
+`digest`. Never take
+a replacement digest from the directory being checked. Use the verified
+`executable_sha256` and `executable_cdhash` fields for a private
+[preparation](#local-preparation-of-the-review-files). No path to an
+external binary is accepted.
+
+The stager exports the exact Task-176 editor tree and runs its default
+offline verifier in a private temporary directory with a new Cargo target.
+This excludes the connected rehearsal. It requires the pinned combined
+lock, both test groups and Clippy. The Task-153 packaging helper copies
+only the checker and uses an ad-hoc hardened runtime signature without a
+signing identity. Strict local signature, architecture and direct library
+checks run on both the copy and the published bytes. The digest of the
+original linker output is retained separately.
+
+The private `task177-checker-<name>` directory under `private/evidence`
+contains only the check-only executable and `checker-inventory.json`.
+Keep the adjacent private build log for reproduction. A partial failed
+output is never reused. Do not distribute or install these artifacts.
+The signature and inventory identify local bytes. They provide no
+independent build attestation, vendor trust, installed startup evidence,
+listener, approval or device session.
+
 ### Separate operator page
 
 The [Task-168 proof](../tasks/Task-168.md) uses a dedicated page in the
