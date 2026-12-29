@@ -118,6 +118,64 @@ function Get-GORegistryInventory($Counter) {
         }
     }
 }
+function Test-GOOwnedCleanupHit([string]$Folder,[string]$Root,[string]$Hit) {
+    return [string]::Equals($Folder,'CommonApplicationData',[StringComparison]::Ordinal) -and [string]::Equals($Hit,[IO.Path]::Combine($Root,'OpenKNX-Temporary-Isolation-20261103'),[StringComparison]::Ordinal)
+}
+function Get-GOCleanupEntry([string]$Directory) {
+    $null=Get-GOLocalPath $Directory $true
+    $iterator=[IO.Directory]::EnumerateFileSystemEntries($Directory).GetEnumerator()
+    $count=0; $entry=$null
+    try {
+        while ($iterator.MoveNext()) {
+            $count++; Assert-GOPolicy ($count -eq 1) 'OWNED_CLEANUP_ENTRIES'
+            $entry=$iterator.Current
+        }
+    } finally { $iterator.Dispose() }
+    Assert-GOPolicy ($count -eq 1) 'OWNED_CLEANUP_ENTRIES'
+    Assert-GOPolicy ([string]::Equals([IO.Path]::GetFileName($entry),'rollback.ps1',[StringComparison]::Ordinal)) 'OWNED_CLEANUP_ENTRY_NAME'
+    $null=Get-GOLocalPath $entry $false
+    return $entry
+}
+function Assert-GOCleanupFileStreams([string]$Path) {
+    $count=0
+    # Windows PowerShell 5.1 supports -Stream on files, not directories. This
+    # inspection makes no claim about directory streams or an atomic snapshot.
+    Get-Item -LiteralPath $Path -Stream '*' -Force -ErrorAction Stop | ForEach-Object {
+        $count++; Assert-GOPolicy ($count -le 1 -and $script:GOWatch.Elapsed.TotalSeconds -le 30) 'OWNED_CLEANUP_STREAMS'
+        Assert-GOPolicy ([string]::Equals($_.Stream,':$DATA',[StringComparison]::Ordinal) -and $_.Length -eq 282) 'OWNED_CLEANUP_STREAMS'
+    }
+    Assert-GOPolicy ($count -eq 1) 'OWNED_CLEANUP_STREAMS'
+}
+function Get-GOCleanupTaskCount {
+    $count=0; $matching=0
+    # Local visible inventory only. Missing module, access failure or an empty
+    # result is inconclusive. Hidden or otherwise inaccessible tasks are unknown.
+    Get-ScheduledTask -ErrorAction Stop | ForEach-Object {
+        $count++; Assert-GOPolicy ($count -le 4096 -and $script:GOWatch.Elapsed.TotalSeconds -le 30) 'OWNED_CLEANUP_TASK_BOUND'
+        Assert-GOPolicy ($_.TaskName -is [string] -and $_.TaskName.Length -gt 0 -and $_.TaskName.Length -le 8192) 'OWNED_CLEANUP_TASK_NAME'
+        if ([string]::Equals($_.TaskName,'OpenKNX-Temporary-Isolation-20261103',[StringComparison]::OrdinalIgnoreCase)) { $matching++ }
+    }
+    Assert-GOPolicy ($count -gt 0 -and $matching -eq 0) 'OWNED_CLEANUP_TASKS'
+    return $count
+}
+function Get-GOOwnedCleanup([string]$Directory) {
+    # Called only for the exact counted hit, with no caller-supplied policy.
+    $directory=Get-GOLocalPath $Directory $true
+    $stamp=[IO.DirectoryInfo]::new($directory)
+    $created=$stamp.CreationTimeUtc.Ticks; $written=$stamp.LastWriteTimeUtc.Ticks
+    $entry=Get-GOCleanupEntry $directory
+    $pin=Open-GOBoundedFile $entry 'rollback.ps1' 282 282 '5afb2a11ede0bbded19fa1687888af193eec5d853c2260e1ac38a04f2b1fe37a'
+    try {
+        Assert-GOCleanupFileStreams $entry
+        $tasks=Get-GOCleanupTaskCount
+        Assert-GOPolicy ([string]::Equals((Get-GOCleanupEntry $directory),$entry,[StringComparison]::Ordinal)) 'OWNED_CLEANUP_UNSTABLE'
+        Assert-GOCleanupFileStreams $entry
+        Assert-GOPinnedFile $pin
+        $stamp=[IO.DirectoryInfo]::new($directory)
+        Assert-GOPolicy ($stamp.CreationTimeUtc.Ticks -eq $created -and $stamp.LastWriteTimeUtc.Ticks -eq $written) 'OWNED_CLEANUP_UNSTABLE'
+        return [ordered]@{location='CommonApplicationData/OpenKNX-Temporary-Isolation-20261103/rollback.ps1';bytes=282;sha256=$pin.sha256;entries=1;file_streams=1;matching_tasks=0;task_inventory_count=$tasks}
+    } finally { $pin.stream.Dispose() }
+}
 function Get-GORootInventory($Counter) {
     # Immediate child names only; no recursive absence proof or link traversal.
     foreach ($folder in @('ProgramFiles','ProgramFilesX86','CommonProgramFiles','CommonProgramFilesX86','CommonApplicationData','LocalApplicationData','ApplicationData')) {
@@ -128,7 +186,13 @@ function Get-GORootInventory($Counter) {
             $count=0
             while ($iterator.MoveNext()) {
                 $count++; Assert-GOPolicy ($count -le 4096) 'ROOT_BOUND'
-                Add-GOExamined $Counter (Test-GOIndicator ([IO.Path]::GetFileName($iterator.Current))) 30000
+                $hit=$iterator.Current
+                $indicator=Test-GOIndicator ([IO.Path]::GetFileName($hit))
+                Add-GOExamined $Counter $indicator 30000
+                if ($indicator -and (Test-GOOwnedCleanupHit $folder $root $hit)) {
+                    Assert-GOPolicy ($null -eq $Counter.owned_cleanup) 'OWNED_CLEANUP_DUPLICATE'
+                    $Counter.owned_cleanup=Get-GOOwnedCleanup $hit
+                }
             }
         } finally { $iterator.Dispose() }
         $null=Get-GOLocalPath $root $true
@@ -215,8 +279,9 @@ function New-GORecord([string]$Id,[string]$Moment) {
         $inventory[$name]=[ordered]@{status='NOT_RUN';examined=0;indicators=0}
     }
     $inventory.adapters['up']=0; $inventory.adapters['non_loopback']=0
+    $inventory.install_roots['owned_cleanup']=$null
     return [ordered]@{
-        schema='openknx.guest-observation.v1';run_id=$Id;phase=$Moment
+        schema='openknx.guest-observation.v2';run_id=$Id;phase=$Moment
         started_utc=[DateTime]::UtcNow.ToString('o',[Globalization.CultureInfo]::InvariantCulture)
         finished_utc=$null;binding_sha256=$null;windows_build=$null;netfx_release=$null
         package=[ordered]@{sha256='cd5bbe33e8b13ba92d7575d33b3ca8f895589f5ec5d87706f847f997cddc3ec9';bytes=1730085}

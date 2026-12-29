@@ -56,6 +56,23 @@ def snapshot(phase):
     }
 
 
+def with_cleanup(*observations):
+    for entry in observations:
+        entry.update(schema="openknx.guest-observation.v2", indicator_total=1)
+        entry["inventory"]["install_roots"].update(
+            indicators=1,
+            owned_cleanup={
+                "location": "CommonApplicationData/OpenKNX-Temporary-Isolation-20261103/rollback.ps1",
+                "sha256": "5afb2a11ede0bbded19fa1687888af193eec5d853c2260e1ac38a04f2b1fe37a",
+                "bytes": 282,
+                "entries": 1,
+                "file_streams": 1,
+                "matching_tasks": 0,
+                "task_inventory_count": 173,
+            },
+        )
+
+
 def fixture(kind):
     lines = [
         f"PROJECT_START mode={MODE} original-constructor-ready=True qualification=NOT_ESTABLISHED",
@@ -144,6 +161,85 @@ class EvidenceTests(unittest.TestCase):
             self.assertFalse(result["runtime_authorized"])
             self.assertEqual(result["external_isolation"], "NOT_ESTABLISHED")
             self.assertNotIn("SYNTHETIC", json.dumps(result))
+
+    def test_one_measured_cleanup_is_reported_only_as_local_correspondence(self):
+        def empty(before, after):
+            for entry in (before, after):
+                entry.update(schema="openknx.guest-observation.v2")
+                entry["inventory"]["install_roots"]["owned_cleanup"] = None
+
+        for kind in ("cvnext", "edit"):
+            for update, count in ((with_cleanup, 1), (empty, 0)):
+                result = self.audited(kind, change=update)
+                self.assertEqual(result["historical_cleanup_matches"], count)
+                self.assertEqual(result["assessment"], "LOCAL_CORRESPONDENCE_ONLY")
+                self.assertEqual(result["external_isolation"], "NOT_ESTABLISHED")
+                self.assertFalse(result["runtime_authorized"])
+
+    def test_rejects_other_content_incomplete_inspection_and_ambiguous_numbers(self):
+        for field, value in [
+            ("location", "LocalApplicationData/OpenKNX-Temporary-Isolation-20261103/rollback.ps1"),
+            ("sha256", "a" * 64),
+            ("bytes", 281),
+            ("entries", 2),
+            ("entries", True),
+            ("file_streams", 2),
+            ("file_streams", True),
+            ("matching_tasks", False),
+            ("matching_tasks", 1),
+            ("task_inventory_count", 0),
+            ("task_inventory_count", 4097),
+            ("task_inventory_count", True),
+            ("approved", True),
+            ("matching_tasks", None),
+        ]:
+
+            def change(a, b):
+                with_cleanup(a, b)
+                for entry in (a, b):
+                    entry["inventory"]["install_roots"]["owned_cleanup"][field] = value
+
+            with self.subTest(field=field, value=value), self.assertRaises(audit.Invalid):
+                self.audited(change=change)
+
+    def test_each_indicator_and_both_observations_have_to_reconcile(self):
+        for mutate in [
+            lambda row: row.update(schema="openknx.guest-observation.v1"),
+            lambda row: row.update(indicator_total=0),
+            lambda row: row.update(indicator_total=True),
+            lambda row: row["inventory"]["services"].update(indicators=1),
+            lambda row: row["inventory"]["install_roots"].update(examined=7),
+            lambda row: row["inventory"]["install_roots"].update(indicators=2),
+            lambda row: row["inventory"]["install_roots"].update(indicators=0),
+            lambda row: row["inventory"]["install_roots"].update(owned_cleanup=None),
+            lambda row: row["inventory"]["install_roots"].pop("owned_cleanup"),
+            lambda row: row["inventory"]["install_roots"]["owned_cleanup"].pop("entries"),
+            lambda row: row["inventory"]["install_roots"]["owned_cleanup"].update(
+                task_inventory_count=172
+            ),
+            lambda row: row["inventory"]["adapters"].update(up=1),
+        ]:
+            for index in range(2):
+
+                def change(a, b):
+                    with_cleanup(a, b)
+                    mutate((a, b)[index])
+
+                with self.subTest(side=index, mutate=mutate), self.assertRaises(audit.Invalid):
+                    self.audited(change=change)
+
+        def v1_hit(a, b):
+            for entry in (a, b):
+                entry.update(indicator_total=1)
+                entry["inventory"]["install_roots"].update(indicators=1)
+
+        def mixed(a, b):
+            a.update(schema="openknx.guest-observation.v2")
+            a["inventory"]["install_roots"]["owned_cleanup"] = None
+
+        for change in (v1_hit, mixed, lambda a, b: with_cleanup(a)):
+            with self.assertRaises(audit.Invalid):
+                self.audited(change=change)
 
     def test_build_and_framework_select_both_os_pins_together(self):
         def profile(build, release):

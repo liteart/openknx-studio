@@ -46,6 +46,35 @@ OS call can exceed the checkpoint interval. Any error, missing inventory,
 positive indicator, live non-loopback interface, unexpected origin or
 unverified external control requires investigation before proceeding.
 
+### Historical cleanup artifact
+
+The development guest has one earlier project cleanup script under
+`CommonApplicationData/OpenKNX-Temporary-Isolation-20261103/rollback.ps1`.
+Its reviewed content targets the old isolation rules and scheduled task.
+The observer never runs, changes or relocates that file. Schema
+`openknx.guest-observation.v2` keeps the raw hit in both counts and adds
+`inventory.install_roots.owned_cleanup`. The field is null unless the
+observer inspects the exact counted entry in that root.
+
+The only recognized record has one regular child, 282 bytes, SHA-256
+`5afb2a11ede0bbded19fa1687888af193eec5d853c2260e1ac38a04f2b1fe37a`,
+one unnamed file data stream and zero visible tasks of the same name
+as the folder. Inspection rejects reparse components. It repeats the
+entry and stream checks and checks metadata and the held file again.
+The local task query must yield 1 to 4096 rows. Both observations must
+agree on the complete record, including the number of visible tasks.
+No other indicators can qualify. V1 observations continue to require
+zero indicators. A pair cannot mix schemas or add evidence retroactively.
+The offline result reports the count in `historical_cleanup_matches`.
+
+[Windows PowerShell 5.1](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.management/get-item?view=powershell-7.2#-stream)
+can enumerate streams on files. Directory stream inspection requires
+PowerShell 7.2 or later and is outside this measurement. The task query
+covers tasks visible to the non-elevated account. An independent administrator
+check of the historical task and rules complements that observation.
+These measurements cannot establish system-wide inactivity or exclusion
+of concurrent changes.
+
 ## Collect a pair
 
 Choose a fresh lowercase, nonzero 32-digit hex ID per run. Use separate

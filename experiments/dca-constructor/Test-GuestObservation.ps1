@@ -16,7 +16,7 @@ function Assert-Test([bool]$Condition,[string]$Code) {
 }
 function Denies([scriptblock]$Action,[string]$Code) {
     $denied=$false
-    try { $null=& $Action } catch { $denied=$_.Exception.Message -ceq $Code }
+    try { $null=& $Action } catch { $denied=$_.Exception.Message -ceq $Code; if (-not $denied) { throw } }
     Assert-Test $denied ('EXPECTED_DENIAL_'+$Code)
 }
 $run='1234567890abcdef1234567890abcdef'
@@ -80,6 +80,15 @@ foreach ($name in @('registry','install_roots','processes','services','adapters'
     Assert-Test ($record.inventory[$name].status -ceq 'NOT_RUN' -and $record.inventory[$name].examined -eq 0) 'NO_ASSUMED_INVENTORY'
 }
 Assert-Test ($record.package.bytes -eq 1730085 -and $record.assembly.bytes -eq 452608) 'REFERENCE_LENGTHS'
+Assert-Test ($record.schema -ceq 'openknx.guest-observation.v2' -and $null -eq $record.inventory.install_roots.owned_cleanup) 'V2_CLEANUP_INITIAL_NULL'
+$policyRoot='C:\owned'
+$policyHit=[IO.Path]::Combine($policyRoot,'OpenKNX-Temporary-Isolation-20261103')
+Assert-Test (Test-GOOwnedCleanupHit 'CommonApplicationData' $policyRoot $policyHit) 'EXACT_COUNTED_HIT'
+foreach ($case in @(@('ProgramFiles',$policyRoot,$policyHit),@('CommonApplicationData','C:\other',$policyHit),@('CommonApplicationData',$policyRoot,($policyHit+'-other')),@('CommonApplicationData',$policyRoot,$policyHit.ToUpperInvariant()))) {
+    Assert-Test (-not(Test-GOOwnedCleanupHit $case[0] $case[1] $case[2])) 'NO_NAME_ONLY_DISPOSITION'
+}
+Assert-Test (-not(Test-GOOwnedCleanupHit 'CommonApplicationData' $policyRoot $policyHit.Replace('OpenKNX',('Open'+[char]0x00ad+'KNX')))) 'IGNORABLE_FOLDER_REJECTED'
+Assert-Test (-not(Test-GOOwnedCleanupHit ('CommonApplication'+[char]0x00ad+'Data') $policyRoot $policyHit)) 'IGNORABLE_ROOT_REJECTED'
 
 # Replace only the Windows path adapter in this test scope. The real file opener,
 # hashing, exact-byte bounds, metadata and final consistency checks run unchanged.
@@ -110,6 +119,128 @@ try {
 } finally {
     if ($null -ne $pin) { $pin.stream.Dispose() }
     [IO.Directory]::Delete($temporary,$true)
+}
+
+# File-stream and task rows below are owned fixtures, never Windows observations.
+# Hash qualification is already exercised above; the complete inspection fixture
+# verifies that its one fixed reviewed pin is requested, without recreating it.
+& {
+    $script:GOWatch=[Diagnostics.Stopwatch]::StartNew()
+    function Get-GOLocalPath([string]$Path,[bool]$Directory) {
+        Assert-GOAttributes ([IO.File]::GetAttributes($Path)) $Directory
+        return $Path
+    }
+    $script:ownedStreams=@([pscustomobject]@{Stream=':$DATA';Length=282})
+    $script:ownedTasks=@([pscustomobject]@{TaskName='Owned-visible-fixture'})
+    $script:ownedTaskFailure=$false
+    function Get-Item {
+        [CmdletBinding()]param([string]$LiteralPath,[string]$Stream,[switch]$Force)
+        Assert-Test ($Stream -ceq '*' -and $Force -and $ErrorActionPreference -eq 'Stop') 'FILE_STREAM_QUERY_BOUNDED'
+        $script:ownedStreams
+    }
+    function Get-ScheduledTask {
+        [CmdletBinding()]param()
+        Assert-Test ($ErrorActionPreference -eq 'Stop') 'TASK_QUERY_ERRORS_TERMINATE'
+        if ($script:ownedTaskFailure) { throw 'OWNED_TASK_QUERY_FAILURE' }
+        $script:ownedTasks
+    }
+    $script:ownedStreams=@([pscustomobject]@{Stream=(':$DA'+[char]0x00ad+'TA');Length=282})
+    Denies { Assert-GOCleanupFileStreams 'owned.ps1' } 'OWNED_CLEANUP_STREAMS'
+    $script:ownedStreams=@([pscustomobject]@{Stream=':$DATA';Length=282})
+    Assert-GOCleanupFileStreams 'owned.ps1'; $script:checks++
+    foreach ($streams in @(@(),@([pscustomobject]@{Stream='Zone.Identifier';Length=282}),@([pscustomobject]@{Stream=':$DATA';Length=281}),@([pscustomobject]@{Stream=':$DATA';Length=282},[pscustomobject]@{Stream='extra';Length=1}))) {
+        $script:ownedStreams=$streams
+        Denies { Assert-GOCleanupFileStreams 'owned.ps1' } 'OWNED_CLEANUP_STREAMS'
+    }
+    $script:ownedStreams=@([pscustomobject]@{Stream=':$DATA';Length=282})
+    Assert-Test ((Get-GOCleanupTaskCount) -eq 1) 'NONZERO_VISIBLE_TASK_INVENTORY'
+    $script:ownedTasks=@(); Denies { Get-GOCleanupTaskCount } 'OWNED_CLEANUP_TASKS'
+    foreach ($name in @('OpenKNX-Temporary-Isolation-20261103','openknx-temporary-isolation-20261103')) {
+        $script:ownedTasks=@([pscustomobject]@{TaskName=$name;TaskPath='\any\'})
+        Denies { Get-GOCleanupTaskCount } 'OWNED_CLEANUP_TASKS'
+    }
+    foreach ($name in @('',('x'*8193),42)) {
+        $script:ownedTasks=@([pscustomobject]@{TaskName=$name})
+        Denies { Get-GOCleanupTaskCount } 'OWNED_CLEANUP_TASK_NAME'
+    }
+    $script:ownedTaskFailure=$true; Denies { Get-GOCleanupTaskCount } 'OWNED_TASK_QUERY_FAILURE'; $script:ownedTaskFailure=$false
+    $script:ownedTasks=@(1..4096 | ForEach-Object {[pscustomobject]@{TaskName=('Owned-'+$_)}})
+    Assert-Test ((Get-GOCleanupTaskCount) -eq 4096) 'TASK_BOUNDARY'
+    $script:ownedTasks+=,[pscustomobject]@{TaskName='Owned-overflow'}
+    Denies { Get-GOCleanupTaskCount } 'OWNED_CLEANUP_TASK_BOUND'
+    $script:ownedTasks=@([pscustomobject]@{TaskName='Owned-visible-fixture'})
+    $script:GOWatch=[pscustomobject]@{Elapsed=[pscustomobject]@{TotalSeconds=31}}
+    Denies { Get-GOCleanupTaskCount } 'OWNED_CLEANUP_TASK_BOUND'
+    Denies { Assert-GOCleanupFileStreams 'owned.ps1' } 'OWNED_CLEANUP_STREAMS'
+    $script:GOWatch=[Diagnostics.Stopwatch]::StartNew()
+
+    $owned=Join-Path ([IO.Path]::GetTempPath()) ('openknx-cleanup-owned-'+[Guid]::NewGuid().ToString('N'))
+    $null=[IO.Directory]::CreateDirectory($owned)
+    $rollback=Join-Path $owned 'rollback.ps1'
+    $script:pinChecked=0; $script:pinUnstable=$false; $script:mutateDirectory=$false
+    function Open-GOBoundedFile([string]$Path,[string]$Name,[long]$Minimum,[long]$Maximum,[string]$Hash) {
+        Assert-Test ($Name -ceq 'rollback.ps1' -and $Minimum -eq 282 -and $Maximum -eq 282 -and $Hash -ceq '5afb2a11ede0bbded19fa1687888af193eec5d853c2260e1ac38a04f2b1fe37a') 'FIXED_ROLLBACK_POLICY'
+        if ($script:mutateDirectory) { [IO.File]::WriteAllBytes((Join-Path ([IO.Path]::GetDirectoryName($Path)) 'extra.txt'),[byte[]]@(1)) }
+        return @{sha256=$Hash;stream=[IO.MemoryStream]::new()}
+    }
+    function Assert-GOPinnedFile($Pin) {
+        $script:pinChecked++
+        if ($script:pinUnstable) { throw 'INPUT_UNSTABLE' }
+    }
+    try {
+        Denies { Get-GOCleanupEntry $owned } 'OWNED_CLEANUP_ENTRIES'
+        [IO.File]::WriteAllBytes((Join-Path $owned 'other.ps1'),[byte[]]@(1))
+        Denies { Get-GOCleanupEntry $owned } 'OWNED_CLEANUP_ENTRY_NAME'
+        [IO.File]::Delete((Join-Path $owned 'other.ps1'))
+        $ignorable=Join-Path $owned ('roll'+[char]0x00ad+'back.ps1')
+        [IO.File]::WriteAllBytes($ignorable,[byte[]]@(1))
+        Denies { Get-GOCleanupEntry $owned } 'OWNED_CLEANUP_ENTRY_NAME'
+        [IO.File]::Delete($ignorable)
+        $null=[IO.Directory]::CreateDirectory($rollback)
+        Denies { Get-GOCleanupEntry $owned } 'PATH_KIND'
+        [IO.Directory]::Delete($rollback)
+        [IO.File]::WriteAllBytes($rollback,([byte[]]::new(282)))
+        Assert-Test ((Get-GOCleanupEntry $owned) -ceq $rollback) 'ONE_REGULAR_ENTRY'
+        $observed=Get-GOOwnedCleanup $owned
+        Assert-Test ($observed.Count -eq 7 -and $observed.location -ceq 'CommonApplicationData/OpenKNX-Temporary-Isolation-20261103/rollback.ps1' -and $observed.bytes -eq 282 -and $observed.sha256 -ceq '5afb2a11ede0bbded19fa1687888af193eec5d853c2260e1ac38a04f2b1fe37a' -and $observed.entries -eq 1 -and $observed.file_streams -eq 1 -and $observed.matching_tasks -eq 0 -and $observed.task_inventory_count -eq 1 -and $script:pinChecked -eq 1) 'EXACT_DISPOSITION_FIELDS'
+        $script:pinUnstable=$true; Denies { Get-GOOwnedCleanup $owned } 'INPUT_UNSTABLE'; $script:pinUnstable=$false
+        $script:mutateDirectory=$true; Denies { Get-GOOwnedCleanup $owned } 'OWNED_CLEANUP_ENTRIES'; $script:mutateDirectory=$false
+        [IO.File]::Delete((Join-Path $owned 'extra.txt'))
+        [IO.File]::WriteAllBytes((Join-Path $owned 'extra.txt'),[byte[]]@(1))
+        Denies { Get-GOCleanupEntry $owned } 'OWNED_CLEANUP_ENTRIES'
+    } finally { [IO.Directory]::Delete($owned,$true) }
+}
+
+# Exercise the production counted-hit loop with extra positive indicators. Its
+# inspection result is mocked here; the preceding fixtures test that inspection.
+& {
+    $script:GOWatch=[Diagnostics.Stopwatch]::StartNew()
+    $root=Join-Path ([IO.Path]::GetTempPath()) ('openknx-count-owned-'+[Guid]::NewGuid().ToString('N'))
+    $null=[IO.Directory]::CreateDirectory($root)
+    $null=[IO.Directory]::CreateDirectory((Join-Path $root 'OpenKNX-Temporary-Isolation-20261103'))
+    $null=[IO.Directory]::CreateDirectory((Join-Path $root 'ETS6'))
+    $script:cleanupCalls=0
+    function Get-GOOwnedCleanup([string]$Directory) {
+        $script:cleanupCalls++
+        return [ordered]@{fixture='OWNED_INSPECTION_RESULT'}
+    }
+    $rootFunction=@($functions | Where-Object {$_.Name -ceq 'Get-GORootInventory'})[0]
+    $loops=@($rootFunction.FindAll({param($node)$node -is [Management.Automation.Language.WhileStatementAst] -and $node.Extent.Text.Contains('Test-GOOwnedCleanupHit')},$true))
+    Assert-Test ($loops.Count -eq 1) 'COUNTED_HIT_LOOP_ONCE'
+    try {
+        foreach ($folder in @('CommonApplicationData','ProgramFiles')) {
+            $Counter=[ordered]@{examined=0;indicators=0;owned_cleanup=$null}; $count=0
+            $iterator=[IO.Directory]::EnumerateFileSystemEntries($root).GetEnumerator()
+            try { . ([scriptblock]::Create($loops[0].Extent.Text)) } finally { $iterator.Dispose() }
+            Assert-Test ($Counter.indicators -eq 2 -and $Counter.examined -eq 2) 'POSITIVE_AND_UNRELATED_HIT_PRESERVED'
+            Assert-Test (($null -ne $Counter.owned_cleanup) -eq ($folder -ceq 'CommonApplicationData')) 'DISPOSITION_BOUND_TO_COUNTED_ROOT'
+        }
+        Assert-Test ($script:cleanupCalls -eq 1) 'NO_UNRELATED_INSPECTION'
+        $folder='CommonApplicationData'; $count=0
+        $Counter=[ordered]@{examined=0;indicators=0;owned_cleanup=[ordered]@{fixture='ALREADY_SET'}}
+        $iterator=[IO.Directory]::EnumerateFileSystemEntries($root).GetEnumerator()
+        try { Denies { . ([scriptblock]::Create($loops[0].Extent.Text)) } 'OWNED_CLEANUP_DUPLICATE' } finally { $iterator.Dispose() }
+    } finally { [IO.Directory]::Delete($root,$true) }
 }
 
 # Parse-level wiring checks supplement, rather than replace, the policy fixtures.

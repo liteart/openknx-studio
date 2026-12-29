@@ -12,6 +12,10 @@ import sys
 
 PACKAGE = "cd5bbe33e8b13ba92d7575d33b3ca8f895589f5ec5d87706f847f997cddc3ec9"
 ASSEMBLY = "4507e7b0e1eb10fea9556f19dd8d34c5f9fcf3cd8efa79e891b13f2585d7cf8d"
+V1 = "openknx.guest-observation.v1"
+V2 = "openknx.guest-observation.v2"
+CLEANUP_LOCATION = "CommonApplicationData/OpenKNX-Temporary-Isolation-20261103/rollback.ps1"
+CLEANUP_SHA256 = "5afb2a11ede0bbded19fa1687888af193eec5d853c2260e1ac38a04f2b1fe37a"
 # Exact 45 pin events common to Task-012 runs dca012e12701 and dca012a13301.
 PIN_SET = "2168947963beb57d7cf739e3e67324c094b5ee596f7d21cf4ca4873a66f4be08"
 # Task-195 retains the first 43 events, including the private netstandard
@@ -127,6 +131,22 @@ def ticks(text):
     return seconds * 10000000 + int(text[20:27])
 
 
+def check_owned_cleanup(evidence):
+    """Account for one reviewed root hit. No other inventory may use this profile."""
+    fields(
+        evidence, "location sha256 bytes entries file_streams matching_tasks task_inventory_count"
+    )
+    require(
+        evidence["location"] == CLEANUP_LOCATION and evidence["sha256"] == CLEANUP_SHA256,
+        "cleanup_identity",
+    )
+    number(evidence["bytes"], 282, 282)
+    number(evidence["entries"], 1, 1)
+    number(evidence["file_streams"], 1, 1)
+    number(evidence["matching_tasks"], 0, 0)
+    number(evidence["task_inventory_count"], 1, 4096)
+
+
 def observation(data, run_id, phase):
     value = document(data)
     fields(
@@ -134,7 +154,7 @@ def observation(data, run_id, phase):
         "schema run_id phase started_utc finished_utc binding_sha256 windows_build netfx_release package assembly inventory indicator_total error_codes captures result scope",
     )
     require(
-        value["schema"] == "openknx.guest-observation.v1"
+        value["schema"] in (V1, V2)
         and value["scope"] == "LOCAL_READ_ONLY_NO_ISOLATION_OR_DCA_READINESS_CLAIM"
         and value["result"] == "EVIDENCE_ONLY"
         and value["phase"] == phase
@@ -156,21 +176,28 @@ def observation(data, run_id, phase):
     )
     inventory = value["inventory"]
     fields(inventory, " ".join(LIMITS))
-    number(value["indicator_total"], 0, 0)
+    accounted = 0
     for name, limits in LIMITS.items():
         row = inventory[name]
-        fields(
-            row,
-            "status examined indicators non_loopback up"
-            if name == "adapters"
-            else "status examined indicators",
-        )
+        keys = "status examined indicators"
+        if name == "adapters":
+            keys += " non_loopback up"
+        if name == "install_roots" and value["schema"] == V2:
+            keys += " owned_cleanup"
+        fields(row, keys)
         require(row["status"] == "OBSERVED", "incomplete")
         examined = number(row["examined"], *limits)
+        matches = 0
+        if name == "install_roots" and row.get("owned_cleanup") is not None:
+            check_owned_cleanup(row["owned_cleanup"])
+            # The seven roots themselves never count as positive indicators.
+            require(examined > limits[0], "root_count")
+            matches = 1
         if name == "adapters":
             number(row["non_loopback"], 0, examined)
             number(row["up"], 0, 0)
-        number(row["indicators"], 0, 0)
+        accounted += number(row["indicators"], matches, matches)
+    number(value["indicator_total"], accounted, accounted)
     return value
 
 
@@ -470,8 +497,16 @@ def compare(data, run_id, case):
         "captures",
     )
     require(
-        all(before[k] == after[k] for k in ("binding_sha256", "windows_build", "netfx_release")),
+        all(
+            before[k] == after[k]
+            for k in ("schema", "binding_sha256", "windows_build", "netfx_release")
+        ),
         "different_guest",
+    )
+    require(
+        before["inventory"]["install_roots"].get("owned_cleanup")
+        == after["inventory"]["install_roots"].get("owned_cleanup"),
+        "changed_cleanup",
     )
     expected_pins = host_pins(before["windows_build"], before["netfx_release"])
     start, finish = check_host(data["original"], case, expected_pins=expected_pins)
@@ -493,6 +528,7 @@ def compare(data, run_id, case):
         "case": case,
         "run_id": run_id,
         "host_pin_sha256": expected_pins,
+        "historical_cleanup_matches": before["indicator_total"],
         "external_isolation": "NOT_ESTABLISHED",
         "runtime_authorized": False,
         "receipt_sha256": {k: digest(data[k]) for k in FILES},
