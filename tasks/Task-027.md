@@ -817,3 +817,11 @@ from the property service. The same-account temporary listener admitted
 one operator under the selected lease. A separate decoy property listener
 remained untouched. The fixed installed replacement endpoint is still
 unavailable. No client connected to an installed service.
+
+### Passive observation recorder · 2026-12-29
+
+[Task-179](Task-179.md) adds the standalone opt-in recorder and
+demonstrates interruption, missing feedback and uncertain closure
+through the command. Evidence from the household still requires the
+approved download, fresh readback and verified route, actual button
+presses and independent physical load observations.
