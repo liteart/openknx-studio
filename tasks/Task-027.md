@@ -55,6 +55,7 @@ Prove the end-to-end KNXPROD-to-device chain on the approved reference device, w
 - [Task-171](Task-171.md) bounds each independent preflight read section and checks its closure.
 - [Task-172](Task-172.md) requires a separately qualified host for the replacement.
 - [Task-173](Task-173.md) provides typed passive observation for the functional test.
+- [Task-174](Task-174.md) checks command and feedback evidence for the functional test.
 
 **Required phase gate:** None; execute only satisfied prerequisites and approved lab actions.
 
