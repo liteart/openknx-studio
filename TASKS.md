@@ -1,6 +1,6 @@
 # Task Index
 
-This backlog contains **205 individually specified tasks**, numbered Task-001 through Task-205. Every task has its own Markdown file. IDs above Task-205 are unallocated.
+This backlog contains **206 individually specified tasks**, numbered Task-001 through Task-206. Every task has its own Markdown file. IDs above Task-206 are unallocated.
 
 All implementation/report statuses initially are **Not started**. This kit specifies work; it does not assert that tests, forks, code or releases already exist. Task dependencies and explicit phase-gate outcomes both govern readiness. A NO-GO report does not unlock the next stage.
 
@@ -17,7 +17,7 @@ Start with Task-001 through Task-004 and obtain the actual fixture/rights/enviro
 | Stage | Task IDs | Count | Gate |
 |---|---|---:|---|
 | PoCs and feasibility gate | Task-001 to Task-028 | 28 | Task-028 |
-| Additional PoC investigations, protocol work and test reliability | Task-139 to Task-149, Task-151 to Task-205 | 66 | No gate unlocked. Task-005 still governs provisioning |
+| Additional PoC investigations, protocol work and test reliability | Task-139 to Task-149, Task-151 to Task-206 | 67 | No gate unlocked. Task-005 still governs provisioning |
 | Alpha integration | Task-029 to Task-092 | 64 | Task-092 |
 | Beta functionality | Task-093 to Task-112 | 20 | Task-112 |
 | Release candidate | Task-113 to Task-125 | 13 | Task-125 |
@@ -267,6 +267,7 @@ Start with Task-001 through Task-004 and obtain the actual fixture/rights/enviro
 | [Task-203](tasks/Task-203.md) | Rehearse delayed operator input against the foreground deadline | knx-editor / temporary operator broker | Task-022, Task-026, Task-175, Task-182, Task-187, Task-190, Task-191, Task-194, Task-196, Task-197, Task-200 |
 | [Task-204](tasks/Task-204.md) | Witness a routed WPF availability denial in an owned fixture | knx-editor / DCA compatibility research | Task-009, Task-011, Task-012, Task-195, Task-201, Task-202 |
 | [Task-205](tasks/Task-205.md) | Check the original WPF availability query for side effects and suppressed failures | knx-editor / DCA compatibility research | Task-005, Task-006, Task-008, Task-012, Task-140, Task-142, Task-144, Task-201, Task-202, Task-204 |
+| [Task-206](tasks/Task-206.md) | Identify how the original MDT window selects its commissioning view | knx-editor / DCA compatibility research | Task-005, Task-006, Task-008, Task-012, Task-140, Task-142, Task-144, Task-201, Task-205 |
 
 ## Project identity and repository workflow
 
