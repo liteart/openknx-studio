@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Task ID | Task-162 |
-| Status | In review |
+| Status | Done |
 | Stage | PoC protocol capability qualification |
 | Component | knust-fork / management transport |
 | Dependencies | Task-151; related: Task-021, Task-160, Task-161 |
@@ -25,6 +25,28 @@ No hardware test, Secure activation or fork publication is included.
 
 ## Completion record
 
+### Technical acceptance — 2026-12-29
+
+The seven tests confirm that unknown routing, conservative router masks
+and missing bounds prevent extended use. The length conversion uses L+1 for
+the reconstructed buffer. The device stdout hash in
+`private/evidence/task162-device-capacity-20261113/` matches the record
+below. The observed 55 and 240 cannot establish a complete route minimum.
+The reviewed pure calculation meets the requested scope.
+
+The following checks passed on macOS arm64 with Rust 1.99.1 at local fork
+`f9f7354429387be3e899203431e57cc13fa4049c`, an ancestor of Task-021 revision
+`4cc15e1af93f5570fafc57676520f0441895b349`. The private log is
+`private/evidence/open-tasks-20261229/162.log`. The fork package was rebuilt in a private target directory. No device was contacted.
+
+```sh
+cargo test --locked --offline --no-default-features --test test_path_capacity
+cargo clippy --locked --offline --no-default-features --lib --test test_path_capacity -- -D warnings
+cargo fmt --all -- --check
+```
+
+### Earlier evidence
+
 Local unpublished fork commit `f9f7354429387be3e899203431e57cc13fa4049c`,
 based on `152e1f0f4a56be93babf361d9dd8672f31b1a900`, adds the bounded
 calculation without activating transport. Seven offline tests passed for
@@ -36,14 +58,14 @@ sources and the documented 14/15 terminology discrepancy are in
 `TASK162-PATH-CAPACITY.md` at the fork commit.
 
 Runtime route binding, long-frame session support, Windows, hardware and the
-complete download remain unqualified. Final acceptance is in review and the
+complete download remain unqualified. The local
 fork is not published.
 
 ### Device capacity observation — 2026-11-13
 
 Under the owner's read authorization, the coordinated `readonly_connected_property`
 example from local fork `f9441237b878b48c4423076044c50a80ec0f4202` ran once
-on macOS arm64 via `192.168.1.50:3671` to `1.1.231`. It checked mask `0705`
+on macOS arm64 using the privately recorded route. It checked mask `0705`
 and device object index 0/type 0, then read PID56 index 1, one two-byte value.
 The result `0x0037` is 55 in the Resources §4.3.7 unsigned big-endian format.
 Device cleanup was `LOCAL_NETWORK_CONFIRMED`; gateway cleanup was
