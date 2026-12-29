@@ -71,13 +71,16 @@ fn replacement_start() -> Readback<'static> {
     }
 }
 
+const TEST_EFFECTS: &str = "Synthetic temporary replacement. All former links are removed.\n";
+const TEST_RECOVERY: &str = "Synthetic manual restoration and verification.\n";
+
 fn replacement_scope() -> ProposalScope {
     ProposalScope {
         operation_id: [1; 16],
         gateway: "192.0.2.5:3671".parse().unwrap(),
         direct_line_confirmed: true,
-        effects_record_sha256: [2; 32],
-        recovery_record_sha256: [3; 32],
+        effects_record_sha256: Sha256::digest(TEST_EFFECTS.as_bytes()).into(),
+        recovery_record_sha256: Sha256::digest(TEST_RECOVERY.as_bytes()).into(),
         expires_at_utc_seconds: 150,
     }
 }

@@ -5,6 +5,7 @@ use knx_selected_product_parser::glass_lite_plan::{
     build,
 };
 use knx_selected_product_parser::{GlassLiteBinding, sha256};
+use sha2::{Digest, Sha256};
 use std::sync::atomic::AtomicBool;
 
 #[test]
@@ -16,6 +17,7 @@ fn proposal_errors_have_distinct_keys_and_fallbacks() {
         ProposalError::UnstableStart,
         ProposalError::AlreadyMatching,
         ProposalError::Changed,
+        ProposalError::Evidence,
         ProposalError::Readback(ReadbackError::Identity),
     ] {
         assert!(keys.insert(error.key()));
@@ -89,6 +91,51 @@ fn proposal_requires_a_stable_different_before_image_and_identical_operation() {
         expires_at_utc_seconds: 200,
     };
     let proposal = reviewed.propose_replacement(scope, &evidence, 100).unwrap();
+    let effects = "Temporary loss of blind control.\n";
+    let recovery = "Use the operator's current project.\nCheck the original links.\n";
+    let with_text = |effects: &str, recovery: &str| {
+        reviewed
+            .propose_replacement(
+                ProposalScope {
+                    effects_record_sha256: Sha256::digest(effects.as_bytes()).into(),
+                    recovery_record_sha256: Sha256::digest(recovery.as_bytes()).into(),
+                    ..scope
+                },
+                &evidence,
+                100,
+            )
+            .unwrap()
+    };
+    let bound = with_text(effects, recovery);
+    let view = bound.operator_review(effects, recovery).unwrap();
+    assert!(std::ptr::eq(view.proposal(), &bound));
+    assert!(view.effects() == effects && view.recovery() == recovery);
+    for (first, second) in [
+        (recovery, effects),
+        (effects.trim(), recovery),
+        (effects, recovery.trim()),
+    ] {
+        assert!(matches!(
+            bound.operator_review(first, second),
+            Err(ProposalError::Evidence)
+        ));
+    }
+    for invalid in ["", "  \n", "x\0", "a\u{202e}b", &"x".repeat(8193)] {
+        assert!(matches!(
+            with_text(invalid, recovery).operator_review(invalid, recovery),
+            Err(ProposalError::Evidence)
+        ));
+        assert!(matches!(
+            with_text(effects, invalid).operator_review(effects, invalid),
+            Err(ProposalError::Evidence)
+        ));
+    }
+    let limit = "x".repeat(8192);
+    assert!(
+        with_text(&limit, recovery)
+            .operator_review(&limit, recovery)
+            .is_ok()
+    );
     let record = proposal.private_record();
     assert_eq!(proposal.digest(), sha256(record.as_bytes()));
     assert!(record.ends_with(plan.preview()) && record.contains(plan.digest()));

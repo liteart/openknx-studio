@@ -2,11 +2,12 @@
 //! One fixed follow-up to the reviewed property operation. No IPC, device
 //! selection, installation, recovery decision or import of a stored grant.
 use super::{
-    Digest, DownloadProposal, Error, ProposalScope, Readback, RequestChallengeResponse, Reviewed,
+    Digest, Error, ProposalScope, Readback, RequestChallengeResponse, Reviewed,
     RootPasskeyVerifier, Sha256,
     step_journal::{self, StepJournal},
 };
 use crate::{assertion_store, enrollment_store, macos_config, root_passkey::unique_json};
+use knx_selected_product_parser::glass_lite_plan::OperatorReview;
 use nix::fcntl::{OFlag, openat};
 use nix::sys::stat::Mode;
 use serde::Deserialize;
@@ -142,7 +143,7 @@ pub(crate) struct Successor<'a> {
     directory: File,
     lock: File,
     verifier: RootPasskeyVerifier,
-    proposal: &'a DownloadProposal,
+    review: OperatorReview<'a>,
     pins: Pins,
 }
 
@@ -150,7 +151,7 @@ impl<'a> Successor<'a> {
     #[cfg(not(test))]
     pub(crate) fn begin(
         pins: Pins,
-        proposal: &'a DownloadProposal,
+        review: OperatorReview<'a>,
         now: u64,
     ) -> Result<(Self, RequestChallengeResponse), Error> {
         if nix::unistd::geteuid().as_raw() != 0 || nix::unistd::getegid().as_raw() != 0 {
@@ -162,44 +163,49 @@ impl<'a> Successor<'a> {
                 .ok_or(REJECT)?,
         )
         .map_err(|_| REJECT)?;
-        Self::start(parent, pins, proposal, now)
+        Self::start(parent, pins, review, now)
     }
 
     #[cfg(test)]
     pub(crate) fn synthetic(
         parent: &File,
         pins: Pins,
-        proposal: &'a DownloadProposal,
+        review: OperatorReview<'a>,
         now: u64,
     ) -> Result<(Self, RequestChallengeResponse), Error> {
         let m = parent.metadata().map_err(|_| REJECT)?;
         if !m.is_dir() || m.uid() != nix::unistd::geteuid().as_raw() || m.mode() & 0o7777 != 0o700 {
             return Err(REJECT);
         }
-        Self::start(parent.try_clone().map_err(|_| REJECT)?, pins, proposal, now)
+        Self::start(parent.try_clone().map_err(|_| REJECT)?, pins, review, now)
     }
 
     fn start(
         parent: File,
         pins: Pins,
-        proposal: &'a DownloadProposal,
+        review: OperatorReview<'a>,
         now: u64,
     ) -> Result<(Self, RequestChallengeResponse), Error> {
         let lock = enrollment_store::exclusive_store_lock(&parent).map_err(|_| REJECT)?;
         let directory = fresh(&parent)?;
         let mut verifier = load(&parent, pins, now)?;
-        let challenge = verifier.begin_replacement(proposal, now)?;
+        let challenge = verifier.begin_replacement(review.proposal(), now)?;
         Ok((
             Self {
                 parent,
                 directory,
                 lock,
                 verifier,
-                proposal,
+                review,
                 pins,
             },
             challenge,
         ))
+    }
+
+    /// Keep the exact verified records available through the ceremony.
+    pub(crate) fn review(&self) -> &OperatorReview<'a> {
+        &self.review
     }
 
     pub(crate) fn finish<'p>(
@@ -239,12 +245,13 @@ impl<'a> Successor<'a> {
         now: u64,
         interrupt: bool,
     ) -> Result<StepJournal<'p>, Error> {
-        self.proposal
+        let proposal = self.review.proposal();
+        proposal
             .recheck(reviewed, scope, before, now)
             .map_err(|_| Error::PlanMismatch)?;
         let witness = self
             .verifier
-            .store_replacement(self.proposal, response, now, |record| {
+            .store_replacement(proposal, response, now, |record| {
                 use assertion_store::Error as Store;
                 // Check again under the same lock after the operator interaction.
                 load(&self.parent, self.pins, now).map_err(|_| Store::ConfigurationChanged)?;

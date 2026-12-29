@@ -4,6 +4,7 @@ use super::{
 };
 use crate::sha256;
 use knust::protocol::IndividualAddress;
+use sha2::{Digest, Sha256};
 use std::net::SocketAddrV4;
 
 /// Protected configuration must supply these facts. Fingerprints reference
@@ -25,6 +26,8 @@ pub struct ProposalScope {
 pub struct DownloadProposal {
     record: String,
     digest: String,
+    effects: [u8; 32],
+    recovery: [u8; 32],
     expires_at_utc_seconds: u64,
 }
 
@@ -36,6 +39,7 @@ pub enum ProposalError {
     UnstableStart,
     AlreadyMatching,
     Changed,
+    Evidence,
 }
 impl ProposalError {
     pub fn key(self) -> &'static str {
@@ -46,6 +50,7 @@ impl ProposalError {
             Self::UnstableStart => "download_proposal.unstable_start",
             Self::AlreadyMatching => "download_proposal.already_matching",
             Self::Changed => "download_proposal.changed",
+            Self::Evidence => "download_proposal.evidence_invalid",
         }
     }
     pub fn english_fallback(self) -> &'static str {
@@ -56,6 +61,9 @@ impl ProposalError {
             Self::UnstableStart => "The selected replacement requires three loaded objects.",
             Self::AlreadyMatching => "The starting image already matches the planned result.",
             Self::Changed => "The current scope or starting image differs from the proposal.",
+            Self::Evidence => {
+                "The effects or recovery text is invalid or differs from the proposal."
+            }
         }
     }
 }
@@ -121,13 +129,64 @@ impl Reviewed<'_> {
         );
         Ok(DownloadProposal {
             digest: sha256(record.as_bytes()),
+            effects: scope.effects_record_sha256,
+            recovery: scope.recovery_record_sha256,
             expires_at_utc_seconds: scope.expires_at_utc_seconds,
             record,
         })
     }
 }
 
+/// Immutable private plain text for the operator. No grant, display or
+/// claim about the origin, completeness or accuracy of either record.
+pub struct OperatorReview<'a> {
+    proposal: &'a DownloadProposal,
+    effects: &'a str,
+    recovery: &'a str,
+}
+
+impl OperatorReview<'_> {
+    pub fn proposal(&self) -> &DownloadProposal {
+        self.proposal
+    }
+    pub fn effects(&self) -> &str {
+        self.effects
+    }
+    pub fn recovery(&self) -> &str {
+        self.recovery
+    }
+}
+
+// Permit LF, reject other control characters and explicit bidi controls.
+fn hidden_control(c: char) -> bool {
+    (c.is_control() && c != '\n')
+        || matches!(c, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+}
+
 impl DownloadProposal {
+    /// Match raw UTF-8 without line ending conversion or trimming. Render
+    /// the two fields separately as literal text, never as markup.
+    pub fn operator_review<'a>(
+        &'a self,
+        effects: &'a str,
+        recovery: &'a str,
+    ) -> Result<OperatorReview<'a>, ProposalError> {
+        for (text, expected) in [(effects, self.effects), (recovery, self.recovery)] {
+            if text.len() > 8192
+                || text.trim().is_empty()
+                || text.chars().any(hidden_control)
+                || <[u8; 32]>::from(Sha256::digest(text.as_bytes())) != expected
+            {
+                return Err(ProposalError::Evidence);
+            }
+        }
+        Ok(OperatorReview {
+            proposal: self,
+            effects,
+            recovery,
+        })
+    }
+
     pub fn expires_at_utc_seconds(&self) -> u64 {
         self.expires_at_utc_seconds
     }

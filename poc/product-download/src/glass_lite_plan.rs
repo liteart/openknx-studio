@@ -1,6 +1,6 @@
 //! Pure, offline Glass Lite plan. No connection, credential or execution capability.
 mod proposal;
-pub use proposal::{DownloadProposal, ProposalError, ProposalScope};
+pub use proposal::{DownloadProposal, OperatorReview, ProposalError, ProposalScope};
 mod readback;
 pub use readback::{
     Readback, ReadbackComparison, ReadbackError, ReadbackLoadState, ReadbackMismatch,

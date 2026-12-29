@@ -3,6 +3,14 @@
 use super::replacement::successor::{Pins, Successor};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 
+fn test_review(
+    proposal: &DownloadProposal,
+) -> knx_selected_product_parser::glass_lite_plan::OperatorReview<'_> {
+    proposal
+        .operator_review(TEST_EFFECTS, TEST_RECOVERY)
+        .unwrap()
+}
+
 struct SuccessorFixture {
     directory: tempfile::TempDir,
     parent: std::fs::File,
@@ -83,12 +91,17 @@ fn successor_carries_public_credential_and_holds_lock_until_journal_drop() {
     let scope = replacement_scope();
     let proposal = reviewed.propose_replacement(scope, &before, 100).unwrap();
     let (pending, challenge) =
-        Successor::synthetic(&fixture.parent, fixture.pins, &proposal, 100).unwrap();
+        Successor::synthetic(&fixture.parent, fixture.pins, test_review(&proposal), 100).unwrap();
     let old: serde_json::Value = serde_json::from_slice(&fixture.assertion).unwrap();
     let enrollment: serde_json::Value = serde_json::from_slice(&fixture.config).unwrap();
+    assert!(pending.review().effects() == TEST_EFFECTS);
+    assert!(pending.review().recovery() == TEST_RECOVERY);
+    assert!(std::ptr::eq(pending.review().proposal(), &proposal));
     assert!(pending.carries_credential(&old["credential"]));
     assert!(!pending.carries_credential(&enrollment["credential"]));
-    assert!(Successor::synthetic(&fixture.parent, fixture.pins, &proposal, 100).is_err());
+    assert!(
+        Successor::synthetic(&fixture.parent, fixture.pins, test_review(&proposal), 100).is_err()
+    );
     let response = sign(&mut fixture.authenticator, challenge);
     let journal = pending
         .finish(&response, &reviewed, scope, &before, 101)
@@ -114,7 +127,9 @@ fn successor_carries_public_credential_and_holds_lock_until_journal_drop() {
     fixture.unchanged();
     drop(journal);
     assert!(crate::enrollment_store::exclusive_store_lock(&fixture.parent).is_ok());
-    assert!(Successor::synthetic(&fixture.parent, fixture.pins, &proposal, 102).is_err());
+    assert!(
+        Successor::synthetic(&fixture.parent, fixture.pins, test_review(&proposal), 102).is_err()
+    );
 }
 
 #[test]
@@ -168,7 +183,10 @@ fn successor_rejects_wrong_pins_schema_credentials_configuration_and_links() {
             )
             .unwrap(),
         }
-        assert!(Successor::synthetic(&fixture.parent, fixture.pins, &proposal, 100).is_err());
+        assert!(
+            Successor::synthetic(&fixture.parent, fixture.pins, test_review(&proposal), 100)
+                .is_err()
+        );
     }
 }
 
@@ -184,7 +202,8 @@ fn successor_finish_rechecks_inputs_deadlines_and_rejects_replayed_property_asse
         let mut scope = replacement_scope();
         let proposal = reviewed.propose_replacement(scope, &before, 100).unwrap();
         let (pending, challenge) =
-            Successor::synthetic(&fixture.parent, fixture.pins, &proposal, 100).unwrap();
+            Successor::synthetic(&fixture.parent, fixture.pins, test_review(&proposal), 100)
+                .unwrap();
         let mut response = sign(&mut fixture.authenticator, challenge);
         let mut now = 101;
         match case {
@@ -239,7 +258,7 @@ fn successor_interrupted_reservation_is_retained_and_cannot_be_reopened() {
     let scope = replacement_scope();
     let proposal = reviewed.propose_replacement(scope, &before, 100).unwrap();
     let (pending, challenge) =
-        Successor::synthetic(&fixture.parent, fixture.pins, &proposal, 100).unwrap();
+        Successor::synthetic(&fixture.parent, fixture.pins, test_review(&proposal), 100).unwrap();
     let response = sign(&mut fixture.authenticator, challenge);
     assert!(
         pending
@@ -252,7 +271,9 @@ fn successor_interrupted_reservation_is_retained_and_cannot_be_reopened() {
         .join("replacement-execution/replacement-assertion.json");
     let retained = std::fs::read(&path).unwrap();
     assert!(retained.is_empty());
-    assert!(Successor::synthetic(&fixture.parent, fixture.pins, &proposal, 102).is_err());
+    assert!(
+        Successor::synthetic(&fixture.parent, fixture.pins, test_review(&proposal), 102).is_err()
+    );
     assert!(
         std::fs::read(path).unwrap() == retained,
         "reservation changed"

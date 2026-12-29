@@ -86,7 +86,8 @@ fn connected_peer_runs_only_on_loopback() {
         let proposal = reviewed.propose_replacement(scope, &before, now).unwrap();
         let mut fixture = SuccessorFixture::new();
         let (pending, challenge) =
-            Successor::synthetic(&fixture.parent, fixture.pins, &proposal, now).unwrap();
+            Successor::synthetic(&fixture.parent, fixture.pins, test_review(&proposal), now)
+                .unwrap();
         let response = sign(&mut fixture.authenticator, challenge);
         let journal = pending
             .finish(&response, &reviewed, scope, &before, now)
