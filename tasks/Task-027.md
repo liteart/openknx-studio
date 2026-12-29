@@ -58,6 +58,7 @@ Prove the end-to-end KNXPROD-to-device chain on the approved reference device, w
 - [Task-174](Task-174.md) checks command and feedback evidence for the functional test.
 - [Task-175](Task-175.md) checks remaining execution time before the first simulated unload.
 - [Task-176](Task-176.md) derives the two local records consumed by the replacement checker.
+- [Task-177](Task-177.md) builds a separately identified check-only candidate for local comparison.
 
 **Required phase gate:** None; execute only satisfied prerequisites and approved lab actions.
 
