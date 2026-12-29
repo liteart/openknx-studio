@@ -180,3 +180,24 @@ rollback or expiry, including monotonic expiration since challenge issuance,
 blocks the continuation. An observation or stored JSON cannot reconstruct
 the witness. This proof does not establish a live route lock, trusted display,
 device access or the origin and freshness of the measurements.
+
+## Step journal
+
+The temporary broker now consumes the witness directly into a synchronous
+journal. Its production constructor requires a fresh protected execution
+directory. The offline tests use a private temporary directory. Creation
+is exclusive and every record requires both file and directory sync. The
+header binds the exact proposal digest. A durable attempt precedes exposure
+of each ordered step. A typed observation must match before advancing.
+A received response is recorded even if cancellation or expiry intervenes.
+The journal bounds each record to 2 KiB and the whole file to 64 KiB.
+Byte payloads are compared directly and represented by length and digest
+in private evidence. Raw hardware evidence still requires separate capture.
+
+The fork performs basic restart, disconnect and retirement together.
+One intent covers indices 50 through 52. Even a matching outcome leaves
+index 53 pending. No journal record proves independent postconditions,
+restoration or a physical effect. A surviving partial file blocks reuse.
+There is no resume path. Keep journal I/O off the async executor. A real
+dispatcher must still own the route, enforce trusted time, check cancellation
+and collect qualified evidence for the connection and each operation.

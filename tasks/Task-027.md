@@ -217,3 +217,44 @@ installed service, live credential and physical tests were NOT RUN. The
 existing property service and its consumed record remain untouched.
 A fresh qualified host, durable step evidence, actual route checks, live
 approval and independent verification remain necessary.
+
+### Step evidence · 2026-12-29
+
+Editor `f69921437f5f90ecac8f02f491ff8324d70e81c8` replaces the temporary
+continuation with the [step journal](../docs/POC-C-DOWNLOAD-PLAN.md#step-journal).
+Same macOS, Rust, source locks, product and fork pins as above. Repeated the
+previous commands including `python3 -B experiments/task166-download-review/verify.py`
+and `rustfmt --edition 2024 --check experiments/task166-download-review/*.rs`.
+The temporary build, Clippy, 25 focused tests, nine standalone tests, one
+compile-fail doctest, 87 product tests, three simulated peer tests, exact
+preview comparison, scope and whitespace checks passed. Private logs use
+the `journal-` prefix. Initial compilation issues and test directory
+permissions were corrected. The test fixture now explicitly requires 0700.
+Independent static review passed for this bounded proof.
+
+The tests cover interrupted creation, links, persistence failures, invalid
+ordering, cancellation during a response, clock changes, wrong memory
+addresses or bytes and incomplete restart cleanup. Successful synthetic
+progression through 51 attempts leaves independent checks pending. No
+installed dispatcher, live assertion, route lock, raw device outcome or
+physical acceptance follows from these results.
+
+### First authorized hardware preflight · INCOMPLETE
+
+At the revision above the owner confirmed the commissioning path was free
+and the current ETS project was available for manual restoration. A single
+read-only run used the three pinned Task-165 examples, without write
+features. The private command was
+`python3 -IB private/evidence/task027-download-20261229/read_once.py --read-once`.
+Do not replay it. The private record `read-once/incomplete.json` preserves
+hashes of the individual observations. No installed approval store was used.
+
+The gateway capacity, serial, descriptor, application object and version,
+target capacity, manufacturer, selected PID78 value, clear Device Control
+and all three Loaded states matched. The first three spans were complete.
+The fourth timed out after 17 verified blocks (204 of 364 bytes). Device
+cleanup was UNKNOWN with a target disconnect, and the gateway confirmed
+closure. The run stopped before the fifth span. All 210 observed bytes
+matched their historical counterparts. This incomplete sample cannot be
+submitted to the full comparator. No write, authorization exchange, restart
+or automatic retry occurred. Physical TEST-001 and TEST-002 remain NOT RUN.
