@@ -586,3 +586,111 @@ Private logs under the Task-010 guest evidence directory
 | `013-wfp-selector.log` | `34fe0adb111c091f136298b891e8c7f7918b7e72173bd75c5796191821e4ec90` |
 | `013-wfp-strict.log` | `e7abbe8bca2a6095c618b95b2e1077a985f5bf60dd2fdc89b012bf6fb8ee76f4` |
 | `013-wfp-compare.log` | `b8cffdff8986b0fead4721efa3966cb1655f50e20ddecd830fe6d214254a35e5` |
+
+### Correlating supplementary application queries with a closed run · 2026-12-29
+
+[Optional offline comparison](../experiments/dca-constructor/TASK010-GUEST-OBSERVATION.md#optional-application-event-check-for-task-013)
+at `Warning: truncated output (original token count: 377)`, independently reviewed
+against `c80410c`. DR-004 remains open for an actual isolated
+session. No change to the original host, launcher or execution guard.
+
+On the same Windows development guest, two direct one-second idle
+queries per test image used the command above with redirected binary
+output. The system tool version was 10.0.26100.8457, SHA-256
+`b4fe2ea236ed6d360614a1502dc024adc9400d8ad2d1507e2b874e95629e73eb`.
+The first pair at 23:26:35 UTC checked that both responses contained
+only an empty XML element with its declaration and whitespace.
+Each response was 73 bytes with SHA-256
+`6b73aad5e89faa8083c1b8243864e33dc9e9413dd08e4e8d970d496c5692551c`.
+The repeat at 23:29:11 UTC retained only that exact empty response
+for the local fixture. Neither query started a capture or changed
+an auditing option. These were individual commands before the new
+script was built.
+
+- Local PASS on macOS 27.2.1 arm64, PowerShell 7.6.7, Python 3.14.6
+  and Rust 1.99.1. Initially all six new cases failed on the missing
+  profile. Seven focused Python cases including the final source
+  pin, 25 constructor tests in total, 78 PowerShell cases, 293
+  guest observation checks and the owned denial and route checks
+  passed. The workspace passed 58 tests plus the separate archived
+  check and 34 script tests. PSScriptAnalyzer was unavailable.
+- The private synthetic comparison reused the eleven serialized
+  [Task-010](Task-010.md#correlate-both-guest-control-records--2026-12-29)
+  fixture records. The macOS PowerShell serializer and local Python
+  consumer agreed on both 12-file examples. Only the changed image
+  was flagged. Two maximum-size opaque replies produced a 175,961-byte
+  document. The separate storage check exercised the exact output
+  lines on temporary Mac files. Two fresh writes succeeded. Existing
+  and competing files, a directory and two links were preserved.
+  Both valid cases, idle mode and three invalid invocations refused
+  on macOS. The first shell wrapper stopped on a reserved variable
+  before invoking the collector. The corrected wrapper ran all six.
+- **NOT RUN** on Windows for the new scripts. The transfer of the
+  three reviewed files was refused before copying. No positive WFP
+  event, original UI, isolated trial, attribution, traffic observation
+  or hardware operation was tested. Missing or empty evidence cannot
+  establish AC-001. A different response blocks interpretation pending
+  review. A path filter does not identify a particular process instance.
+
+The passive original view search cannot by itself satisfy AC-002.
+The read-only window uses the default two-argument execution context.
+Only the guarded direct SDK diagnostic constructs the explicit
+deny-only host. That diagnostic returns before the UI call and
+requires the direct probe as a caller. A first-chance exception in
+the UI or the presence of a tree cannot prove that the UI invoked
+the exact denied contract. Keep the direct diagnostic disabled.
+
+Use the [Task-010 test environment](Task-010.md#correlate-both-guest-control-records--2026-12-29)
+and the following commands. The private generator expects a fresh
+stage. The format check consumes its own synthetic output. The
+private `wfp_wire_check.py`, generated `Test-WfpWire.ps1` and
+`wfp_storage.py` have SHA-256 values
+`6f3ac9c332f80fa37e06001d56ab77e55adaf2fbdcdcdd41822cb961a7408ca4`,
+`8ddd142975ea6729ed16a5722d1b5444ee4d33765e6483c51480a7ab63ee8b71`
+and `75f87d48bb55479337373ca16791b92e86f6939c8cc4ba9c30467a7691bfa24b`.
+
+```sh
+set -euC
+umask 077
+D=experiments/dca-constructor
+G=private/evidence/task010-guest-20261229
+"$PWSH" -NoLogo -NoProfile -NonInteractive -File "$D/Test-GuestWfpObservation.ps1"
+python3 -IB -m unittest discover -s "$D" -p 'test_guest_wfp.py' -v
+ruff check "$D/audit_guest_run.py" "$D/test_guest_wfp.py"
+ruff format --check --line-length 100 "$D/audit_guest_run.py" "$D/test_guest_wfp.py"
+python3 -IB "$G/wfp_wire_check.py" --prepare
+"$PWSH" -NoLogo -NoProfile -NonInteractive -File "$G/wfp01/Test-WfpWire.ps1" > "$G/013-wfp-wire-local.log"
+python3 -IB "$G/wfp_wire_check.py" local
+python3 -IB "$G/wfp_storage.py"
+"$PWSH" -NoLogo -NoProfile -NonInteractive -File "$D/Test-HostBusDenial.ps1" -SelfTest
+"$PWSH" -NoLogo -NoProfile -NonInteractive -File "$D/Test-OwnedAvailabilityRoute.ps1" -SelfTest
+"$PWSH" -NoLogo -NoProfile -NonInteractive -File "$D/Test-GuestObservation.ps1"
+python3 -IB -m unittest discover -s "$D" -p 'test_*.py' -v
+git diff --exit-code -- "$D/ConstructorProbe.cs" "$D/ProbeLauncher.cs"
+git diff --check
+python3 -B scripts/check_project_scope.py
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked --offline -- -D warnings
+cargo test --workspace --locked --offline
+cargo test --locked --offline --test task020-guard archived_owner_transcript_matches_the_validated_plan -- --ignored
+python3 -B -m unittest discover -s scripts
+python3 -B scripts/check_project_scope.py
+rustfmt --edition 2024 --check --config skip_children=true "$PROOF"/*.rs
+ruff check "$PROOF"/{verify,verify_connected,foreground_build,test_foreground_build}.py
+rustfmt --edition 2024 --check --config skip_children=true experiments/task153-broker/src/service_upgrade.rs
+git diff --check
+```
+
+Private logs under the Task-010 guest evidence directory
+
+| File | SHA-256 |
+|---|---|
+| `013-wfp-bytes.log` | `e30cbfeaa779c79242ebc07ffe297afa7a07bb6b730b9ce3e8989a2c1473b744` |
+| `013-wfp-empty.log` | `6f0d7bfbee97c1122507ec7a114c8a7cc72b4b27a4ab7f7fcc39f7c9ce6ea9d6` |
+| `013-wfp-red.log` | `71e542fd3070ec3b1cdd2a7ccf4e7959013feab678e4ea531b5819c46ff9b9da` |
+| `013-wfp-local-all.log` | `e1a479c6870fd94afde1eadb549460f2438d00d399aa86c1a6f6a49a8efb71f1` |
+| `013-wfp-prepare.log` | `135af3b57334ea04626ddb020ec0062773af7546ee2fe358c7218ca345fce138` |
+| `013-wfp-wire-local.log` | `c8fcb92351965695b1c717d0aac3a92b3cfa9a17e72557d04cd573dcdb1b5f9a` |
+| `013-wfp-storage.log` | `a6a7dee694440f05b27fc2865d54d007976be3cf41ae42e3b9df11e3cd0877d0` |
+| `013-wfp-nonwindows-repeat.log` | `893f729131496e2da42ea0c6df7e84dabccf53e4360afcc82ea1513dfd4c9503` |
+| `013-wfp-project.log` | `7c66054db04cbc30c1f2c55319caa5e85ce960a70f49aba3cfe06bcc55beb569` |
