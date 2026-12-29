@@ -570,3 +570,47 @@ No original vendor code, real credential, installed service or hardware
 was exercised in this increment. The complete starting sample, verified
 firmware and device access settings, protected service and human approval
 are outstanding. TEST-001 and TEST-002 remain NOT RUN.
+
+### Complete read-only starting sample · 2026-12-29
+
+DR-001 observation PASS. The owner confirmed line availability for the
+selected target. Editor `1d75e3f610791eff862ec31f908fa8207f7dca23`,
+fork `a494c9e1d3c4fcf6ca27aa04cdf2f898380061f0`, macOS 27.2.1 arm64,
+Rust 1.99.1 and the [same product input](Task-168.md#technical-acceptance--2026-12-29).
+Verified the three read-only fork binaries, wrapper, ranges and comparator
+against the private pins. From `private/evidence/task027-download-20261229/`
+the one-time command was `python3 -IB read_short.py --one-short-sample`.
+Do not replay that command. The new run started at
+`2026-12-29T12:08:39.829568+00:00` and finished at
+`2026-12-29T12:09:13.943530+00:00`. It reused no earlier sample bytes.
+
+The gateway capacity, target descriptor, serial, manufacturer, application,
+target capacity and PID78 matched. Device Control was clear. All three
+objects were Loaded. The five selected spans were read in 13 independent
+sections of up to 96 bytes each. All 23 gateway sessions reported remote
+closure and all 22 device sessions reported local network confirmation.
+No device authorization, configuration write or restart was attempted.
+
+`python3 -IB review_short.py` verified order, identities, ranges and closure
+evidence and produced a private receipt. The Rust comparison returned
+`DifferentBefore` for all 868 bytes considered together. For an independent
+offline comparison, rebuilt the comparator from `compare_start.rs` against
+the current product library built with
+`cargo build --manifest-path poc/product-download/Cargo.toml --lib --locked --offline --no-default-features --message-format=json`
+from the editor root. `python3 -IB compare_short_history.py` reproduced
+the plan and both image digests. All 868 sampled bytes matched their
+positions in the pinned Task-158 historical trace.
+
+| Private evidence | SHA-256 |
+|---|---|
+| `short-pins.json` | `2944bbe5d0af1c1f396cbaeb4652ad802a0e79287d6c892e0731659e974b2242` |
+| `read-short/sequential-before.json` | `ce4f42c717789248f7137707e36301e9307fd91eb7b267609752489a0b20f48f` |
+| `compare_short_history.py` | `c14c4a3b78df5861ccfe55053913dd0a9cc202c28c2e109f4f4c4792aa527cbc` |
+
+These sequential observations cannot prove atomicity, long-session
+reliability, firmware, write access or restoration. Fresh route and
+identity checks, starting image comparison, firmware and access evidence,
+the qualified service and a new human approval remain necessary before
+dispatch. The first incomplete run remains separate. Physical download
+and independent functional verification (TEST-001 and TEST-002) remain
+NOT RUN.
