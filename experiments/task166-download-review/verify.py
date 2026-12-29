@@ -36,10 +36,12 @@ def copy_review_source(name, target):
     shutil.copyfile(path, target)
 
 
-def run(connected=False):
+def run(connected=False, *, terminal_only=False):
     if sys.platform != "darwin" or os.geteuid() == 0:
         raise SystemExit("Run unprivileged on macOS.")
-    if not os.environ.get("KNXPROD_GLASS_LITE_FIXTURE"):
+    if terminal_only and not connected:
+        raise ValueError("The terminal module belongs to the connected host.")
+    if not terminal_only and not os.environ.get("KNXPROD_GLASS_LITE_FIXTURE"):
         raise SystemExit("The registered private archive is required.")
     with tempfile.TemporaryDirectory(prefix="task166-") as work:
         base = Path(work)
@@ -132,7 +134,8 @@ def run(connected=False):
         lock = LOCK
         if connected:
             import verify_connected
-            allowed |= pinned_packages(verify_connected.configure(base, broker, journal))
+            allowed |= pinned_packages(verify_connected.configure(
+                base, broker, journal, terminal_only=terminal_only))
             lock = verify_connected.LOCK
 
         def cargo(*args):
@@ -149,7 +152,13 @@ def run(connected=False):
             raise ValueError(f"Unexpected combined lock digest {digest}")
         if connected:
             verify_connected.check_metadata(json.loads(result.stdout))
-            verify_connected.compile_peer(base)
+            verify_connected.stage_input(broker)
+            if not terminal_only:
+                verify_connected.compile_peer(base)
+        if terminal_only:
+            cargo("clippy", "--locked", "--offline", "--lib", "--tests", "--", "-D", "warnings")
+            cargo("test", "--locked", "--offline", "--lib", verify_connected.INPUT_TESTS)
+            return
         clients = ["--bin", "task169-replacement-review", "--bin", "task172-replacement-check", "--bin", "task176-prepare-review"]
         cargo("build", "--locked", "--offline", "--lib", *clients)
         cargo("clippy", "--locked", "--offline", "--lib", "--tests", *clients, "--", "-D", "warnings")
@@ -157,6 +166,8 @@ def run(connected=False):
               "root_passkey::replacement::step_journal::tests::",
               "root_passkey::replacement::step_journal::connected::sampling_tests::")
         cargo("test", "--locked", "--offline", "--lib", "operator_browser::review_browser::", "--", "--show-output")
+        if connected:
+            cargo("test", "--locked", "--offline", "--lib", verify_connected.INPUT_TESTS)
 
 
 if __name__ == "__main__":

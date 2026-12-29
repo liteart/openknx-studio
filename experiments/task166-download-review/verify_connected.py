@@ -5,13 +5,15 @@ from pathlib import Path
 import runpy
 import shutil
 import subprocess
+import sys
 
 import verify
 
 FORK = "a494c9e1d3c4fcf6ca27aa04cdf2f898380061f0"
 SIM = "2721cfe39a74a844e13b8a7d9b246f42233a2f24b11ceceaffe15ed8e1a45138"
 EXTENDED = "c77317c599ab0cfa91d37e34284e8e6af42702bc8bb196de8ca14fc07f6feecf"
-LOCK = "87418e0fdd733df28ae19df3a870a7fa50c01f0a8a2dc5258c1cb0d15449fd22"
+LOCK = "ed7acc4621f4af076a131c9429fc6356577178507dbb20d9b303edee13473f07"
+INPUT_TESTS = "operator_connection::review_channel::device_input::"
 
 
 def compile_peer(base):
@@ -62,7 +64,29 @@ def build_peer(base, key, digest):
     return output
 
 
-def configure(base, broker, journal):
+def configure_input_dependencies(broker):
+    # Only the private staging tree gets a terminal source and these features.
+    manifest = broker / "Cargo.toml"
+    text = manifest.read_text()
+    original = 'nix = { version = "=0.31.3", default-features = false, features = ["socket", "user", "fs"] }'
+    if text.splitlines().count(original) != 1:
+        raise ValueError("Unexpected broker terminal dependencies")
+    manifest.write_text(text.replace(original,
+        'nix = { version = "=0.31.3", default-features = false, '
+        'features = ["socket", "user", "fs", "term", "process", "signal"] }\n'
+        'zeroize = { version = "=1.9.1", default-features = false }'))
+
+
+def stage_input(broker):
+    channel = broker / "src/operator_connection/review_channel"
+    channel.mkdir()
+    for name in ("device_input.rs", "device_input_tests.rs"):
+        verify.copy_review_source(name, channel / name)
+    with channel.with_suffix(".rs").open("a") as source:
+        source.write("\nmod device_input;\n")
+
+
+def configure(base, broker, journal, *, terminal_only=False):
     fork = Path(os.environ["PLAN_FORK"]).resolve(strict=True)
     helper = runpy.run_path(str(verify.HERE.parent / "task020-guard/run_adapter_check.py"))
     git = helper["git_bytes"]
@@ -90,9 +114,14 @@ version = "=1.54.1"
 default-features = false
 features = ["rt", "net", "time"]
 """)
-    verify.copy_review_source("review_channel.rs", broker / "src/operator_connection/review_channel.rs")
+    configure_input_dependencies(broker)
     with (broker / "src/operator_connection.rs").open("a") as target:
         target.write("\n#[allow(dead_code)]\npub(crate) mod review_channel;\n")
+    if terminal_only:
+        # Only stage_input supplies the terminal module. No endpoint, network
+        # driver or executable path for either peer is needed in this build.
+        return pinned / "Cargo.lock"
+    verify.copy_review_source("review_channel.rs", broker / "src/operator_connection/review_channel.rs")
     verify.copy_review_source("review_endpoint.rs", broker / "src/macos_service/review_endpoint.rs")
     with (broker / "src/macos_service.rs").open("a") as target:
         target.write("\npub(crate) mod review_endpoint;\n")
@@ -161,7 +190,19 @@ def check_metadata(metadata):
     ids = [n["features"] for n in metadata["resolve"]["nodes"] if n["id"] == packages[0]["id"]]
     if ids != [["dpt", "experimental-management-writes"]]:
         raise ValueError("Unexpected fork features")
+    for name, version, expected in (
+        ("nix", "0.31.3", ["feature", "fs", "memoffset", "process", "signal", "socket", "term", "user"]),
+        ("zeroize", "1.9.1", ["alloc", "default", "serde", "zeroize_derive"]),
+    ):
+        selected = [p for p in metadata["packages"] if p["name"] == name and p["version"] == version]
+        if len(selected) != 1 or [
+            node["features"] for node in metadata["resolve"]["nodes"]
+            if node["id"] == selected[0]["id"]
+        ] != [expected]:
+            raise ValueError("Unexpected terminal dependency features")
 
 
 if __name__ == "__main__":
-    verify.run(connected=True)
+    if sys.argv[1:] not in ([], ["--terminal-only"]):
+        raise SystemExit("Expected no arguments or --terminal-only.")
+    verify.run(connected=True, terminal_only=bool(sys.argv[1:]))

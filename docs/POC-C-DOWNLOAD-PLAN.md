@@ -603,6 +603,56 @@ programming permission. Keep an abandoned socket and any associated
 records for reconciliation. Never select the property endpoint when
 the replacement endpoint is unavailable.
 
+### One foreground authorization input
+
+[Task-184](../tasks/Task-184.md) supplies a private input module for the
+dedicated macOS host. No shipped executable calls it. A later dispatcher
+must already have the locked physical selection and the single verified
+review, including successful receipt delivery. Terminal access establishes
+no human approval. Refuse a lost or expired review, a rehearsal, or any
+request without the qualified execution path. No key goes through the
+browser, IPC, MCP, arguments, environment, files or journal.
+
+Use a trusted foreground console dedicated to the operation. The selected
+notation is exactly eight ASCII hexadecimal digits for the unsigned
+32-bit value, with leading zeroes preserved, followed by Return. This
+is a host convention. It neither selects a key nor interprets the
+blank ETS field. A malformed line cannot be retried. The service gets
+one typed `AuthorizeRequest` from the pinned fork, only after restoration.
+The device can still refuse access. Do not log the request or its bytes.
+
+The reader opens only the controlling terminal. It verifies the foreground
+process group, disables and checks echo, discards pending input, then
+prompts. It observes cancellation and the earlier of the supplied
+monotonic deadline and a 30-second input limit. It stores at most eight
+digits and reads at most 256 bytes into fixed-size buffers. Invalid
+input stays hidden while the current line finishes. At the discard
+limit the reader waits for cancellation or expiry without further reads.
+It changes the calling thread's job-control signal mask temporarily.
+
+Restoration flushes pending input on both sides of the immediate settings
+change and compares the entire terminal state and original signal mask.
+The first macOS tests found a pending-input bit after restoring canonical
+mode. Apple's [XNU terminal implementation](https://github.com/apple-oss-distributions/xnu/blob/xnu-12377.1.9/bsd/kern/tty.c#L1313-L1345)
+and [input flush](https://github.com/apple-oss-distributions/xnu/blob/xnu-12377.1.9/bsd/kern/tty.c#L1778-L1785)
+explain the observed transition. The code checks exact equality after
+the final flush. A pre-existing pending-input bit prevents prompting.
+
+Fatal signals, process death or a lost terminal can interrupt cleanup.
+No time guarantee covers stalled operating-system calls. A changed or
+untrusted terminal, other observers, input injection and terminal
+recording are outside the protection of an echo flag. Clearing owned
+buffers cannot guarantee erasure of all copies in the system or fork.
+
+Run the terminal suite unprivileged on arm64 macOS with the same clean
+`PLAN_FORK` used for the connected rehearsal. The focused mode needs
+neither a manufacturer archive nor the two simulator trees. It uses owned
+pseudo-terminals with synthetic data and an injected foreground check.
+
+```sh
+python3 -B experiments/task166-download-review/verify_connected.py --terminal-only
+```
+
 ### One-use replacement browser
 
 [Task-169](../tasks/Task-169.md) builds a separate macOS client inside
