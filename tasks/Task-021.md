@@ -9,7 +9,7 @@ Add only the selected profile memory and load-state primitives
 | Field | Value |
 |---|---|
 | Task ID | Task-021 |
-| Status | In progress |
+| Status | Done |
 | Stage | PoC |
 | Priority within stage | P0 |
 | Component / Git project | knust-fork / low-level management |
@@ -37,9 +37,9 @@ Implement the generic low-level services required by the one chosen application 
 
 ## Acceptance Criteria
 
-- [ ] AC-001: Each required primitive has a deterministic simulator test and public typed API.
-- [ ] AC-002: Product-specific values occur only in private caller fixtures.
-- [ ] AC-003: Unsupported/ambiguous service behavior blocks the download PoC.
+- [x] AC-001: Each required primitive has a deterministic simulator test and public typed API.
+- [x] AC-002: Product-specific values occur only in private caller fixtures.
+- [x] AC-003: Unsupported/ambiguous service behavior blocks the download PoC.
 
 ## Dependencies to Other Tasks
 
@@ -82,7 +82,104 @@ See [RISKS-AND-INPUTS.md](../docs/RISKS-AND-INPUTS.md). Do not guess missing app
 
 ## Completion Record
 
-### ETS reference observation — 2026-11-13
+### Selected offline service set, 2026-12-29
+
+This result supersedes the earlier open service inventory below. [Task-158](Task-158.md)
+established the property-based path for the fixed Glass Lite reference using
+two controlled ETS recordings and a separate linked observation. The fork
+implements the generic primitives. [Task-026](Task-026.md) owns plan assembly,
+target checks, policy and order.
+
+| Field | Result |
+|---|---|
+| Implementation and report | Done for the offline primitive set. Tasks 004, 015, 016 and 018 were Done. No phase gate applies. |
+| Source | Local unpublished knust fork `aa07496bf517ad909a56acfe9fb45c914c28bc53` and `4cc15e1af93f5570fafc57676520f0441895b349` on `task/Task-021-profile-services`, based on `cff2be7d7a80097e51eb9ee498efbab3128b4c7e`. Editor evidence base `d4060d31d0e230f2e4eca907ab0ebe266300476e`. |
+| Evidence | Fork `TASK021-PROFILE-SERVICES.md` at that revision, the private checks below and the earlier simulator reports |
+| Technical outcome | AC-001 through AC-003 and TEST-001 through TEST-003 PASS for this scope |
+| Review | Independent loopback verification and critical source review PASS. No maintainer or gate approval implied. |
+| Limits | Windows, live gateway, hardware programming, real checksum verification and end-to-end download NOT RUN. No runtime editor dependency change or fork publication. |
+
+#### Required service coverage
+
+| Observation | Typed API and simulator evidence |
+|---|---|
+| Connected descriptor 0 and property queries | `ManagementSession` connect, read descriptor, read property and close. `PropertyValueRead` selects exact widths for PIDs 56, 11, 12, 78 and 14. A zero-count PID11 response fails as a remote error. It supplies no usable identity. |
+| Authorization | Feature-gated `AuthorizeRequest`, `ConnectedAuthorize` and `authorize` make one caller-selected request. Invalid replies, NAK, disconnect, cancellation, timeout and replay are covered. The numeric level alone grants no operation permission. |
+| Property-based load states | `LoadStateRead`, `LoadControlWrite` and `AdditionalLoadControlWrite` cover unload, start, absolute data, stack, task and complete. `ConnectedLoadControlWrite` returns the observed state. Defined intermediate and error states require explicit caller handling. |
+| Checksum control | Supplement G §2.3.1 and both recordings resolve the wire choice left open by the earlier investigation. Only absolute EEPROM data accepts `with_eeprom_checksum`. All four such allocations use it. RAM data and stack have clear attributes and absent payload. Completion supplies no client checksum. |
+| Verify Mode | Read Device Control, explicitly set bit 2 from the observed clear byte via `ConnectedPropertyWrite`, and require the exact echo. A mismatch stops the session. The caller must qualify the mode for the current connection. |
+| Memory | `MemoryRead` and `ConnectedMemoryWrite` cover standard blocks including denial, partial effect and lost reply. `ClassicMemoryWrite` and the in-memory extended cEMI peer exercise long classic requests with matching and mismatched verification data. The 52-byte case uses cEMI length 55. |
+| Basic restart and disconnect | `ConnectedBasicRestart` covers one attempt, transport acknowledgement, disconnect and retirement. An ACK supplies no proof of completed restart. |
+
+The simulator does not establish checksum validity, RAM initialization or
+device identity. The six-byte PID78 response remains distinct from the pinned
+ten-byte comparison input. No generic padding, truncation or fallback is
+allowed. No product layout, parser or profile table was added to the fork.
+Unknown identities, rights, load transitions, ranges or route capabilities
+must block execution. The connected memory path still rejects more than
+12 bytes. Larger classic blocks are qualified for offline representation and
+simulation only. [Task-163](Task-163.md) also excludes long-frame network
+dispatch. No splitting or alternate write is inferred.
+
+#### Reproduction and independent checks
+
+macOS 27.2.1 arm64, Rust 1.99.1 and Python 3.14.6. Use the fork report's
+exact locked offline commands. The selected runs passed 44 library tests,
+25 cEMI, memory and path tests, three feature-off compile-fail checks,
+16 management peer tests and 45 session tests. Formatting, focused Clippy
+with warnings denied in both configurations, DPT all-target compilation
+and whitespace checks passed. The sandbox denied the initial loopback bind.
+The permitted rerun used only owned IPv4 loopback peers. Secure remained off.
+
+For each Task-158 A/B recording the private caller used the checked XML
+fields and memory ranges to reproduce all 18 PID5 requests and state replies,
+19 memory requests and verification replies, descriptor, six property reads,
+the Verify Mode write and basic restart. Each run matched 45 exchanges plus
+restart, including the expected PID11 failure. Authorization was checked
+separately with synthetic data. No captured key was passed to the Rust checker.
+Replaying a failed identity observation offline conveys no permission to
+continue a real session.
+
+From the fork worktree with its private Cargo environment, set `E` to the
+absolute private evidence directory `task021-profile-services-20261229`
+and `CARGO_TARGET_DIR` to its `target-check` subdirectory.
+
+```sh
+cargo build --lib --locked --offline --no-default-features --features dpt
+rustc --edition 2024 "$E/compare.rs" --extern knust="$CARGO_TARGET_DIR/debug/libknust.rlib" -L dependency="$CARGO_TARGET_DIR/debug/deps" -o "$CARGO_TARGET_DIR/compare"
+python3 -I -B "$E/compare.py" "$CARGO_TARGET_DIR/compare"
+git diff --check
+```
+
+The comparison initially failed to compile at the base revision with E0599
+for the missing checksum selector. Both comparisons now pass. For TEST-003
+review the changed Rust files and run the following from the fork root.
+The search returned no matches. The editor's `python3 -B scripts/check_project_scope.py`
+and `git diff --check` passed.
+
+```sh
+git diff --name-only cff2be7 HEAD
+git grep -inE 'knxprod|mdt|glass[ _-]?lite|be-gtl|LdCtrl|ApplicationProgram|9bdb|d12f' -- src/protocol/{authorize,additional_load_control,cemi,mod}.rs src/transport/management_session{.rs,/authorize.rs} tests/test_management_session{.rs,/authorize.rs,/experimental_writes.rs} tests/test_classic_long_memory.rs
+```
+
+| Private input or checker | SHA-256 |
+|---|---|
+| Task-158 A capture | `203936870945afea3c0fa6beb1daf4225d579da64df8ef2091e7ee1d7004000a` |
+| Task-158 B capture | `142bf1e5e3ce5686185b92e7fc94566bdd5d1d080b6bf87ba18fc6e993559b1d` |
+| Task-158 `captured.py` | `c499a79f9c22750df12b57c9711fb75120871e759f0fa18ab83ebbcff237dc10` |
+| `compare.py` | `a1f14591a2c058f98c92bc0913003ad4e8ffb94c2752224771b932911c3e0816` |
+| `compare.rs` | `f547c14a228eaeb332b8e9d7e01768f638a53e54e623c8c294d9e06f52cfd3c9` |
+| Application Layer v02.01.01 text | `f2467f793bfb07f470bc823911099ce2ac841a986ff6cb3bb4eac0afee763517` |
+| Management Procedures v02.01.02 text | `9f7c205ad2e598aa0a2a0f3d3f06ec627353d784eb266500a6eae3e14b05715e` |
+| Resources v01.10.01 text | `d4edb0c46242843cd0e4e39d1767f0d420b86a34bc3b2a00d22e07c06a81ea1a` |
+
+Task-158 records the remaining archive, trace and Supplement G pins.
+
+### Historical evidence before Task-158
+
+The following observations and open questions describe the earlier revisions.
+
+#### ETS reference observation — 2026-11-13
 
 Simon authorized passive observation and reported that ETS completed a full
 download to the selected bench device successfully. A private NIC-level
@@ -134,8 +231,6 @@ hardware variant or fingerprint, nor resolve the load semantics below.
 | Technical outcome | Typed reads and opt-in one-attempt writes reject invalid replies and retain uncertainty. Verify-mode responses are distinguished from independent readback; target ACK without Verify Mode is explicitly unverified. Feature opt-in is not operation authorization |
 | Gate outcome, when applicable | Not evaluated |
 | Reviewer | Independent protocol and simulator reviews PASS for the bounded increments and partial-effect test; full task acceptance remains open |
-
-Update this record only with observed results. Follow the task-scoped branch/commit policy in [AGENTS.md](../AGENTS.md).
 
 The Glass Lite candidate's declared load sequence requires absolute data,
 stack and task allocation controls. Their generic codecs and opt-in
