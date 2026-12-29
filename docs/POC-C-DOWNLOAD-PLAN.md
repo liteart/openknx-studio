@@ -156,6 +156,16 @@ contents to the operator. A nonzero hash alone does not establish either
 record's validity. The temporary toggle replaces the existing bindings and
 receives no feedback. Manual ETS recovery is separate from execution.
 
+The successor ceremony requires `DownloadProposal::operator_review`
+with the actual effects and recovery text. Each record must be nonblank
+UTF-8 of at most 8192 bytes. LF is the only permitted control character.
+Explicit bidirectional formatting controls are rejected. The digest is
+checked over the exact bytes, including the final line ending. No trimming
+or normalization occurs. Keep the immutable `OperatorReview` together
+with its proposal and display each field separately as literal text.
+The caller must still verify completeness and accuracy and establish
+that the operator saw the material in a trusted session.
+
 `DownloadProposal::recheck` reconstructs the record, rejects expiry and
 requires byte-for-byte equality. Use an independently trusted clock and
 new observations. The comparison cannot establish freshness or authenticate

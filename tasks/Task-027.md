@@ -338,3 +338,26 @@ exercise this path. The installed property service remains unchanged.
 Before a live review, verify the protected predecessor evidence, current
 target and route, recovery source and operator-visible effects. A new
 qualified service and the real exact-plan ceremony are still required.
+
+### Bound review material · 2026-12-29
+
+Editor `758924d06e3cccc74f8fc37e1b65ef8b0f32087f`. On the same macOS arm64 host with Rust
+1.99.1 and the same input and dependency pins, repeated the
+[plan reproduction](../docs/POC-C-DOWNLOAD-PLAN.md#reproduction),
+[Task-166 checks](Task-166.md#technical-acceptance--2026-12-29) and
+[connected rehearsal](../docs/POC-C-DOWNLOAD-PLAN.md#connected-loopback-rehearsal).
+PASS for formatting, Clippy, 87 product tests, four in-memory peer tests,
+29 offline verification tests, 31 in the connected build including the
+offline cases, nine standalone tests and one compile-fail doctest.
+Independent static review, preview comparison, scope and whitespace checks passed. The private
+Task-027 and Task-166 logs use the `material-` prefix.
+The SHA-256 of `material-udp.log` is
+`b1328ed486d1e3a2a40045f853e81ab551f19511593935510ca2d5bf0521c8f7`.
+
+The successor requires a typed view of both exact records. Tests reject
+swapped, changed, blank, oversized or control-bearing inputs. A separate
+private offline rehearsal with `./draft_check` used the selected preview,
+draft review text, a synthetic starting image and a deliberately expired
+example scope. It accepted the text pair and rejected swapping and expiry.
+This confirms byte correspondence only. No new sample, protected display,
+human assertion, installed service or device execution was tested.
