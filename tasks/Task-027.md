@@ -1234,3 +1234,37 @@ timestamp and truncated pair. Private SHA-256 pins follow.
 | `ha_office_window.json` | `cb05a86ae26ddc3564677ac9ff508b7ac8d251774d9222fd23e84d791d1f359d` |
 | `check_ha_office_window.py` | `c69243f70e0cc71677b743ae5dd8945a704f3d02999548f1a5038ffa005f1b64` |
 | `ha-office-window.log` | `4b9c8061cffcc74e6c3b557ac9970d908cc3f30b8037e97aaa4d720cfc8355f5` |
+
+### Rejecting the recorded command sender offline · 2026-12-29
+
+PASS for a negative policy check at editor
+`7bb7612517a7226445f52f6a0bb805314258f450` with the clean Task-173 fork
+`7c444cb48a1960e967adb744180db5b35d0ea2ee`. On macOS arm64,
+Python 3.14.6 and Rust 1.99.1, set `OBS_FORK` to that local checkout
+and run `python3 -IB private/evidence/task027-download-20261229/check_ha_negative.py`.
+It checked the previous input pins and exported the pinned fork into
+a new temporary directory. The dependency graph selected only `dpt`.
+A private integration target appended one test to the unchanged
+`assessment.rs` policy. It ran the following from that export.
+
+```sh
+cargo test --locked --offline --no-default-features --features dpt --test task027_stored_negative -- --exact task027_stored_competing_indications_never_prove_a_button_press --test-threads=1
+```
+
+Each sequence used two adjacent command and feedback pairs from the
+stored records, with their indicated sources, groups, values and
+relative times. Both possible initial states were hypotheses. Completion,
+closure and absence of medium repetition were synthetic test inputs.
+The policy rejected every sequence for a source or group mismatch.
+The test separately confirmed that both groups and the feedback source
+matched and both command senders differed from the selected button.
+Unconfirmed observation and unconfirmed closure each produced their
+own refusal. This test never constructed public transport evidence.
+No tunnel, operator approval, live function or physical result was
+involved. TEST-001 and TEST-002 remain open.
+
+Private SHA-256 values for `check_ha_negative.py`, the temporary
+Rust target and `ha-negative.log` respectively are
+`c1054e43333a73c63bac6ca4d6b377bb8dbd87a73284ec4bb54d49c6df913676`,
+`06e01777b1df0e2ed74f3e291a2d671a9d2562e0435c17f40464e7e401dea3d0`
+and `6211f24dc20d11d0f955314b2147fdb5a556437519cbfbc3f7242f5797a63bd2`.
