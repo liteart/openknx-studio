@@ -8,6 +8,8 @@ names are recorded; the editor owner and remote are now resolved by the explicit
 [OpenKNX Studio decision](ADR-150-product-identity-and-github.md). Protocol-fork
 publication choices remain separate.
 
+[ADR-022](ADR-022-household-testing.md) records the owner’s approval for every test type on the household installation. The baseline pins that eligibility and the absence of any separate bench requirement.
+
 The [checker](../scripts/check_project_scope.py) pins the parsed TOML values,
 checks local Markdown destination paths and task identities, and requires one
 index row per task. It excludes hidden/build directories and nested Git repositories.

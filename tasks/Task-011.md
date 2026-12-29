@@ -46,7 +46,7 @@ Component contract: [DCA-REFERENCE-PRODUCT-STORE.md](../docs/DCA-REFERENCE-PRODU
 ## Dependencies to Other Tasks
 
 - [Task-009](Task-009.md): Accepted finite offline SDK compatibility surface. Task009 is Done at closure3eac1c233341f2811d409ccce49bf066775bffa8.
-- [Task-004](Task-004.md): Register reference artifacts and the isolated test bench. Required predecessor behavior/evidence must be accepted.
+- [Task-004](Task-004.md): Register reference artifacts and the test environment. Required predecessor behavior/evidence must be accepted.
 
 Ordering correction: [ADR-011](../docs/ADR-011-dca-context-before-ui.md). Exact
 original metadata proves the DALI UI requires one coherent SDK Device first.

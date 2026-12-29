@@ -1,15 +1,18 @@
-# Reference inputs and bench prerequisites
+# Reference inputs and hardware test prerequisites
 
 Task-004 registers input availability only. The authoritative development
 inventory is [reference-inputs.toml](../config/reference-inputs.toml). Every entry
 has an Available/Missing status, identity or explicit UNVERIFIED identity,
 acquisition owner role, source and evidence. Missing entries include a reason.
 Availability of a package does not establish product compatibility, SDK rights,
-bench qualification, a PoC PASS, or permission to operate a device.
+device qualification, a PoC PASS, or permission to operate a device.
 
 ## Available files
 
-The current inventory contains **5 Available files and 14 Missing prerequisites**.
+The current inventory contains **5 available files, 4 available qualifications
+and 10 missing prerequisites**. The qualification entries cover the selected
+Windows environment, private SDK route, household installation and the
+previously observed Task-020 property. Each entry retains its stated limits.
 The initial inventory contained 3 Available files and 16 Missing prerequisites;
 its accepted evidence is preserved below. The firmware follow-up registers two
 additional candidate files without qualifying a device or approving a write.
@@ -77,11 +80,11 @@ The current generic Firmware Update App is a distinct artifact and has not been
 substituted for this original package. No current-version, runtime-load, SDK
 compatibility, firmware/target match, non-secure profile, or rights certification
 is claimed. This bounded registration is not Task-006 or Task-109 implementation.
-`firmware-device` and all actual physical approval prerequisites remain Missing.
+`firmware-device` and approval for a firmware operation remain Missing.
 
 ## Missing inputs
 
-These 14 entries remain Missing. Their exact identity is UNVERIFIED; the
+These 10 entries remain Missing. Their exact identity is UNVERIFIED; the
 inventory does not invent a model, firmware, application ID, property, address,
 gateway endpoint, or approval. The manifest records each source and missing reason.
 
@@ -91,18 +94,14 @@ gateway endpoint, or approval. The manifest records each source and missing reas
 | `dali-device` | Physical DALI gateway identity and application | Project operator |
 | `dali-application-match` | Verified DCA/product/application/profile/target match | Project maintainer |
 | `simple-application-match` | Verified non-secure product/application/profile/target match | Project maintainer |
-| `knxnetip-gateway` | Exact gateway identity and isolated commissioning path | Project operator |
-| `isolated-bench` | Confirmed bench isolation, topology, target inventory and operator | Project operator |
-| `dali-gear` | Gear identities and isolated DALI test circuit | Project operator |
+| `knxnetip-gateway` | Gateway model, version and private commissioning route for new operations | Project operator |
+| `dali-gear` | Gear identities and approved circuit | Project operator |
 | `power-recovery` | Target-specific power, restoration and supported recovery procedure | Project operator |
-| `reversible-property` | Authoritative evidence for a bounded reversible property/read-back/restoration sequence | Project maintainer |
-| `human-write-grant` | Explicit human approval for the exact bench/target/operation | Project operator |
-| `clean-windows` | Selected ETS-free Windows host; Task-148 startup/constructor evidence; network isolation remains FAIL | Project operator |
-| `sdk-references-rights` | Selected SDK 6.4 identities and pinned compile route; ADR-005 owner assumption; no original DLL distribution | Project maintainer |
+| `human-write-grant` | Unused approval for the exact new plan, target and route | Project operator |
 | `firmware-device` | Exact supported firmware-update target and recovery evidence | Project operator |
 | `knxproj` | Permitted export/hash and expected project inventory | Project operator |
 
-An existing Windows ETS host was user-reported and its RDP UI showed ETS 6 Home
+At initial inventory time a Windows ETS host was user-reported and its RDP UI showed ETS 6 Home
 6.4.1 Build 8718. Subsequent automation reported `noWindowsAvailable`. Actual
 Windows OS, MSBuild and SDK inventories are NOT RUN. This observation establishes
 neither a clean Windows qualification environment nor a verified SDK reference
@@ -113,18 +112,20 @@ DALI archive is not their source. A device and application must be identified
 again for the actual experiment; a file hash or an earlier identity record
 cannot prove the current physical state.
 
-## Bench and permitted-write policy
+## Installation and permitted-write policy
 
-The repository's user-supplied [agent contract](../AGENTS.md) adopts offline,
-read-only defaults and requires a human grant before writes. **No actual bench
-or write grant exists in this inventory. All bus operations remain denied.**
-Task-004 performs no hardware operation and cannot approve one.
+[ADR-022](ADR-022-household-testing.md) registers the household installation
+as an eligible environment for all tests. Use `test-environment` in place
+of the retired `isolated-bench` key. No separate hardware setup is required.
+The [agent contract](../AGENTS.md) retains offline defaults. The available
+`reversible-property` record applies only to the documented Task-020 case.
+Neither entry grants access or renews a previous operation.
 
 Before a hardware experiment may begin its approved operation, its operator and
 reviewer must provide the [hardware authorization record](TEST-STRATEGY.md):
 
-1. Exact bench identity, confirmed isolation from household/live installations,
-   topology, target inventory and responsible human operator.
+1. Selected installation, route, affected devices, potential shared effects,
+   exclusive commissioning access and responsible human operator.
 2. Exact gateway/bus path and target hardware/application/firmware/profile
    identities; re-read the applicable identity immediately before operation.
 3. Authoritative property/range/payload and reversible old/new/read-back/restore
@@ -136,8 +137,7 @@ reviewer must provide the [hardware authorization record](TEST-STRATEGY.md):
    not grant that approval. The Rust backend must enforce approval for execution.
 
 PoC A begins with all bus requests denied. No missing input is waived by a
-successful inventory check. AC-003 concerns this policy before hardware-write
-work; actual bench approval remains Missing and no hardware-write task is started.
+successful inventory check. AC-003 concerns this policy before hardware writes.
 The coordinator/reviewer decides acceptance of the inventory task; this document
 does not approve a gate.
 
@@ -156,7 +156,8 @@ Run from the editor root with Python 3.11 or newer (`tomllib` is required):
 ```sh
 python3 scripts/check_reference_inputs.py
 python3 scripts/check_reference_inputs.py --require dali-dca dali-knxprod simple-knxprod
-python3 scripts/check_reference_inputs.py --require isolated-bench human-write-grant
+python3 scripts/check_reference_inputs.py --require test-environment reversible-property
+python3 scripts/check_reference_inputs.py --require test-environment human-write-grant
 python3 scripts/check_reference_inputs.py --require not-an-input
 python3 -m unittest discover -s scripts -p test_reference_inputs.py -v
 python3 scripts/check_project_scope.py

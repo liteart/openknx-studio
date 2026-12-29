@@ -23,7 +23,7 @@ Prove the reference DCA can perform its real discovery/identification workflow t
 ## Detailed Requirements
 
 - DR-001: Inventory the actual original UI/workflow and classify any side effects of discovery.
-- DR-002: Use the exact gateway/application/DCA versions and a known isolated DALI ballast inventory.
+- DR-002: Use the exact gateway/application/DCA versions and a verified inventory of every ballast affected on the selected DALI circuit.
 - DR-003: Obtain an operation grant for any addressing/commissioning effects; use only the mediated knust path.
 - DR-004: Compare discovered/identified devices against the physical inventory and record cancellation/error behavior.
 - DR-005: Keep DALI short addresses distinct from KNX individual/group addresses.
@@ -37,7 +37,7 @@ Prove the reference DCA can perform its real discovery/identification workflow t
 
 ## Acceptance Criteria
 
-- [ ] AC-001: The original DCA finds/identifies the expected bench devices without ETS.
+- [ ] AC-001: The original DCA finds/identifies the expected devices without ETS.
 - [ ] AC-002: No unsupported/extra target is modified and all effects are recorded.
 - [ ] AC-003: Capability status states which actions remain interactive.
 
@@ -47,7 +47,7 @@ Prove the reference DCA can perform its real discovery/identification workflow t
 - [Task-082](Task-082.md): Qualify original DCA lifecycle, state and mediated read integration. Required predecessor behavior/evidence must be accepted.
 - [Task-079](Task-079.md): Authorize interactive DCA operations and session effects. Required predecessor behavior/evidence must be accepted.
 - [Task-088](Task-088.md): Expose original DCA session tools with honest interaction status. Required predecessor behavior/evidence must be accepted.
-- [Task-004](Task-004.md): Register reference artifacts and the isolated test bench. Required predecessor behavior/evidence must be accepted.
+- [Task-004](Task-004.md): Register reference artifacts and the test environment. Required predecessor behavior/evidence must be accepted.
 
 **Required phase gate:** G-ALPHA = GO ([Task-092](Task-092.md)).
 
@@ -73,7 +73,7 @@ Contains explicit real-device qualification or execution-path tests. Physical wr
 
 ## Out of Scope
 
-No native DALI reimplementation, vendor web-UI substitute or discovery on a live installation.
+No native DALI reimplementation, vendor web-UI substitute or discovery beyond the approved circuit and effect scope.
 
 ## Risks and Blockers
 

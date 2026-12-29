@@ -45,7 +45,7 @@ identity = "UNVERIFIED: physical simple non-secure device, hardware/firmware/mas
 owner = "Project operator"
 source = "https://www.mdt.de/produkte/produktdetail/sensorik/binaereingaenge/binaereingang-be.html"
 evidence = "Vendor page lists BE-04000.02 as a candidate only; no physical identity or non-secure profile verified"
-missing_reason = "Operator has not selected and identified an actual isolated device"
+missing_reason = "The office switch is selected. Exact hardware and firmware qualification for the intended operation remains open."
 
 [[inputs]]
 id = "dali-device"
@@ -81,27 +81,26 @@ missing_reason = "No selected physical target or verified non-secure application
 id = "knxnetip-gateway"
 kind = "qualification"
 status = "Missing"
-identity = "UNVERIFIED: isolated KNXnet/IP gateway identity, version and bus path"
+identity = "UNVERIFIED: KNXnet/IP gateway model and version on the selected route"
 owner = "Project operator"
 source = "docs/TEST-STRATEGY.md hardware authorization record"
-evidence = "No gateway identity or approved isolated bus path supplied"
+evidence = "Tasks 017 and 161 record the selected household gateway lifecycle and capacity. The endpoint is private."
 missing_reason = "Operator must identify the selected gateway and exclusive commissioning path"
 
 [[inputs]]
-id = "isolated-bench"
+id = "test-environment"
 kind = "qualification"
-status = "Missing"
-identity = "UNVERIFIED: isolated bench identity, topology and operator"
+status = "Available"
+identity = "Owner-approved household installation"
 owner = "Project operator"
-source = "docs/TEST-STRATEGY.md hardware authorization record"
-evidence = "No actual bench isolation or target inventory verified"
-missing_reason = "Operator must document isolation from household/live installations and confirm the actual bench"
+source = "docs/ADR-022-household-testing.md"
+evidence = "Owner decision 2026-12-29 covers every test type. Device identity and individual operation approval are separate."
 
 [[inputs]]
 id = "dali-gear"
 kind = "qualification"
 status = "Missing"
-identity = "UNVERIFIED: DALI gear identities and isolated test circuit"
+identity = "UNVERIFIED: DALI gear identities and selected circuit"
 owner = "Project operator"
 source = "docs/RISKS-AND-INPUTS.md"
 evidence = "No DALI gear or test circuit inventory supplied"
@@ -120,22 +119,21 @@ missing_reason = "Exact hardware and target-specific safe recovery steps must be
 [[inputs]]
 id = "reversible-property"
 kind = "qualification"
-status = "Missing"
-identity = "UNVERIFIED: authoritative reversible property and bounded values"
+status = "Available"
+identity = "Task-020 reference only, object 0 PID 14 index 1, one byte 00 to 04 to 00"
 owner = "Project maintainer"
-source = "docs/TEST-STRATEGY.md hardware authorization record"
-evidence = "No writable property, address, payload or reversibility has been assumed"
-missing_reason = "Authoritative target/profile evidence must identify permitted reads, writes, read-back and restoration"
+source = "tasks/Task-020.md and docs/POC-B-DEVICE-MANAGEMENT.md"
+evidence = "Connected Verify Mode operation with owner-transcribed readback and restoration. Recheck eligibility and current value before any new operation."
 
 [[inputs]]
 id = "human-write-grant"
 kind = "qualification"
 status = "Missing"
-identity = "UNVERIFIED: explicit human grant for an exact bench, target and operation"
+identity = "UNVERIFIED: unused authorization for a new exact operation and target"
 owner = "Project operator"
 source = "AGENTS.md hardware and DCA safety; docs/TEST-STRATEGY.md"
 evidence = "Development and artifact acquisition authorization do not authorize bus operations"
-missing_reason = "Human bench/write approval with scope, identity, purpose and recovery evidence has not been provided"
+missing_reason = "The previous operation was single-use. A new write needs its own plan-bound grant."
 
 [[inputs]]
 id = "clean-windows"

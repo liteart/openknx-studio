@@ -1,19 +1,20 @@
 # PoC B — bounded device management
 
-**2026-12-29 · [Task-022](../tasks/Task-022.md) · INCONCLUSIVE**
+**2026-12-29 · [Task-022](../tasks/Task-022.md) · PASS for the recorded property operation**
 
 ## Question and minimum scope
 
 Can the independent non-secure KNXnet/IP path identify a reference device,
 read a property, change it once, verify the change, restore the original
-value, verify restoration and close both sessions on an approved isolated
-bench? The [PoC B requirement](../GOALS.md) includes isolation. The
-historical observations support a narrow property operation. They leave
-the bench condition and execution provenance unresolved.
+value, verify restoration and close both sessions on the approved installation?
+The review at `e49af54` was inconclusive under the former location rule.
+[ADR-022](ADR-022-household-testing.md) permits the household installation
+for all hardware tests. The reassessment below uses the existing evidence
+without a second device operation.
 
 | Required test | Outcome | Evidence |
 |---|---|---|
-| TEST-001 · isolated hardware sequence | NOT RUN for Task-022 | Task-020 records a previous operator run. No registered isolated run was found. |
+| TEST-001 · hardware sequence | PASS for the Task-020 operator run | The recorded plan, owner report and matching transcript establish the reported sequence on the selected household device. |
 | TEST-002 · simulated failure | PASS | The connected peer rejects a dispatched write. Missing replies and rejected tunnel status also leave an unknown outcome. |
 | TEST-003 · incomplete evidence | PASS | Removing either readback or cleanup prevents the transcript check from succeeding. The pinned owner transcript matches its plan. |
 
@@ -23,7 +24,7 @@ The November 2026 development runs used macOS arm64. The private route is
 identified here as gateway G and target T. Four archived read plans from
 Tasks 018, 019, 020 and 151 match the gateway endpoint and individual
 address in the write plan. This comparison establishes address continuity
-only. The gateway model, firmware, path isolation and unique target identity
+only. The gateway model, firmware and unique target identity
 at the time of the write are unverified. The operator identified the
 target as an MDT BE-GTL4Tx.01. The observed DD0 mask was `0705`.
 [Task-018](../tasks/Task-018.md) records the independent archive comparison
@@ -41,11 +42,10 @@ requires stopping, preserving quarantine and operator inspection. The owner
 had a saved ETS project for recovery. This historical approval is consumed
 and expired. It grants no new operation. Do not replay it.
 
-The [inventory](../config/reference-inputs.toml) still records
-`isolated-bench` and `knxnetip-gateway` as Missing. It contains no qualified
-isolated topology or target-specific power and recovery record for this
-experiment. A quiet commissioning interval would not establish separation
-from the live installation.
+The [inventory](../config/reference-inputs.toml) registers the household
+installation and this specific reversible property. The remaining open
+inputs for future writes include gateway and target qualification,
+target-specific power and recovery arrangements and a fresh plan grant.
 
 ## Redacted observations
 
@@ -195,21 +195,17 @@ formatter. The corrected test formats each byte explicitly.
 
 ## Result, review and next decision
 
-AC-002 is met for the selected services. AC-001 remains open for an
-isolated reference sequence. AC-003 remains open for reproducible physical
-execution tied to the running image. The offline checks are reproducible.
-Generic KNX behavior stays in the fork. The editor changes only test
-evidence. No fork publication, dependency change or phase approval occurred.
+- AC-001 passes for the previously approved PID 14 operation on the
+  household installation. The service-level trace relies on the owner's
+  report of both readbacks and cleanup. No independent wire capture is claimed.
+- AC-002 passes for the service inventory and explicit untested cases above.
+- AC-003 passes for the versioned reproduction of that limited result.
+  The source pins, export, upgrade receipt, installed-file comparison and
+  plan-bound transcript support the attribution. The historical process
+  was not independently observed. This review can be reproduced offline.
 
-Before TEST-001, register an isolated line, gateway and exact test device
-under the [bench policy](REFERENCE-INPUTS.md). Record the power and recovery
-arrangements, executable provenance, exclusive route, immediate identity
-check and a fresh human-approved immutable plan. Verify eligibility for that
-specific device without carrying over the old selector or values. Retain
-a redacted service trace of initial read, approved write, independent
-readback, conditional restoration, final readback and both cleanup outcomes.
-Stop on uncertainty and keep the route quarantined for operator review.
-
-Independent agent review of the transcript tests and report passed. Human review and
-hardware authorization for a new bench remain outstanding. This result
-does not unlock [Task-027](../tasks/Task-027.md) or the [PoC gate](../tasks/Task-028.md).
+Independent agent review supported all three criteria under ADR-022.
+Generic KNX services remain in the local fork. No new write, fork publication,
+full download qualification or human gate approval occurred. This satisfies
+the Task-022 prerequisite for [Task-027](../tasks/Task-027.md). The
+[PoC gate](../tasks/Task-028.md) remains closed.

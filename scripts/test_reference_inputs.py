@@ -45,9 +45,21 @@ class ReferenceInputChecks(unittest.TestCase):
     def test_complete_inventory_with_missing_inputs_is_not_qualification(self):
         self.write_manifest()
         self.assertEqual(validate(self.root), [])
-        errors = validate(self.root, ("isolated-bench", "human-write-grant"))
-        self.assertIn("isolated-bench: required input is Missing", errors)
+        errors = validate(self.root, ("test-environment", "human-write-grant"))
+        self.assertIn("test-environment: required input is Missing", errors)
         self.assertIn("human-write-grant: required input is Missing", errors)
+
+    def test_household_environment_does_not_grant_device_access(self):
+        environment = next(item for item in self.items if item["id"] == "test-environment")
+        environment.pop("missing_reason")
+        environment.update(status="Available", identity="Owner-approved household installation")
+        self.write_manifest()
+        self.assertEqual(validate(self.root, ("test-environment",)), [])
+        for required in ("human-write-grant", "simple-device", "power-recovery", "knxnetip-gateway"):
+            self.assertEqual(validate(self.root, ("test-environment", required)),
+                             [f"{required}: required input is Missing"])
+        self.assertEqual(validate(self.root, ("isolated-bench",)),
+                         ["isolated-bench: unknown required input"])
 
     def test_available_file_hash_and_size_are_checked(self):
         self.available_file()

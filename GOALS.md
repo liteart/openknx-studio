@@ -53,7 +53,9 @@ A manifest read or an assembly load alone is not success. Success requires UI in
 
 ### PoC B: minimum device management through the knust fork
 
-On an isolated, explicitly approved test bench, establish non-secure KNXnet/IP tunneling, read device identity and a selected property, perform one documented reversible property write, read it back, and restore the prior value. Add only the protocol operations needed by this test and the selected compiler profile. Do not guess writable property IDs or memory addresses.
+All project tests may use the household installation. No separate test bench is required at any stage. Follow [ADR-022](docs/ADR-022-household-testing.md) and the [operation approval rules](docs/TEST-STRATEGY.md).
+
+For an explicitly approved run, establish non-secure KNXnet/IP tunneling, read device identity and a selected property, perform one documented reversible property write, read it back, and restore the prior value. Add only the protocol operations needed by this test and the selected compiler profile. Do not guess writable property IDs or memory addresses.
 
 This proves a management path, not a full device download. A simulator cannot replace real-device evidence for this gate.
 
@@ -73,7 +75,7 @@ Each PoC produces PASS, FAIL, or INCONCLUSIVE with reproducible evidence. The co
 
 After the PoC gate, implement the modular Rust core, reusable product/configuration compiler, JSON/Git persistence with crash recovery, disposable cache, structured errors/localization, basic semantic graph, original Windows DCA host, and MCP workflows. Prove a complete create/configure/validate/approve/program/report flow for the initial supported device. Keep the original DCA window usable; its bus mediation must not leak protocol code into .NET.
 
-Alpha is a bench/testing release. It is not a recommendation for a live household or commercial installation. Unsupported products must be visible as unsupported, and destructive operations require explicit human authorization.
+Alpha is a testing release. It is not a recommendation for a live household or commercial installation. Unsupported products must be visible as unsupported, and destructive operations require explicit human authorization.
 
 ### Beta: documented use cases and portability
 

@@ -10,7 +10,7 @@ Record editor/fork/host commits, dependency/toolchain versions and features, ori
 
 ## Environment and authorization
 
-Record OS/architecture/runtime, interactive-session status, ETS absence checks, bench/gateway/device identity, network isolation, approved operation and human authorization. Keep secrets and identifying household content out of public evidence.
+Record OS/architecture/runtime, interactive-session status, ETS absence checks, installation, gateway and device identity, shared line effects, any required software isolation, approved operation and human authorization. Keep secrets and identifying household content out of public evidence.
 
 ## Reproduction
 

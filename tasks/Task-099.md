@@ -45,7 +45,7 @@ Define the exact exported project forms the first migration implementation will 
 
 - [Task-092](Task-092.md): Approve the alpha integration gate. Required predecessor behavior/evidence must be accepted.
 - [Task-044](Task-044.md): Harden KNXPROD archive and XML ingestion. Required predecessor behavior/evidence must be accepted.
-- [Task-004](Task-004.md): Register reference artifacts and the isolated test bench. Required predecessor behavior/evidence must be accepted.
+- [Task-004](Task-004.md): Register reference artifacts and the test environment. Required predecessor behavior/evidence must be accepted.
 
 **Required phase gate:** G-ALPHA = GO ([Task-092](Task-092.md)).
 

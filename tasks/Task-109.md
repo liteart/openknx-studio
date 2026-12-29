@@ -26,7 +26,7 @@ Establish the actual firmware-update case instead of assuming the supplied DALI 
 - DR-002: Inventory SDK/runtime/bus/bootloader dependencies and required authorization separately from application download.
 - DR-003: Verify whether the workflow requires KNX Secure or unavailable services; such a requirement blocks v1 rather than being bypassed.
 - DR-004: Record artifact rights/hashes and any online activation/download requirements.
-- DR-005: Define a safe bench procedure and expected version/configuration result before implementing an adapter.
+- DR-005: Define a safe target-specific procedure and expected version/configuration result before implementing an adapter.
 
 ## Non-functional Requirements
 
@@ -44,7 +44,7 @@ Establish the actual firmware-update case instead of assuming the supplied DALI 
 ## Dependencies to Other Tasks
 
 - [Task-092](Task-092.md): Approve the alpha integration gate. Required predecessor behavior/evidence must be accepted.
-- [Task-004](Task-004.md): Register reference artifacts and the isolated test bench. Required predecessor behavior/evidence must be accepted.
+- [Task-004](Task-004.md): Register reference artifacts and the test environment. Required predecessor behavior/evidence must be accepted.
 - [Task-005](Task-005.md): Resolve lawful DCA and SDK dependency provisioning. Required predecessor behavior/evidence must be accepted.
 - [Task-074](Task-074.md): Register and verify unchanged DCA packages. Required predecessor behavior/evidence must be accepted.
 - [Task-080](Task-080.md): Describe DCA capabilities and interaction requirements. Required predecessor behavior/evidence must be accepted.

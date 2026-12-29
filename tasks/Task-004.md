@@ -1,8 +1,8 @@
-# Task-004: Register reference artifacts and the isolated test bench
+# Task-004: Register reference artifacts and the test environment
 
 ## Subject
 
-Register reference artifacts and the isolated test bench
+Register reference artifacts and the test environment
 
 ## Metadata
 
@@ -23,7 +23,7 @@ Define the exact inputs and hardware needed for reproducible experiments, separa
 ## Detailed Requirements
 
 - DR-001: Record the supplied DALI archive name, byte size and SHA-256 from REFERENCE-DCA.md.
-- DR-002: Inventory the matching KNXPROD, one simple non-secure test device/application, gateway details, and an isolated bench; record verified identities for available inputs and explicit Missing status plus acquisition owner for the rest. This inventory can complete without acquiring every input; each consuming experiment remains blocked on its own missing prerequisites.
+- DR-002: Inventory the matching KNXPROD, one simple non-secure test device/application, gateway details, and the selected installation. Record verified identities for available inputs and explicit Missing status plus acquisition owner for the rest. This inventory can complete without acquiring every input; each consuming experiment remains blocked on its own missing prerequisites.
 - DR-003: Keep the firmware-update DCA/device/firmware requirement separate and mark it missing until supplied.
 - DR-004: Record power/recovery arrangements and permitted reversible properties from authoritative evidence.
 - DR-005: Keep private files outside public Git and maintain a redacted hash manifest.
@@ -39,7 +39,7 @@ Define the exact inputs and hardware needed for reproducible experiments, separa
 
 - [x] AC-001: Every PoC input has an Available/Missing status and exact identity.
 - [x] AC-002: No writable property/address or hardware model is guessed.
-- [x] AC-003: A human-approved bench/write policy exists before any hardware-write task is started.
+- [x] AC-003: A human-approved hardware test policy exists before any hardware-write task is started.
 
 ## Dependencies to Other Tasks
 
@@ -53,7 +53,7 @@ A completed report with FAIL/INCONCLUSIVE or a gate with NO-GO does not satisfy 
 ## Required Tests
 
 - TEST-001: Static: verify file hashes and manifest completeness.
-- TEST-002: Review: verify the bench qualification checklist, permitted-write policy and recorded Available/Missing statuses. Actual bench isolation and target identity must be confirmed by each hardware experiment before its first operation.
+- TEST-002: Review: verify the environment checklist, permitted-write policy and recorded Available/Missing statuses. The selected route, scope and target identity must be confirmed by each hardware experiment before its first operation.
 - TEST-003: Negative: missing input prevents the dependent experiment from reporting PASS.
 
 Use [TEST-STRATEGY.md](../docs/TEST-STRATEGY.md) and record the actual commands, source revisions, fixture hashes and outcomes. Do not replace a required hardware test with a simulator and keep the same claim.
@@ -77,11 +77,15 @@ No hardware writes, firmware flashing, or redistribution of inputs.
 The DALI .etsapp, two candidate KNXPROD files, separate original firmware-update
 DCA and one exact candidate firmware member file are Available privately with
 recorded hashes. Internal application matches, actual physical targets,
-non-secure profiles, isolated bench/recovery evidence, SDK rights/build references,
+non-secure profiles, installation and recovery evidence, SDK rights/build references,
 clean Windows qualification and actual firmware-device qualification remain Missing. The
 inventory can record these gaps; it cannot approve a hardware operation.
 
 See [RISKS-AND-INPUTS.md](../docs/RISKS-AND-INPUTS.md). Do not guess missing application IDs, protocol layouts, device properties, credentials, SDK rights or hardware outcomes.
+
+The [current inventory](../docs/REFERENCE-INPUTS.md) incorporates
+[ADR-022](../docs/ADR-022-household-testing.md). Earlier counts and location
+checks below apply only to their original review dates.
 
 ## Initial Completion Record
 

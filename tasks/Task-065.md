@@ -45,7 +45,7 @@ Establish a reproducible regression suite for the exact fork features used by v1
 
 - [Task-061](Task-061.md): Bound segmented property and memory transfers. Required predecessor behavior/evidence must be accepted.
 - [Task-062](Task-062.md): Enforce protocol session lifecycle and bounded failure behavior. Required predecessor behavior/evidence must be accepted.
-- [Task-063](Task-063.md): Qualify individual-address programming on the reference bench. Required predecessor behavior/evidence must be accepted.
+- [Task-063](Task-063.md): Qualify individual-address programming on the selected installation. Required predecessor behavior/evidence must be accepted.
 - [Task-064](Task-064.md): Expose bounded group monitoring and verified DPT helpers. Required predecessor behavior/evidence must be accepted.
 
 **Required phase gate:** G-POC = GO ([Task-028](Task-028.md)).

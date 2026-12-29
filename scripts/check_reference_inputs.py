@@ -21,7 +21,7 @@ INPUT_KINDS = {
     "dali-application-match": "qualification",
     "simple-application-match": "qualification",
     "knxnetip-gateway": "qualification",
-    "isolated-bench": "qualification",
+    "test-environment": "qualification",
     "dali-gear": "qualification",
     "power-recovery": "qualification",
     "reversible-property": "qualification",
@@ -156,7 +156,7 @@ def main() -> int:
     parser.add_argument("--require", nargs="+", default=[], metavar="INPUT_ID")
     args = parser.parse_args()
     errors = validate(args.root, tuple(args.require))
-    print("INPUT ONLY: no gate approval, bench qualification, or permission for bus operations")
+    print("INPUT ONLY: no gate approval, device qualification, or permission for bus operations")
     for error in errors:
         print(f"FAIL: {error}", file=sys.stderr)
     if errors:

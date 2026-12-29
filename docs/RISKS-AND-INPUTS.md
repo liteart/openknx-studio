@@ -10,14 +10,14 @@ Current local availability was checked on 2026-10-20 in Task-004. See the
 [reference inventory](REFERENCE-INPUTS.md) and
 [hash manifest](../config/reference-inputs.toml) for exact files, owners and
 Missing reasons. Package availability is separate from application matching,
-physical identity, bench approval and SDK rights.
+physical identity, operation approval and SDK rights.
 
 | Input | Current status | Needed by |
 |---|---|---|
 | `SCN-DA64x-04_MDT_DCA_v4_0_0_0.etsapp` | Available privately; current bytes/hash match historical static identity | PoC A and original DALI qualification |
 | Matching DALI KNXPROD/application | Candidate V40a package Available privately; internal application/DCA/device match UNVERIFIED | Accurate DCA device context, catalog/migration and gateway qualification |
 | Simple non-secure device and exact KNXPROD | Candidate BE V32a package Available privately; physical device, non-secure profile and application match Missing | PoCs B/C and initial ordinary download support |
-| Isolated KNXnet/IP gateway/test bench | No execution access supplied | All actual hardware results |
+| KNXnet/IP gateway and installation | [Household testing approved](ADR-022-household-testing.md). Verify the selected route and target for each operation | All actual hardware results |
 | Clean interactive Windows environment | Missing; existing ETS host UI observed, subsequent automation unavailable; OS/SDK inventory NOT RUN | Original DCA/SDK/runtime proofs |
 | Lawful SDK/dependency provisioning and rights | Not established | Independent original DCA host |
 | DALI gear inventory/test circuit | Not supplied | Actual discovery/group/scene/HCL/replacement testing |
@@ -25,7 +25,7 @@ physical identity, bench approval and SDK rights.
 | Supported KNXPROJ reference export and expected inventory | Not supplied | One-time migration tests |
 | Git remote owner/URLs and publication permission | Not supplied | External repository creation and later releases |
 | Qualified platform CI runners | Not established | Cross-platform execution evidence |
-| Power/recovery, authoritative reversible property and scoped human write grant | Missing; no property/address or actual write approval assumed | Before any hardware-write task |
+| Power/recovery, reversible property and scoped grant | Task-020 documents one property. Check power, recovery and approval for each new operation. | Before any hardware write |
 
 Missing input is a task blocker, not permission to invent an address, device type, update file, assembly dependency, application image or test result.
 

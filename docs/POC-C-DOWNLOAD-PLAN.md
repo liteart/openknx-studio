@@ -79,7 +79,7 @@ There is no automatic splitting or alternative transport on failure.
   even if the caller cancels. An ACK does not prove restart or application
   success. Before real recovery require independent re-identification,
   inspection of load state, a known recovery image and operator approval.
-  Real deployment also requires durable evidence, an isolated bench, an
+  Real deployment also requires durable evidence, an approved installation, an
   exact approved plan, fresh path qualification and independent verification
   of application status, startup timing and group behavior. This PoC does
   not implement those physical operations.

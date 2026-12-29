@@ -74,7 +74,7 @@ No routing, USB, RF, keys, application download, or editor-specific session poli
 
 ## Risks and Blockers
 
-Hardware connection evidence requires the registered lab gateway; offline success alone is not hardware qualification.
+Hardware connection evidence requires the selected gateway; offline success alone is not hardware qualification.
 Non-secure responses do not authenticate the peer or carry an attempt nonce;
 retargeted retained replies remain an acknowledged limitation under ADR-017.
 

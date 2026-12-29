@@ -1,8 +1,8 @@
-# Task-063: Qualify individual-address programming on the reference bench
+# Task-063: Qualify individual-address programming on the selected installation
 
 ## Subject
 
-Qualify individual-address programming on the reference bench
+Qualify individual-address programming on the selected installation
 
 ## Metadata
 
@@ -37,7 +37,7 @@ Provide and verify the low-level address programming path required for new suppo
 
 ## Acceptance Criteria
 
-- [ ] AC-001: The selected isolated target receives and verifies the approved individual address.
+- [ ] AC-001: The uniquely selected target receives and verifies the approved individual address.
 - [ ] AC-002: Ambiguous/colliding target selection produces no write.
 - [ ] AC-003: Support is scoped to the tested method and device capabilities.
 
@@ -45,7 +45,7 @@ Provide and verify the low-level address programming path required for new suppo
 
 - [Task-060](Task-060.md): Stabilize the fork public management API for the editor. Required predecessor behavior/evidence must be accepted.
 - [Task-062](Task-062.md): Enforce protocol session lifecycle and bounded failure behavior. Required predecessor behavior/evidence must be accepted.
-- [Task-004](Task-004.md): Register reference artifacts and the isolated test bench. Required predecessor behavior/evidence must be accepted.
+- [Task-004](Task-004.md): Register reference artifacts and the test environment. Required predecessor behavior/evidence must be accepted.
 
 **Required phase gate:** G-POC = GO ([Task-028](Task-028.md)).
 
@@ -75,7 +75,7 @@ No bulk addressing, Secure commissioning, serial-number method assumed for every
 
 ## Risks and Blockers
 
-Requires a supported documented address-programming method and explicit bench approval; some devices may lack stable pre-address identity.
+Requires a supported documented address-programming method and explicit operation approval; some devices may lack stable pre-address identity.
 
 See [RISKS-AND-INPUTS.md](../docs/RISKS-AND-INPUTS.md). Do not guess missing application IDs, protocol layouts, device properties, credentials, SDK rights or hardware outcomes.
 

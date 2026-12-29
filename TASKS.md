@@ -6,6 +6,8 @@ All implementation/report statuses initially are **Not started**. This kit speci
 
 Read [GOALS.md](GOALS.md), [AGENTS.md](AGENTS.md), [ROADMAP.md](docs/ROADMAP.md) and [RISKS-AND-INPUTS.md](docs/RISKS-AND-INPUTS.md) first. Functional/non-functional requirements, test cases, external blockers and completion records are inside each task.
 
+Under [ADR-022](docs/ADR-022-household-testing.md), every test may use the household installation. In all tasks a lab or bench means the selected test environment, including the home installation. An operation grant is still specific to the intended actions and targets.
+
 ## Starting order
 
 Start with Task-001 through Task-004 and obtain the actual fixture/rights/environment inputs. Original-DCA work, fork protocol work and the narrow product parser can proceed in parallel only once their individual dependencies are satisfied. Do not start Task-029 or other Alpha work until Task-028 explicitly records GO.
@@ -29,7 +31,7 @@ Start with Task-001 through Task-004 and obtain the actual fixture/rights/enviro
 | [Task-001](tasks/Task-001.md) | Establish the executable scope and decision baseline | knx-editor / documentation | None |
 | [Task-002](tasks/Task-002.md) | Create two isolated repositories and preserve licenses | knx-editor + knust-fork / repository setup | [Task-001](tasks/Task-001.md) |
 | [Task-003](tasks/Task-003.md) | Pin minimum PoC toolchains and verification commands | knx-editor + knust-fork / build tooling | [Task-002](tasks/Task-002.md) |
-| [Task-004](tasks/Task-004.md) | Register reference artifacts and the isolated test bench | knx-editor / private test fixtures | [Task-001](tasks/Task-001.md), [Task-002](tasks/Task-002.md) |
+| [Task-004](tasks/Task-004.md) | Register reference artifacts and the test environment | knx-editor / private test fixtures | [Task-001](tasks/Task-001.md), [Task-002](tasks/Task-002.md) |
 | [Task-005](tasks/Task-005.md) | Qualify owner-authorized DCA and SDK dependencies | knx-editor / dca-host dependency review | [Task-004](tasks/Task-004.md) |
 | [Task-006](tasks/Task-006.md) | Inspect the original MDT DCA package without executing it | knx-editor / poc/dca-inspect (Rust) | [Task-003](tasks/Task-003.md), [Task-004](tasks/Task-004.md) |
 | [Task-007](tasks/Task-007.md) | Build a minimum Windows STA DCA host shell | knx-editor / poc/dca-host (C#/.NET) | [Task-003](tasks/Task-003.md), [Task-005](tasks/Task-005.md) |
@@ -93,7 +95,7 @@ Start with Task-001 through Task-004 and obtain the actual fixture/rights/enviro
 | [Task-060](tasks/Task-060.md) | Stabilize the fork public management API for the editor | knust-fork / public API | [Task-015](tasks/Task-015.md), [Task-021](tasks/Task-021.md), [Task-028](tasks/Task-028.md) |
 | [Task-061](tasks/Task-061.md) | Bound segmented property and memory transfers | knust-fork / management transfers | [Task-060](tasks/Task-060.md), [Task-016](tasks/Task-016.md) |
 | [Task-062](tasks/Task-062.md) | Enforce protocol session lifecycle and bounded failure behavior | knust-fork / protocol sessions | [Task-060](tasks/Task-060.md), [Task-061](tasks/Task-061.md), [Task-017](tasks/Task-017.md) |
-| [Task-063](tasks/Task-063.md) | Qualify individual-address programming on the reference bench | knust-fork / individual address services | [Task-060](tasks/Task-060.md), [Task-062](tasks/Task-062.md), [Task-004](tasks/Task-004.md) |
+| [Task-063](tasks/Task-063.md) | Qualify individual-address programming on the selected installation | knust-fork / individual address services | [Task-060](tasks/Task-060.md), [Task-062](tasks/Task-062.md), [Task-004](tasks/Task-004.md) |
 | [Task-064](tasks/Task-064.md) | Expose bounded group monitoring and verified DPT helpers | knust-fork / monitoring and DPT API | [Task-060](tasks/Task-060.md), [Task-062](tasks/Task-062.md) |
 | [Task-065](tasks/Task-065.md) | Regression-test the non-secure protocol feature set | knust-fork / protocol qualification | [Task-061](tasks/Task-061.md), [Task-062](tasks/Task-062.md), [Task-063](tasks/Task-063.md), [Task-064](tasks/Task-064.md) |
 | [Task-066](tasks/Task-066.md) | Implement production device-image compilation | knx-editor / compiler | [Task-047](tasks/Task-047.md), [Task-048](tasks/Task-048.md), [Task-050](tasks/Task-050.md), [Task-051](tasks/Task-051.md), [Task-060](tasks/Task-060.md), [Task-024](tasks/Task-024.md), [Task-025](tasks/Task-025.md) |

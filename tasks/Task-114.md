@@ -55,7 +55,7 @@ A completed report with FAIL/INCONCLUSIVE or a gate with NO-GO does not satisfy 
 ## Required Tests
 
 - TEST-001: Clean environment: core on all OSes and original DCA on Windows.
-- TEST-002: Offline: disable external connectivity while retaining the approved lab path.
+- TEST-002: Offline: disable external connectivity while retaining the approved local path.
 - TEST-003: Negative: remove an explicitly required permitted dependency and check precise diagnostics.
 
 Use [TEST-STRATEGY.md](../docs/TEST-STRATEGY.md) and record the actual commands, source revisions, fixture hashes and outcomes. Do not replace a required hardware test with a simulator and keep the same claim.

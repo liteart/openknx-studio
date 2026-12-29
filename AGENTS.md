@@ -107,9 +107,9 @@ Database loss must be recoverable from durable files. Non-reconstructible deploy
 
 ## Hardware and DCA safety
 
-Default every new executable and test to offline/read-only. Before writes, require the explicit bench identity, gateway, target identity, device/application/profile, write allowlist, purpose, recovery steps, and human approval. Re-read identity immediately before a real operation. One commissioning session per selected gateway/bus path is the conservative v1 default; do not hide potential interference from other tools.
+Default every new executable and test to offline/read-only. The household installation is eligible for every test and acceptance gate under [ADR-022](docs/ADR-022-household-testing.md). Never require a separate test bench or line. Before writes, require the selected installation, gateway, target identity, device/application/profile, write allowlist, purpose, recovery steps, and human approval. Re-read identity immediately before a real operation. One commissioning session per selected gateway/bus path is the conservative v1 default; do not hide potential interference from other tools.
 
-Never program the live household as a default test. Never invent a reversible property, assume a read is entirely free of side effects, reset a device automatically, try speculative memory addresses, or interrupt firmware mid-write simply to demonstrate error handling. Use a lab recovery procedure approved for that specific hardware.
+Never program the live household as a default test. Never invent a reversible property, assume a read is entirely free of side effects, reset a device automatically, try speculative memory addresses, or interrupt firmware mid-write simply to demonstrate error handling. Use a recovery procedure approved for that specific hardware.
 
 Only exact, validated, immutable plans may execute. Approval is enforced by the Rust backend and cannot be granted by another agent-accessible MCP tool. No approval by filename, label, prompt instruction, or DCA button text alone. DCA-initiated operations need an explicit session/operation capability and the same lock, identity, and evidence discipline. If original vendor code can bypass the bridge and write directly, fail the compliance gate; do not pretend a separate process is a sandbox.
 

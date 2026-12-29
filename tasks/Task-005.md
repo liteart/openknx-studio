@@ -56,7 +56,7 @@ Following [ADR-005](../docs/ADR-005-owner-authorized-private-dependencies.md), u
 
 ## Dependencies to Other Tasks
 
-- [Task-004](Task-004.md): Register reference artifacts and the isolated test bench. Required predecessor behavior/evidence must be accepted.
+- [Task-004](Task-004.md): Register reference artifacts and the test environment. Required predecessor behavior/evidence must be accepted.
 
 **Required phase gate:** None; execute only satisfied prerequisites and approved lab actions.
 

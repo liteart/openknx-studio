@@ -28,6 +28,18 @@ class ProjectScopeChecks(unittest.TestCase):
     def test_current_baseline_and_navigation(self):
         self.assertEqual(validate(self.root), [])
 
+    def test_household_testing_policy_is_pinned(self):
+        text = self.scope.read_text()
+        for key, expected, other in (
+            ("household_allowed_for_all_hardware_tests", "true", "false"),
+            ("separate_test_bench_required", "false", "true"),
+        ):
+            with self.subTest(key=key):
+                policy = f"{key} = {expected}"
+                self.assertIn(policy, text)
+                self.scope.write_text(text.replace(policy, f"{key} = {other}"))
+                self.assertTrue(any("Scope baseline changed" in error for error in validate(self.root)))
+
     def test_secure_scope_drift_without_adr_is_rejected(self):
         self.scope.write_text(self.scope.read_text().replace(
             "knx_ip_secure = true", "knx_ip_secure = false"))

@@ -25,7 +25,7 @@ Audit the actual security boundary rather than relying on labels such as local o
 - DR-001: Document trust among agent, human operator, vendor worker, artifacts, Git remote, core and KNX network.
 - DR-002: Verify operator credentials cannot be used by the MCP principal and worker access cannot bypass required mediation in the qualified deployment.
 - DR-003: Test path injection, forged approval, replay, worker escalation and unsafe remote Git configuration.
-- DR-004: Explicitly state that non-secure KNX does not cryptographically authenticate the peer or protect bus traffic; restrict v1 qualification to a trusted isolated network.
+- DR-004: Explicitly state that non-secure KNX does not cryptographically authenticate the peer or protect bus traffic; restrict v1 qualification to a trusted network, including the owner-approved household network.
 - DR-005: Record residual risks and resolve release-blocking bypasses.
 
 ## Non-functional Requirements

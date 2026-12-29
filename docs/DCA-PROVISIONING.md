@@ -190,7 +190,7 @@ TypeSpec member parents, with additional dependencies unsupplied. These counts
 are unresolved compatibility evidence, not a proven incompatibility. Clean
 ETS-free Windows runtime closure and binding/activation behavior remain
 unverified. Task-003 and Task-006 Windows/Rust checks have PASS evidence; tooling
-availability is not a blocker. Hardware identity, isolated bus/network path,
+availability is not a blocker. Hardware identity, approved bus/network path,
 operation-specific human authorization, and recovery requirements remain under
 the existing hardware process and are not waived by ADR-005.
 

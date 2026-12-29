@@ -23,7 +23,7 @@ Prove the end-to-end KNXPROD-to-device chain on the approved reference device, w
 ## Detailed Requirements
 
 - DR-001: Start from a recorded different or unconfigured state, not an already matching configuration.
-- DR-002: Verify the exact target/application and operator-approved plan on an isolated bench before writing.
+- DR-002: Verify the exact target/application and operator-approved plan on the selected installation, including the household line, before writing.
 - DR-003: Execute solely through the knust fork; record raw outcome and postconditions without fabricated success.
 - DR-004: Verify available application/load status and at least one functional effect of the changed parameter/group association.
 - DR-005: Record a recovery procedure and final device state; keep ETS absent from the execution path.
@@ -45,7 +45,7 @@ Prove the end-to-end KNXPROD-to-device chain on the approved reference device, w
 
 - [Task-022](Task-022.md): Record PoC B hardware read-write evidence. Required predecessor behavior/evidence must be accepted.
 - [Task-026](Task-026.md): Assemble the minimum complete reference download plan. Required predecessor behavior/evidence must be accepted.
-- [Task-004](Task-004.md): Register reference artifacts and the isolated test bench. Required predecessor behavior/evidence must be accepted.
+- [Task-004](Task-004.md): Register reference artifacts and the test environment. Required predecessor behavior/evidence must be accepted.
 
 **Required phase gate:** None; execute only satisfied prerequisites and approved lab actions.
 
@@ -71,11 +71,11 @@ Contains explicit real-device qualification or execution-path tests. Physical wr
 
 ## Out of Scope
 
-No live household rollout, firmware update, DALI integration, or broad device compatibility claim.
+The household test is limited to the approved device and affected group bindings. No installation-wide rollout, firmware update, DALI integration, or broad device compatibility claim.
 
 ## Risks and Blockers
 
-Requires actual lab hardware, exact product input, protocol evidence and explicit write approval. No simulated-only substitute satisfies acceptance.
+Requires actual hardware, exact product input, protocol evidence and explicit write approval. No simulated-only substitute satisfies acceptance.
 
 See [RISKS-AND-INPUTS.md](../docs/RISKS-AND-INPUTS.md). Do not guess missing application IDs, protocol layouts, device properties, credentials, SDK rights or hardware outcomes.
 

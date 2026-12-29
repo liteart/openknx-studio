@@ -10,7 +10,7 @@ Exact source commits, feature flags, command/arguments, OS/architecture/runtime,
 
 ## Hardware authorization when applicable
 
-Isolated bench, gateway, physical target identity, product/application/mask/firmware, approved operation/ranges/artifacts, before-state, recovery procedure and human operator grant. No authorization means no write test.
+Selected installation (household permitted), route, shared effects, gateway, physical target identity, product/application/mask/firmware, approved operation/ranges/artifacts, before-state, recovery procedure and human operator grant. No authorization means no write test.
 
 ## Expected and actual result
 

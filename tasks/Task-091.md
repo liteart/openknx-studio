@@ -23,7 +23,7 @@ Demonstrate an integrated workflow from a clean project to verified device progr
 ## Detailed Requirements
 
 - DR-001: Use a scripted non-LLM MCP client to import the reference product, create/configure a device, bind a signal, validate, commit and compile.
-- DR-002: Require a real operator grant before the isolated hardware download and verify the functional result.
+- DR-002: Require a real operator grant before the selected hardware download and verify the functional result.
 - DR-003: Open the original Windows DCA through the session API and verify the qualified state path separately.
 - DR-004: Delete SQLite and reproduce inspection/history/status from durable files.
 - DR-005: Record all source/artifact revisions and identify manual UI actions.

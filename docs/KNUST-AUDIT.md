@@ -20,7 +20,7 @@ The reviewed fork audit documentation is committed at
 | Task-018 identity | Depends on Task-017; descriptor codecs and bool occupancy probe are not a full matched identity read |
 | Tasks-019/020 properties | Depend on simulator/identity and stated input/approval prerequisites; typed generic PropertyValue/PropertyDescription services are absent |
 | Task-021 memory/load | Depends on Tasks-015/016/018/004; typed device memory/restart/load-state services are absent; product layouts stay in the editor |
-| Task-022 physical PoC B | Remains dependent on Tasks-018 through 021, exact bench/target and separate recorded human operation grants |
+| Task-022 physical PoC B | Remains dependent on Tasks-018 through 021, exact route/target and separate recorded human operation grants |
 
 Any later code dependency must pin the tested, committed fork implementation
 revision after that fork change is reviewed; the audit source pin is not a
@@ -80,7 +80,7 @@ and selected memory/load-state behavior. The inherited tests use synthetic
 models, not independently verified management captures. No writable property,
 layout, identity, recovery behavior or timing guarantee is inferred. See
 [TEST-STRATEGY.md](TEST-STRATEGY.md), [ARCHITECTURE.md](ARCHITECTURE.md), and
-[REFERENCE-INPUTS.md](REFERENCE-INPUTS.md) for boundaries and missing bench inputs.
+[REFERENCE-INPUTS.md](REFERENCE-INPUTS.md) for boundaries and missing hardware inputs.
 
 Provisioning was limited to explicitly authorized locked packages from the
 official Cargo registry. Initial sandbox DNS/cache failures and an unfiltered

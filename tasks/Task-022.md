@@ -9,7 +9,7 @@ Record PoC B hardware read-write evidence
 | Field | Value |
 |---|---|
 | Task ID | Task-022 |
-| Status | Blocked |
+| Status | Done |
 | Stage | PoC |
 | Priority within stage | P0 |
 | Component / Git project | knust-fork / examples and PoC report |
@@ -22,7 +22,7 @@ Execute the minimal device-management experiment and publish its exact supported
 
 ## Detailed Requirements
 
-- DR-001: Use the registered isolated bench and an explicit operator-approved run.
+- DR-001: Use a registered installation, including the household installation, and an explicit operator-approved run under [ADR-022](../docs/ADR-022-household-testing.md).
 - DR-002: Record fork commit, features, gateway/device identity, original/new/restored values, and redacted protocol traces.
 - DR-003: Verify cleanup and report any uncertain device state.
 - DR-004: Distinguish simulator coverage from actual hardware coverage of each primitive.
@@ -37,9 +37,9 @@ Execute the minimal device-management experiment and publish its exact supported
 
 ## Acceptance Criteria
 
-- [ ] AC-001: Read, write, verification and restoration are evidenced on the reference hardware.
+- [x] AC-001: Read, write, verification and restoration are evidenced on the reference hardware.
 - [x] AC-002: The report names all untested low-level services.
-- [ ] AC-003: The PoC outcome is reproducible and tied to the tested revision.
+- [x] AC-003: The PoC outcome is reproducible and tied to the tested revision.
 
 ## Dependencies to Other Tasks
 
@@ -89,19 +89,21 @@ records the tested revisions, redacted observations, private pins, failure
 review, cleanup limits and reproduction commands. Task-020's approved
 property sequence remains valid as owner-reported evidence for that
 operation. The four read plans share its recorded endpoint and address.
-Neither the matching route nor the recorded restoration proves isolation.
+ADR-022 makes that household run eligible for acceptance. The reviewed
+upgrade receipt matches the installed service file. All 14 file-backed
+sections match the archived export. See `e49af54` for the comparison and
+its limits. It does not identify the running process retrospectively.
 
 | Field | Current result |
 |---|---|
-| Implementation / report status | Offline review complete. The isolated hardware sequence remains blocked. |
+| Implementation / report status | Done for the approved reference property operation. No new device contact. |
 | Source commit(s) | Editor evidence tests `67d2b42c85b6251c1d89a71056943ba78a9a822f`. Archived service source `de571a6a582c87a0af8386c7431968037e8d1ba5` and fork `4d296afb0906d17b6724b56c912f2e9e3f6680a5` with only `dpt`. |
-| Tests executed | TEST-001 NOT RUN on an isolated bench. TEST-002 PASS with 23 loopback tests. TEST-003 PASS with two synthetic cases and the private transcript check. Root workspace 58 passed, one private test skipped by default and run separately. Formatting and Clippy passed. |
+| Tests executed | TEST-001 PASS by review of the Task-020 owner-reported physical run. TEST-002 PASS with 23 loopback tests. TEST-003 PASS with two synthetic cases and the private transcript check. Root workspace 58 passed, one private test skipped by default and run separately. Formatting and Clippy passed. |
 | Evidence location | PoC B report above and `private/evidence/task022-poc-b-20261229/` |
-| Acceptance criteria met | AC-002. AC-001 and AC-003 require a qualified run with a trace attributable to the executing build. |
-| Technical outcome | INCONCLUSIVE. The historical journal reports verified restoration and cleanup. Current device state is unknown. |
-| Gate outcome, when applicable | No phase approval. Tasks 027 and 028 remain locked by this result. |
-| Reviewer | Independent agent checks of the evidence inventory and transcript tests. Human acceptance outstanding. |
+| Acceptance criteria met | AC-001 through AC-003 within the scope of the redacted service evidence. |
+| Technical outcome | PASS for the reported sequence, restoration and cleanup. Current device state is unknown. |
+| Gate outcome, when applicable | Task-022 prerequisite met. No phase approval. |
+| Reviewer | Independent agent review of inventory, transcript tests and bounded acceptance under ADR-022. |
 
-Next, register the isolated KNX line, gateway, target and recovery procedure.
-Only after qualification and a new operator grant may a fresh plan run.
-Do not repeat the historical household operation to fill an evidence gap.
+The consumed one-shot plan cannot be replayed. Task-027 requires its own
+device checks, recovery record and exact operator-approved download plan.

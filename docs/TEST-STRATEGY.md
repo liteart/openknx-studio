@@ -8,7 +8,7 @@
 | Unit/golden/property | Deterministic logic and known encoding/validation cases | Complete manufacturer/device behavior |
 | Simulator/fault injection | Modeled protocol states, failures, recovery and denial paths | Real gateway/device compliance or firmware compatibility |
 | Clean Windows execution | Original DCA/runtime/state behavior without ETS in that environment | Every DCA function or another package/version |
-| Real isolated hardware | A recorded operation on an exact identified device/version | General support for related products or permanent physical-state truth |
+| Real hardware on the selected installation | A recorded operation on an exact identified device/version | General support for related products or permanent physical-state truth |
 | Cross-platform execution | A package actually runs on its declared target | Other architectures/OS versions or original WPF execution there |
 
 Every report records PASS, FAIL, INCONCLUSIVE or NOT RUN, exact commands, source revisions, enabled features, fixture hashes, environment, reviewer/actor, output, and limitations. Store output hashes/locations rather than unsupported claims. A screenshot can prove that a UI rendered, not that its data was transferred correctly.
@@ -29,7 +29,9 @@ Effects: wrong/unknown target identity, expired/replayed/wrong-scope grant, MCP 
 
 ## Hardware authorization record
 
-Before writes, record the isolated bench, gateway, target hardware/application/firmware identity, approved operation/payload or bounded DCA purpose, permitted property/range, power/recovery plan and human operator. A generic instruction to run tests is not approval to change an unknown device.
+[ADR-022](ADR-022-household-testing.md) allows every test on the household installation. No separate test bench, supply, gateway or line is required. Hardware approval applies to the selected operation. Offline tests, including DCA denial tests, must preserve their offline behavior.
+
+Before writes, record the installation, gateway, target hardware/application/firmware identity, approved operation/payload or bounded DCA purpose, permitted property/range, power/recovery plan and human operator. Record the affected devices and any group, discovery or gateway effects. Coordinate one commissioning session per route, re-read the target identity immediately before dispatch and stop on any mismatch. Permission to use the installation does not expand the target list.
 
 Choose a genuinely documented reversible property for PoC B. Confirm old value, approved new value, read-back and restoration. Do not guess an available writable property. For application downloads, start from a different/unconfigured state and verify both available status/identity and a functional effect. For individual addressing, explicitly handle multiple responders/collisions and hardware lacking stable pre-address identity.
 

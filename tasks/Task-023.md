@@ -44,7 +44,7 @@ Extract only the product structures required for the chosen simple device/applic
 ## Dependencies to Other Tasks
 
 - [Task-003](Task-003.md): Pin minimum PoC toolchains and verification commands. Required predecessor behavior/evidence must be accepted.
-- [Task-004](Task-004.md): Register reference artifacts and the isolated test bench. Required predecessor behavior/evidence must be accepted.
+- [Task-004](Task-004.md): Register reference artifacts and the test environment. Required predecessor behavior/evidence must be accepted.
 
 **Required phase gate:** None; execute only satisfied prerequisites and approved lab actions.
 

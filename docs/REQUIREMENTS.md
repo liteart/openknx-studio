@@ -134,6 +134,8 @@ Pin product/DCA inputs by hash. Preserve non-reconstructible DCA state, immutabl
 
 Use exact target validation, scoped human approvals, locks, bounded operations, dry-runs, and truthful interrupted/unknown states. No Git action triggers a device write.
 
+[ADR-022](ADR-022-household-testing.md) permits all hardware tests and acceptance runs on the household installation. No separate bench is required. Record the affected devices and effects on the shared line before approval.
+
 ## R-023: Evidence-based compatibility
 
 **Authority:** Engineering baseline.
