@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! One independent After observation. No operation, grant or credential input.
+//! Separate continuous Before and sectional After observations. No credentials.
 #![forbid(unsafe_code)]
 mod acquire;
 mod evidence;
@@ -10,7 +10,7 @@ use evidence::{
 use knust::protocol::{GroupAddress, IndividualAddress, dpt::DptType};
 use knx_selected_product_parser::{
     GLASS_LITE_REGISTERED_SHA256, GlassLiteBinding,
-    glass_lite_plan::{Plan, Target, build},
+    glass_lite_plan::{Plan, ReadbackStage, Target, build},
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -32,19 +32,30 @@ const REPORT: &str = "switch-readback.jsonl";
 const MAX_INPUT: u64 = 4096;
 const MAX_LINE: usize = 16384;
 
-fn arguments(args: &[OsString]) -> Check<(bool, &str)> {
+fn arguments(args: &[OsString]) -> Check<(bool, ReadbackStage, &str)> {
     let [mode, pin] = args else {
         return Err(Refused);
     };
-    let contact = match mode.to_str() {
-        Some("--check-readback") => false,
-        Some("--readback-after") => true,
+    let (contact, stage) = match mode.to_str() {
+        Some("--check-readback") => (false, ReadbackStage::After),
+        Some("--readback-after") => (true, ReadbackStage::After),
+        Some("--check-before") => (false, ReadbackStage::Before),
+        Some("--measure-before") => (true, ReadbackStage::Before),
         _ => return Err(Refused),
     };
     Ok((
         contact,
+        stage,
         pin.to_str().filter(|value| digest(value)).ok_or(Refused)?,
     ))
+}
+
+// An absent field and an explicit null are distinct. A supplied
+// phase-specific field must have its exact type, even in the other mode.
+fn present<'de, T: Deserialize<'de>, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Option<T>, D::Error> {
+    T::deserialize(d).map(Some)
 }
 
 #[derive(Deserialize)]
@@ -58,14 +69,20 @@ struct Input {
     mask: u16,
     application: [u8; 5],
     secure_required: bool,
-    writer_retired: bool,
+    #[serde(default, deserialize_with = "present")]
+    writer_retired: Option<bool>,
+    #[serde(default, deserialize_with = "present")]
+    exclusive_commissioning_confirmed: Option<bool>,
     direct_line_confirmed: bool,
     plan_sha256: String,
-    download_receipt_sha256: String,
+    #[serde(default, deserialize_with = "present")]
+    download_receipt_sha256: Option<String>,
+    #[serde(default, deserialize_with = "present")]
+    before_image_sha256: Option<String>,
     expires_at_utc_seconds: u64,
 }
 impl Input {
-    fn parse(bytes: &[u8], pin: &str) -> Check<Self> {
+    fn parse(bytes: &[u8], pin: &str, stage: ReadbackStage) -> Check<Self> {
         if bytes.len() > MAX_INPUT as usize
             || bytes.iter().find(|b| !b.is_ascii_whitespace()) != Some(&b'{')
             || hash(bytes) != pin
@@ -74,9 +91,19 @@ impl Input {
         }
         let value: Self = serde_json::from_slice(bytes).map_err(|_| Refused)?;
         let ip = value.gateway.ip();
-        if value.schema != 1
-            || value.secure_required
-            || !value.writer_retired
+        let reference = match (
+            stage,
+            value.schema,
+            value.writer_retired,
+            value.exclusive_commissioning_confirmed,
+            value.download_receipt_sha256.as_deref(),
+            value.before_image_sha256.as_deref(),
+        ) {
+            (ReadbackStage::After, 1, Some(true), None, Some(receipt), None) => receipt,
+            (ReadbackStage::Before, 2, None, Some(true), None, Some(image)) => image,
+            _ => return Err(Refused),
+        };
+        if value.secure_required
             || !value.direct_line_confirmed
             || !(ip.is_private() || ip.is_loopback())
             || value.gateway.port() == 0
@@ -84,8 +111,8 @@ impl Input {
             || value.individual[2] == 0
             || value.group == [0; 3]
             || !digest(&value.plan_sha256)
-            || !digest(&value.download_receipt_sha256)
-            || value.plan_sha256 == value.download_receipt_sha256
+            || !digest(reference)
+            || value.plan_sha256 == reference
         {
             return Err(Refused);
         }
@@ -149,11 +176,39 @@ fn matches_plan(result: &Value, plan: &str) -> bool {
         })
 }
 
-fn run(args: &[OsString]) -> Check<Option<String>> {
-    let (contact, pin) = arguments(args)?;
+fn reproduced_before(result: &Value, input: &Input) -> bool {
+    result["outcome"] == "different_before"
+        && result["plan_sha256"] == input.plan_sha256
+        && result["planned_image_sha256"].as_str().is_some_and(digest)
+        && result["observed_image_sha256"] != result["planned_image_sha256"]
+        && input
+            .before_image_sha256
+            .as_deref()
+            .is_some_and(|pin| result["observed_image_sha256"] == pin)
+        && result["device_close"] == true
+        && result["gateway_close"] == true
+        && result["memory_reads"] == 76
+        && result["successful_memory_reads"] == 76
+        && result["sections"].as_array().is_some_and(|rows| {
+            rows.len() == 5
+                && rows
+                    .iter()
+                    .zip([1, 2, 3, 364, 498])
+                    .all(|(row, length)| row["length"] == length && row["actual_length"] == length)
+        })
+}
+
+enum Outcome {
+    Offline,
+    Measurement(String),
+    Readback(String),
+}
+
+fn run(args: &[OsString]) -> Check<Outcome> {
+    let (contact, stage, pin) = arguments(args)?;
     let parent = directory()?;
     let bytes = snapshot(&parent)?;
-    let input = Input::parse(&bytes, pin)?;
+    let input = Input::parse(&bytes, pin, stage)?;
     let start = Instant::now();
     let first = wall()?;
     let deadline = start.checked_add(input.budget(first)?).ok_or(Refused)?;
@@ -166,10 +221,11 @@ fn run(args: &[OsString]) -> Check<Option<String>> {
             && archive(&parent).is_ok_and(|data| data == product)
     };
     if !contact {
-        if !stable() || wall()? < first || Instant::now() >= deadline {
+        let now = wall()?;
+        if !stable() || now < first || input.budget(now).is_err() || Instant::now() >= deadline {
             return Err(Refused);
         }
-        return Ok(None);
+        return Ok(Outcome::Offline);
     }
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -189,8 +245,18 @@ fn run(args: &[OsString]) -> Check<Option<String>> {
         requested.store(true, Ordering::Release);
     });
     let mut report = reserve(&parent)?;
-    let scope = json!({"schema":1,"input_sha256":pin,"plan_sha256":input.plan_sha256,
-        "download_receipt_sha256":input.download_receipt_sha256,"expires_at_utc_seconds":input.expires_at_utc_seconds});
+    let mut scope = json!({"schema":input.schema,"input_sha256":pin,"plan_sha256":input.plan_sha256,
+        "expires_at_utc_seconds":input.expires_at_utc_seconds});
+    match stage {
+        ReadbackStage::Before => {
+            scope["purpose"] = json!("continuous_before");
+            scope["before_image_sha256"] = json!(input.before_image_sha256);
+        }
+        ReadbackStage::After => {
+            scope["purpose"] = json!("sectional_after");
+            scope["download_receipt_sha256"] = json!(input.download_receipt_sha256);
+        }
+    }
     let intent = record(
         &parent,
         &mut report,
@@ -202,7 +268,11 @@ fn run(args: &[OsString]) -> Check<Option<String>> {
         && wall().is_ok_and(|now| now >= first && input.budget(now).is_ok())
         && deadline.saturating_duration_since(Instant::now()) > Duration::from_secs(90);
     let mut result = if ready {
-        acquire::acquire(
+        let observe = match stage {
+            ReadbackStage::Before => acquire::measure_before,
+            ReadbackStage::After => acquire::acquire,
+        };
+        observe(
             &rt,
             input.gateway,
             target,
@@ -220,31 +290,48 @@ fn run(args: &[OsString]) -> Check<Option<String>> {
     let finished = wall().ok();
     let timely = Instant::now() < deadline
         && finished.is_some_and(|now| now >= first && now.as_secs() < input.expires_at_utc_seconds);
-    let verified =
-        ready && unchanged && !cancelled && timely && matches_plan(&result, &input.plan_sha256);
+    let verified = ready
+        && unchanged
+        && !cancelled
+        && timely
+        && match stage {
+            ReadbackStage::After => matches_plan(&result, &input.plan_sha256),
+            ReadbackStage::Before => reproduced_before(&result, &input),
+        };
     result["event"] = json!("terminal");
     result["scope"] = scope;
     result["finished_utc_seconds"] = json!(finished.map(|time| time.as_secs()));
     result["stable_inputs"] = json!(unchanged);
     result["cancelled"] = json!(cancelled);
     result["within_deadline"] = json!(timely);
-    result["verified_match"] = json!(verified);
+    result["verified_match"] = json!(stage == ReadbackStage::After && verified);
+    if stage == ReadbackStage::Before {
+        result["baseline_reproduced"] = json!(verified);
+        result["write_timing_qualified"] = json!(false);
+        result["authorization_attempted"] = json!(false);
+    }
     result["physical_success"] = json!(false);
     result["download_verified"] = json!(false);
     let complete = record(&parent, &mut report, &intent, result)?;
     if !verified {
         return Err(Refused);
     }
-    Ok(Some(hash(&complete)))
+    Ok(match stage {
+        ReadbackStage::Before => Outcome::Measurement(hash(&complete)),
+        ReadbackStage::After => Outcome::Readback(hash(&complete)),
+    })
 }
 
 fn main() {
     let args = std::env::args_os().skip(1).take(3).collect::<Vec<_>>();
     match run(&args) {
-        Ok(Some(pin)) => {
+        Ok(Outcome::Measurement(pin)) => {
+            let _ = writeln!(std::io::stdout(), "measurement_sha256={pin}");
+        }
+        Ok(Outcome::Readback(pin)) => {
             let _ = writeln!(std::io::stdout(), "readback_sha256={pin}");
         }
-        Ok(None) => {
+        Ok(Outcome::Offline) => {
             let _ = writeln!(
                 std::io::stdout(),
                 "postcheck.offline: Local inputs matched. No tunnel opened."
@@ -271,7 +358,7 @@ mod tests {
     }
     fn parse(value: Value) -> Check<Input> {
         let bytes = serde_json::to_vec(&value).unwrap();
-        Input::parse(&bytes, &hash(&bytes))
+        Input::parse(&bytes, &hash(&bytes), ReadbackStage::After)
     }
     #[test]
     fn requires_exact_mode_and_private_pinned_input() {
@@ -285,9 +372,9 @@ mod tests {
         assert!(arguments(&["--readback-after".into(), "0".repeat(64).into()]).is_err());
         assert!(arguments(&["--write".into(), pin.into()]).is_err());
         let bytes = serde_json::to_vec(&valid()).unwrap();
-        assert!(Input::parse(&bytes, &hash(b"other")).is_err());
+        assert!(Input::parse(&bytes, &hash(b"other"), ReadbackStage::After).is_err());
         let dup = valid().to_string().replacen('{', "{\"schema\":1,", 1);
-        assert!(Input::parse(dup.as_bytes(), &hash(dup.as_bytes())).is_err());
+        assert!(Input::parse(dup.as_bytes(), &hash(dup.as_bytes()), ReadbackStage::After).is_err());
         for (key, v) in [
             ("gateway", json!("8.8.8.8:3671")),
             ("gateway", json!("127.0.0.1:0")),
@@ -315,5 +402,42 @@ mod tests {
         for seconds in [200, 409] {
             assert!(input.budget(Duration::from_secs(seconds)).is_ok());
         }
+    }
+
+    #[test]
+    fn strict_before_references_are_not_after_receipts() {
+        let parse_before = |value: &Value| {
+            let bytes = serde_json::to_vec(value).unwrap();
+            Input::parse(&bytes, &hash(&bytes), ReadbackStage::Before)
+        };
+        let mut input = valid();
+        assert!(parse_before(&input).is_err());
+        let map = input.as_object_mut().unwrap();
+        map.remove("download_receipt_sha256");
+        map.remove("writer_retired");
+        input["schema"] = json!(2);
+        input["exclusive_commissioning_confirmed"] = json!(true);
+        input["before_image_sha256"] = json!("c".repeat(64));
+        assert!(parse_before(&input).is_ok());
+        assert!(parse(input.clone()).is_err());
+        for (key, value) in [
+            ("schema", json!(1)),
+            ("download_receipt_sha256", Value::Null),
+            ("writer_retired", json!(true)),
+            ("exclusive_commissioning_confirmed", json!(false)),
+            ("secure_required", json!(true)),
+            ("before_image_sha256", json!("0".repeat(64))),
+            ("before_image_sha256", json!("a".repeat(64))),
+            ("before_image_sha256", Value::Null),
+            ("offset", json!(1)),
+            ("credential", json!(1)),
+        ] {
+            let mut changed = input.clone();
+            changed[key] = value;
+            assert!(parse_before(&changed).is_err(), "{key}");
+        }
+        let mut after = valid();
+        after["before_image_sha256"] = Value::Null;
+        assert!(parse(after).is_err());
     }
 }

@@ -79,6 +79,8 @@ struct Compiled {
     archive: Vec<u8>,
     digest: String,
     image: Vec<u8>,
+    baseline: Vec<u8>,
+    before_pin: String,
 }
 fn compiled() -> Compiled {
     let path = std::env::var_os("KNXPROD_GLASS_LITE_FIXTURE").unwrap();
@@ -130,10 +132,36 @@ fn compiled() -> Compiled {
     assert!(covered.iter().flatten().all(|byte| *byte));
     let image = images.into_iter().flatten().collect::<Vec<_>>();
     assert_eq!(image.len(), 868);
+    // Model a starting image different from the plan. Supply the independent
+    // comparator's digest, not an unstructured hash of the concatenated bytes.
+    use knx_selected_product_parser::glass_lite_plan::{
+        Readback, ReadbackLoadState, ReadbackSpan, ReadbackStage,
+    };
+    let mut baseline = image.clone();
+    baseline[867] ^= 1;
+    let mut offset = 0;
+    let spans = SPANS.map(|(address, length)| {
+        let data = &baseline[offset..offset + length];
+        offset += length;
+        ReadbackSpan { address, data }
+    });
+    let before_pin = reviewed
+        .compare_readback(
+            ReadbackStage::Before,
+            &Readback {
+                target: TARGET,
+                load_states: [ReadbackLoadState::Loaded; 3],
+                spans: &spans,
+            },
+        )
+        .unwrap()
+        .observed_image_sha256;
     Compiled {
         archive,
         digest: plan.digest().into(),
         image,
+        baseline,
+        before_pin,
     }
 }
 
@@ -190,6 +218,9 @@ struct Observation {
 }
 impl Observation {
     fn new(compiled: &Compiled, gateway: SocketAddrV4) -> Self {
+        Self::prepare(compiled, gateway, false)
+    }
+    fn prepare(compiled: &Compiled, gateway: SocketAddrV4, before: bool) -> Self {
         let directory = tempfile::Builder::new()
             .prefix("task180-command-")
             .permissions(fs::Permissions::from_mode(0o700))
@@ -199,10 +230,18 @@ impl Observation {
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_secs();
-        let input = json!({"schema":1,"gateway":gateway,"individual":[1,1,1],"group":[1,2,3],
+        let mut input = json!({"schema":1,"gateway":gateway,"individual":[1,1,1],"group":[1,2,3],
             "serial":TARGET.serial,"mask":TARGET.mask,"application":TARGET.application,"secure_required":false,
             "writer_retired":true,"direct_line_confirmed":true,"plan_sha256":compiled.digest,
             "download_receipt_sha256":"c".repeat(64),"expires_at_utc_seconds":now+240});
+        if before {
+            let map = input.as_object_mut().unwrap();
+            map.remove("download_receipt_sha256");
+            map.remove("writer_retired");
+            input["schema"] = json!(2);
+            input["before_image_sha256"] = json!(compiled.before_pin);
+            input["exclusive_commissioning_confirmed"] = json!(true);
+        }
         let bytes = serde_json::to_vec(&input).unwrap();
         for (name, data) in [
             (INPUT, bytes.as_slice()),
@@ -389,6 +428,15 @@ fn postcheck_command_wrong_serial_stops_before_memory_and_records_closure() {
 
 #[test]
 fn postcheck_cancelled_in_flight_keeps_the_partial_evidence() {
+    cancel_during_setup(false);
+}
+
+#[test]
+fn before_cancelled_in_flight_keeps_the_partial_evidence() {
+    cancel_during_setup(true);
+}
+
+fn cancel_during_setup(before: bool) {
     let compiled = compiled();
     // Observe dispatch on an owned, deliberately silent gateway socket.
     // A timer alone cannot tell whether a fast local peer already finished.
@@ -399,8 +447,13 @@ fn postcheck_cancelled_in_flight_keeps_the_partial_evidence() {
     let std::net::SocketAddr::V4(gateway) = socket.local_addr().unwrap() else {
         unreachable!()
     };
-    let selected = Observation::new(&compiled, gateway);
-    let (status, stdout) = selected.run_with("--readback-after", |child| {
+    let selected = Observation::prepare(&compiled, gateway, before);
+    let mode = if before {
+        "--measure-before"
+    } else {
+        "--readback-after"
+    };
+    let (status, stdout) = selected.run_with(mode, |child| {
         assert!(socket.recv_from(&mut [0; 128]).unwrap().0 > 0);
         let first = fs::read(selected.directory.path().join(RECORD)).unwrap();
         assert_eq!(
@@ -418,11 +471,18 @@ fn postcheck_cancelled_in_flight_keeps_the_partial_evidence() {
     assert_eq!(terminal["outcome"], "postcheck.gateway");
     assert_eq!(terminal["cancelled"], true);
     assert_eq!(terminal["verified_match"], false);
-    let sections = terminal["sections"].as_array().unwrap();
-    assert_eq!(sections.len(), 1);
-    assert_eq!(sections[0]["gateway_close"], false);
-    assert_eq!(sections[0]["actual_length"], 0);
-    assert!(sections[0]["device_close"].is_null());
+    if before {
+        assert_eq!(terminal["gateway_close"], false);
+        assert!(terminal["device_close"].is_null());
+        assert_eq!(terminal["memory_reads"], 0);
+        assert_eq!(terminal["baseline_reproduced"], false);
+    } else {
+        let sections = terminal["sections"].as_array().unwrap();
+        assert_eq!(sections.len(), 1);
+        assert_eq!(sections[0]["gateway_close"], false);
+        assert_eq!(sections[0]["actual_length"], 0);
+        assert!(sections[0]["device_close"].is_null());
+    }
     assert!(terminal.get("observed_image_sha256").is_none());
     assert!(stdout.is_empty());
 }
@@ -445,4 +505,110 @@ fn postcheck_wrong_plan_stops_before_intent_and_contact() {
         socket.recv_from(&mut [0; 1]).unwrap_err().kind(),
         std::io::ErrorKind::WouldBlock
     );
+}
+
+#[test]
+fn before_continuous_baseline_requires_exact_different_image_and_clean_closure() {
+    let compiled = compiled();
+    let mut changed = compiled.baseline.clone();
+    changed[4] ^= 1;
+    for (image, raw, expected) in [
+        (&compiled.baseline, "different_before", true),
+        (&compiled.image, "already_matching_before", false),
+        (&changed, "different_before", false),
+    ] {
+        let (_peer, gateway) = start_peer(Some(image));
+        let selected = Observation::prepare(&compiled, gateway, true);
+        assert_eq!(selected.run("--check-before").0.code(), Some(0));
+        assert!(!selected.directory.path().join(RECORD).exists());
+        let (status, stdout) = selected.run("--measure-before");
+        let (bytes, terminal) = selected.report();
+        assert_eq!(terminal["outcome"], raw);
+        assert_eq!(status.code(), Some(if expected { 0 } else { 1 }));
+        assert_eq!(terminal["scope"]["purpose"], "continuous_before");
+        assert_eq!(terminal["baseline_reproduced"], expected);
+        assert_eq!(terminal["verified_match"], false);
+        assert_eq!(terminal["authorization_attempted"], false);
+        assert_eq!(terminal["write_timing_qualified"], false);
+        assert_eq!(
+            terminal["observed_image_sha256"] == compiled.before_pin,
+            expected
+        );
+        assert_eq!(terminal["device_close"], true);
+        assert_eq!(terminal["gateway_close"], true);
+        assert_eq!(terminal["memory_reads"], 76);
+        assert_eq!(terminal["successful_memory_reads"], 76);
+        let rows = terminal["sections"].as_array().unwrap();
+        assert_eq!(rows.len(), 5);
+        for (row, (base, len)) in rows.iter().zip(SPANS) {
+            assert_eq!(row["base"], base);
+            assert_eq!(row["actual_length"], len);
+            assert_eq!(row["length"], len);
+            assert!(row.get("data").is_none());
+        }
+        let timing = &terminal["timing"];
+        assert!(
+            timing["first_memory_started_ms"].as_u64().unwrap()
+                <= timing["last_memory_finished_ms"].as_u64().unwrap()
+        );
+        assert!(
+            timing["last_memory_finished_ms"].as_u64().unwrap()
+                <= terminal["elapsed_ms"].as_u64().unwrap()
+        );
+        assert!(timing["slowest_successful_request_ms"].is_number());
+        if expected {
+            assert_eq!(
+                stdout.trim(),
+                format!("measurement_sha256={}", hash(&bytes))
+            );
+            assert_eq!(selected.run("--measure-before").0.code(), Some(1));
+            assert_eq!(
+                fs::read(selected.directory.path().join(RECORD)).unwrap(),
+                bytes
+            );
+        } else {
+            assert!(stdout.is_empty());
+        }
+    }
+}
+
+#[test]
+fn before_and_after_cannot_share_a_selection_or_start_each_other() {
+    let compiled = compiled();
+    let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    let std::net::SocketAddr::V4(gateway) = socket.local_addr().unwrap() else {
+        unreachable!()
+    };
+    for (before, modes) in [
+        (true, ["--check-readback", "--readback-after"]),
+        (false, ["--check-before", "--measure-before"]),
+    ] {
+        let selected = Observation::prepare(&compiled, gateway, before);
+        for mode in modes {
+            assert_eq!(selected.run(mode).0.code(), Some(1));
+            assert!(!selected.directory.path().join(RECORD).exists());
+        }
+    }
+    socket.set_nonblocking(true).unwrap();
+    assert_eq!(
+        socket.recv_from(&mut [0; 1]).unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+}
+
+#[test]
+fn before_wrong_identity_leaves_no_comparison_or_measurement_digest() {
+    let compiled = compiled();
+    let (_peer, gateway) = start_peer(None);
+    let selected = Observation::prepare(&compiled, gateway, true);
+    let (status, stdout) = selected.run("--measure-before");
+    assert_eq!(status.code(), Some(1));
+    assert!(stdout.is_empty());
+    let (_, terminal) = selected.report();
+    assert_eq!(terminal["outcome"], "postcheck.identity");
+    assert_eq!(terminal["device_close"], true);
+    assert_eq!(terminal["gateway_close"], true);
+    assert_eq!(terminal["memory_reads"], 0);
+    assert_eq!(terminal["baseline_reproduced"], false);
+    assert!(terminal.get("observed_image_sha256").is_none());
 }

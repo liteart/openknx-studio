@@ -794,6 +794,52 @@ nor the older sectional sample establishes time bounds for a real
 device or filesystem. Do not apply these simulation thresholds as a
 hardware qualification.
 
+## Continuous Before measurement
+
+[Task-182](../tasks/Task-182.md) measures the read-only part of a
+continuous session. The earlier [longer read](../tasks/Task-027.md#first-authorized-hardware-preflight--incomplete)
+failed after a partial range. Sectional observations cannot answer
+whether one session can return all five ranges. This measurement
+has its own operator-selected purpose. It cannot reserve a write,
+satisfy a postcondition, replace the fresh checks under the approval
+lease or establish an upper bound for a future operation.
+
+Use the [readback build and file controls](#independent-image-readback)
+in a fresh private directory. Keep the same two input filenames.
+For the Before command use schema 2 with the same gateway, individual,
+group, serial, mask, application, plan, direct-line confirmation,
+Secure exclusion and expiry fields. Omit both `writer_retired` and
+`download_receipt_sha256`. Supply exactly these two additional fields.
+
+| Field | Meaning |
+|---|---|
+| `exclusive_commissioning_confirmed` | True after confirming no competing work on the selected route |
+| `before_image_sha256` | Nonzero lowercase SHA-256 string from the previous complete sparse Before comparison |
+
+The operator must independently confirm the target, prior evidence,
+route and permission to read. Passing the input SHA-256 to
+`--check-before` checks the files offline. Only `--measure-before`
+with that digest selects a continuous read. The command exclusively
+creates and syncs the intent in `switch-readback.jsonl` before contact.
+An existing partial or complete record prevents reuse. Never replay
+an interrupted attempt automatically.
+
+The device session checks the selected profile, including both PID78
+comparisons, without sending an authorization request. Each memory
+read selects at most 12 bytes. The five spans require 76 successful
+reads covering 868 bytes. Allow at most 30 seconds for the observation
+and the same independent device and gateway cleanup limits as the
+After command. Preserve the observed durations, partial lengths and
+separate closure results even when comparison is unavailable.
+
+Only a complete, closed sample different from the plan and equal to
+the prior image can produce `baseline_reproduced: true` and a
+`measurement_sha256` over both records. Do not give that digest to
+the passive observer. A changed baseline requires a new review. No
+result is a deployment receipt, write timing qualification or evidence
+of access level. A physical measurement and an owned peer result must
+be recorded separately.
+
 ## Independent image readback
 
 [Task-180](../tasks/Task-180.md) covers one independent observation after
