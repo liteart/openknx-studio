@@ -1,5 +1,6 @@
 """Offline proof. Only the temporary test copy links the two experiments."""
 import hashlib
+import json
 import os
 from pathlib import Path
 import shutil
@@ -20,7 +21,7 @@ def pinned_packages(path):
             for p in tomllib.loads(path.read_text())["package"]}
 
 
-def run():
+def run(connected=False):
     if sys.platform != "darwin" or os.geteuid() == 0:
         raise SystemExit("Run unprivileged on macOS.")
     if not os.environ.get("KNXPROD_GLASS_LITE_FIXTURE"):
@@ -51,11 +52,12 @@ def run():
             manifest.write('\n[dependencies.knx-selected-product-parser]\n'
                            'path = "../../poc/product-download"\n'
                            'default-features = false\n')
-            product = tomllib.loads((PRODUCT / "Cargo.toml").read_text())
-            dep = product["dependencies"]["knust"]
-            manifest.write(f'[dev-dependencies.knust]\ngit = "{dep["git"]}"\n'
-                           f'rev = "{dep["rev"]}"\ndefault-features = false\n'
-                           'features = ["dpt"]\n')
+            if not connected:
+                product = tomllib.loads((PRODUCT / "Cargo.toml").read_text())
+                dep = product["dependencies"]["knust"]
+                manifest.write(f'[dev-dependencies.knust]\ngit = "{dep["git"]}"\n'
+                               f'rev = "{dep["rev"]}"\ndefault-features = false\n'
+                               'features = ["dpt"]\n')
         verifier = broker / "src/root_passkey"
         for source in ("replacement.rs", "replacement_tests.rs"):
             shutil.copyfile(HERE / source, verifier / source)
@@ -68,22 +70,31 @@ def run():
         with (verifier / "tests.rs").open("a") as source:
             source.write('\ninclude!("replacement_tests.rs");\ninclude!("replacement/step_journal_tests.rs");\n')
 
+        allowed = pinned_packages(BROKER / "Cargo.lock") | pinned_packages(PRODUCT / "Cargo.lock")
+        lock = LOCK
+        if connected:
+            import verify_connected
+            allowed |= pinned_packages(verify_connected.configure(base, broker, journal))
+            lock = verify_connected.LOCK
+
         def cargo(*args):
             subprocess.run(["cargo", *args], cwd=broker, check=True, timeout=360)
 
-        subprocess.run(["cargo", "metadata", "--offline", "--format-version", "1",
+        result = subprocess.run(["cargo", "metadata", "--offline", "--format-version", "1",
                         "--filter-platform", "aarch64-apple-darwin"], cwd=broker,
-                       check=True, timeout=120, stdout=subprocess.DEVNULL)
+                       check=True, timeout=120, stdout=subprocess.PIPE)
         lockfile = broker / "Cargo.lock"
         digest = hashlib.sha256(lockfile.read_bytes()).hexdigest()
-        allowed = pinned_packages(BROKER / "Cargo.lock") | pinned_packages(PRODUCT / "Cargo.lock")
         if pinned_packages(lockfile) - allowed:
             raise ValueError("Unpinned dependency")
-        if digest != LOCK:
+        if digest != lock:
             raise ValueError(f"Unexpected combined lock digest {digest}")
+        if connected:
+            verify_connected.check_metadata(json.loads(result.stdout))
+            verify_connected.compile_peer(base)
         cargo("build", "--locked", "--offline", "--lib")
         cargo("clippy", "--locked", "--offline", "--lib", "--tests", "--", "-D", "warnings")
-        cargo("test", "--locked", "--offline", "--lib", "--", "root_passkey::tests::", "assertion_store::tests::",
+        cargo("test", "--locked", "--offline", "--lib", "--", "--show-output", "root_passkey::tests::", "assertion_store::tests::",
               "root_passkey::replacement::step_journal::tests::")
 
 

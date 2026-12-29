@@ -86,6 +86,10 @@ enum State {
 
 pub(crate) struct StepJournal<'a> {
     steps: &'a [Step],
+    gateway: std::net::SocketAddrV4,
+    target: knx_selected_product_parser::glass_lite_plan::Target,
+    before_sha256: String,
+    proposal_sha256: String,
     parent: File,
     file: File,
     index: usize,
@@ -102,6 +106,32 @@ pub(crate) struct StepJournal<'a> {
     expire_at_boundary: Option<usize>,
 }
 
+fn reserve(parent: &File, name: &str) -> Result<File, JournalError> {
+    let file = openat(
+        parent,
+        name,
+        OFlag::O_WRONLY | OFlag::O_CREAT | OFlag::O_EXCL | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC,
+        Mode::S_IRUSR | Mode::S_IWUSR,
+    )
+    .map(File::from)
+    .map_err(|_| JournalError::Unavailable)?;
+    fchmod(&file, Mode::S_IRUSR | Mode::S_IWUSR).map_err(|_| JournalError::Unavailable)?;
+    let meta = file.metadata().map_err(|_| JournalError::Unavailable)?;
+    if !meta.is_file()
+        || meta.uid() != nix::unistd::geteuid().as_raw()
+        || meta.mode() & 0o7777 != 0o600
+        || meta.nlink() != 1
+    {
+        return Err(JournalError::Unavailable);
+    }
+    crate::macos_config::no_granting_acl(&file).map_err(|_| JournalError::Unavailable)?;
+    // An empty/partial reservation must block all future creation attempts.
+    file.sync_all()
+        .and_then(|_| parent.sync_all())
+        .map_err(|_| JournalError::Persistence)?;
+    Ok(file)
+}
+
 impl PersistedReplacement<'_> {
     /// Consumes the durable witness even when recheck or reservation fails.
     /// Caller must own the selected route lock; this creates no real adapter.
@@ -116,7 +146,7 @@ impl PersistedReplacement<'_> {
             .map_err(JournalError::Review)?;
         let parent = crate::macos_config::checked_fresh_execution_journal(Path::new(DIRECTORY))
             .map_err(|_| JournalError::Unavailable)?;
-        StepJournal::create(self, reviewed, before, now, parent, None)
+        StepJournal::create(self, reviewed, scope, before, now, parent, None)
     }
 
     #[cfg(test)]
@@ -141,6 +171,7 @@ impl PersistedReplacement<'_> {
         StepJournal::create(
             self,
             reviewed,
+            scope,
             before,
             now,
             parent.try_clone().map_err(|_| JournalError::Unavailable)?,
@@ -153,6 +184,7 @@ impl<'a> StepJournal<'a> {
     fn create(
         witness: PersistedReplacement<'_>,
         reviewed: &Reviewed<'a>,
+        scope: ProposalScope,
         before: &Readback<'_>,
         now: u64,
         parent: File,
@@ -174,33 +206,23 @@ impl<'a> StepJournal<'a> {
         {
             return Err(JournalError::UnsupportedPlan);
         }
-        let file = openat(
-            &parent,
-            RECORD,
-            OFlag::O_WRONLY | OFlag::O_CREAT | OFlag::O_EXCL | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC,
-            Mode::S_IRUSR | Mode::S_IWUSR,
-        )
-        .map(File::from)
-        .map_err(|_| JournalError::Unavailable)?;
-        fchmod(&file, Mode::S_IRUSR | Mode::S_IWUSR).map_err(|_| JournalError::Unavailable)?;
-        let meta = file.metadata().map_err(|_| JournalError::Unavailable)?;
-        if !meta.is_file()
-            || meta.uid() != nix::unistd::geteuid().as_raw()
-            || meta.mode() & 0o7777 != 0o600
-            || meta.nlink() != 1
-        {
-            return Err(JournalError::Unavailable);
-        }
-        crate::macos_config::no_granting_acl(&file).map_err(|_| JournalError::Unavailable)?;
-        // An empty/partial reservation must block all future creation attempts.
-        file.sync_all()
-            .and_then(|_| parent.sync_all())
-            .map_err(|_| JournalError::Persistence)?;
+        let before_sha256 = reviewed
+            .compare_readback(
+                knx_selected_product_parser::glass_lite_plan::ReadbackStage::Before,
+                before,
+            )
+            .map_err(|_| JournalError::UnsupportedPlan)?
+            .observed_image_sha256;
+        let file = reserve(&parent, RECORD)?;
         let expires = witness
             .expires
             .min(witness.proposal.expires_at_utc_seconds());
         let mut journal = Self {
             steps,
+            gateway: scope.gateway,
+            target: before.target,
+            before_sha256,
+            proposal_sha256: witness.proposal.digest().to_owned(),
             parent,
             file,
             index: 0,

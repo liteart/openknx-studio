@@ -1,0 +1,131 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Explicitly synthetic, loopback-only frontend to the pinned independent
+//! simulator. No protocol implementation or physical device evidence lives here.
+#![forbid(unsafe_code)]
+
+use knx_sim::{
+    bus::{
+        Bus,
+        event::{Event, EventSink},
+    },
+    device::{Device, LoadState, ProfileOverrides},
+    net::KnxnetIpServer,
+    prod::read_knxprod_bytes,
+    wire::IndividualAddress,
+};
+use std::{
+    fmt::Write as _,
+    io::{Read, Write},
+    net::{Ipv4Addr, SocketAddr, SocketAddrV4},
+    sync::Arc,
+    time::Duration,
+};
+
+const APPLICATION: &str = "M-0083_A-0090-13-D12F";
+const TARGET: IndividualAddress = IndividualAddress(0x1101);
+const MAX_ARCHIVE: usize = 2 * 1024 * 1024;
+const REGIONS: [(u32, usize); 5] = [
+    (0x4000, 1),
+    (0x4003, 2),
+    (0x4201, 3),
+    (0x4400, 364),
+    (0x456c, 498),
+];
+
+// Discard observation events instead of retaining an unbounded payload log.
+struct QuietSink;
+impl EventSink for QuietSink {
+    fn emit(&self, _event: Event) {}
+}
+
+fn run(wrong_serial: bool) -> Result<(), &'static str> {
+    // The runner may terminate us sooner. This limit also bounds an idle
+    // simulator or an abandoned runner; no device or cleanup action is implied.
+    std::thread::spawn(|| {
+        std::thread::sleep(Duration::from_secs(90));
+        std::process::exit(124);
+    });
+
+    let path = std::env::var_os("KNXPROD_GLASS_LITE_FIXTURE").ok_or("fixture_missing")?;
+    let mut archive = Vec::new();
+    std::fs::File::open(path)
+        .map_err(|_| "fixture_unavailable")?
+        .take(MAX_ARCHIVE as u64 + 1)
+        .read_to_end(&mut archive)
+        .map_err(|_| "fixture_unavailable")?;
+    if archive.len() > MAX_ARCHIVE {
+        return Err("fixture_oversized");
+    }
+    let product =
+        read_knxprod_bytes(&archive, Some(APPLICATION)).map_err(|_| "fixture_rejected")?;
+    let mut serial = vec![0, 0x83, 1, 2, 3, 4];
+    if wrong_serial {
+        serial[5] ^= 1;
+    }
+    let device = Device::from_product_with_overrides(
+        TARGET,
+        &product,
+        LoadState::Loaded,
+        ProfileOverrides {
+            mask: Some("0705".into()),
+            ..Default::default()
+        },
+        Arc::new(QuietSink),
+    )
+    .map_err(|_| "profile_rejected")?
+    .with_property(0, 11, serial)
+    .with_property(0, 56, vec![0, 55])
+    .with_property(0, 78, vec![0, 0, 0, 0, 1, 0x2c])
+    .with_property(3, 1, vec![0, 3])
+    .with_property(3, 13, vec![0, 0x83, 0, 0x90, 0x13]);
+    if !(1..=3).all(|object| device.load_state(object) == Some(LoadState::Loaded)) {
+        return Err("initial_state_rejected");
+    }
+    // Observe actual simulator storage, rather than using a proposed plan or
+    // claiming a synthetic zero-filled/unconfigured state as a physical read.
+    let mut initial = String::with_capacity(1736);
+    for (address, length) in REGIONS {
+        let bytes = device.memory().read(address, length);
+        if bytes.len() != length {
+            return Err("initial_image_incomplete");
+        }
+        for byte in bytes {
+            write!(initial, "{byte:02x}").map_err(|_| "initial_image_unavailable")?;
+        }
+    }
+    let mut bus = Bus::new(Arc::new(QuietSink));
+    bus.add_device(device);
+    let endpoint = SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0));
+    let mut server = KnxnetIpServer::bind(endpoint, bus).map_err(|_| "bind_failed")?;
+    server.set_plain_address(0x11fe);
+    let selected = server.local_addr().map_err(|_| "endpoint_unavailable")?;
+    if !matches!(selected, SocketAddr::V4(address) if *address.ip() == Ipv4Addr::LOCALHOST && address.port() != 0)
+    {
+        return Err("endpoint_rejected");
+    }
+    // This single private line is for the runner, never an evidence log. No
+    // stdin commands are accepted: the simulator owns its entire receive loop.
+    let mut output = std::io::stdout().lock();
+    writeln!(output, "READY {selected} {initial}").map_err(|_| "ready_failed")?;
+    output.flush().map_err(|_| "ready_failed")?;
+    drop(output);
+    server.serve().map_err(|_| "server_stopped")
+}
+
+fn main() {
+    let mut args = std::env::args_os().skip(1);
+    let Some(mode) = args.next() else {
+        eprintln!("loopback_peer.offline: No simulator was started.");
+        return;
+    };
+    let option = args.next();
+    let wrong_serial = option.as_deref() == Some(std::ffi::OsStr::new("--wrong-serial"));
+    if mode != "--synthetic" || (option.is_some() && !wrong_serial) || args.next().is_some() {
+        eprintln!("loopback_peer.arguments_rejected: Use --synthetic [--wrong-serial].");
+        std::process::exit(2);
+    }
+    if let Err(key) = run(wrong_serial) {
+        eprintln!("loopback_peer.{key}: The synthetic peer stopped.");
+        std::process::exit(1);
+    }
+}
