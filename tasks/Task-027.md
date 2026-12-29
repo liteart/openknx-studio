@@ -1018,3 +1018,13 @@ read. Disposable same-account sockets passed. The installed host
 and actual root-to-operator connection remain unqualified. A
 diagnostic and any later review each require a new socket under the
 protected lease. Never reuse or automatically remove a retained name.
+
+### Device writer record check · 2026-12-29
+
+[Task-193](Task-193.md) at `9cbbec45e4e8108b27ccea539f82627d07e7075c` verifies the full writer
+record, its timing and the different Before image against separate
+references. The offline device-format test used synthetic data.
+Only a local rehearsal produced the handoff tested with a live peer
+process. No physical After, owner interaction, functional transition
+or recovery is established. Use only a reference released independently
+after an actual qualified writer run.
