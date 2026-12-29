@@ -214,6 +214,49 @@ blocks another review. Keep the original property journal and its
 assertion intact. The lock coordinates writers using this store.
 It cannot exclude other commissioning tools on the line.
 
+## Prior property journal
+
+The successor checks the Task-153 property plan against the spent assertion,
+the proposal's direct gateway and the individual address. The old plan may
+have expired. Its original consumption must fall inside the approval window.
+The protected `execution` directory must contain exactly the six records
+left by the one-shot guard. A remaining route marker, missing file,
+unknown file or inconsistent record blocks review.
+
+The consumed grant name uses the first 16 bytes of the assertion digest.
+The intent and four ordered records use the operation ID digest. Check
+the embedded plan, grant ID, initial uncertainty, desired readback,
+restore intent, restored readback and confirmed device and gateway closure.
+Require nondecreasing timestamps. An already started restoration may finish
+after the approval expires. This check concerns historical file evidence.
+It cannot identify the current device or prove exclusive use of the bus.
+
+The second check, before storing the response, compares a digest of the
+original plan file and all six named records. The successor envelope now
+uses schema 2 and includes `property_history_sha256`. An existing envelope
+of either schema still prevents reuse. The reader never deletes a route
+marker or repairs a predecessor.
+
+### Reproduce with the historical writer
+
+The default verification uses the current Task-020 filesystem writer.
+To use the archived writer, prepare the following three editor blobs in
+a fresh private directory and follow the [connected rehearsal](#connected-loopback-rehearsal)
+with the same environment. Only the test writer is replaced. The
+verifier checks each archived SHA-256 before compilation. Neither form
+accesses the installed property service.
+
+```sh
+umask 077
+export TASK027_PROPERTY_SOURCE="$PLAN_BUILD/property-de571a6"
+mkdir "$TASK027_PROPERTY_SOURCE"
+for name in guard.rs dispatcher.rs dispatcher_tests.rs
+do
+    git --no-replace-objects show "de571a6a582c87a0af8386c7431968037e8d1ba5:experiments/task020-guard/$name" > "$TASK027_PROPERTY_SOURCE/$name"
+done
+python3 -B experiments/task166-download-review/verify_connected.py
+```
+
 ## Step journal
 
 The temporary broker now consumes the witness directly into a synchronous

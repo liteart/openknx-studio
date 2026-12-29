@@ -361,3 +361,36 @@ draft review text, a synthetic starting image and a deliberately expired
 example scope. It accepted the text pair and rejected swapping and expiry.
 This confirms byte correspondence only. No new sample, protected display,
 human assertion, installed service or device execution was tested.
+
+### Prior property completion · 2026-12-29
+
+Editor `6b54428e28a3c1228b0900d0448d3c8bb669c24b`. The new negative test reproduced an accepted challenge
+with a missing property intent. The corrected successor checks the
+[previous operation](../docs/POC-C-DOWNLOAD-PLAN.md#prior-property-journal)
+before the challenge and again under the lock before recording the result.
+The original property ledger stays intact.
+
+On the same macOS arm64 host with Rust 1.99.1, repeated the
+[plan checks](../docs/POC-C-DOWNLOAD-PLAN.md#reproduction) and
+[broker checks](Task-166.md#technical-acceptance--2026-12-29).
+The default writer passed 33 tests. The archived property writer passed
+35 in the connected build, including all five synthetic UDP cases.
+The test fixture supplied synthetic observations to the actual guard.
+It exercised all six required files, missing, altered and extra evidence,
+a changed gateway, links, permissions, size, times, activation and changes
+during confirmation. A late cleanup after an on-time dispatch was accepted.
+Formatting, Clippy, nine standalone tests, one compile-fail doctest, 87
+product tests, four in-memory peer tests, exact preview comparison,
+scope, whitespace and independent static review passed.
+
+Private logs in `private/evidence/task166-download-approval-20261229/`
+
+| Log | SHA-256 |
+|---|---|
+| `history-proof.log` | `d7fe8b0c46f0b18806ec0ee97bb8f16367ff3672009d40a27cc95101ffed3a2d` |
+| `history-old-udp.log` | `49c2eae8e37efb83002e0c759aca068366dbf0b75d780bcb9f579b5537864426` |
+
+The previous hardware transcript is still owner-reported. The protected
+files on the installation were not inspected. This test grants no current
+device authority and does not replace the fresh before-image, service
+qualification, operator review or functional test.
