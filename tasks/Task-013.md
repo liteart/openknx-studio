@@ -232,3 +232,13 @@ Windows owned regression `dca013b13501` also reported 423 passing cases and
 task exit 0. Its collector expected an absent `sdk-project.log`; the driver
 output was checked separately, no owned processes remained, and the finished
 task was removed. This regression did not execute original vendor code.
+
+### Original menu availability evidence, 2026-12-29
+
+[Task-201](Task-201.md) at `7ae52d0c00972b8c98cc5908a65920e4d8e85712`
+identified [a candidate availability query](../docs/DCA-GROUP-AVAILABILITY.md)
+through the group menu. The original getter skips the SDK request for
+an unaddressed device or a positive cache. The fixture currently supplies
+no address. Verify its SDK state before attempting a separately isolated
+observation. Do not execute menu commands. AC-001 and AC-002 remain open.
+The direct SDK diagnostic alone cannot demonstrate the required UI path.
