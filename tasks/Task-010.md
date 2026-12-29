@@ -92,6 +92,51 @@ device connection or hardware test is claimed. See the latest checkpoint below.
 
 ## Completion Record
 
+### Guest observation and offline comparison · 2026-12-29
+
+Revision `2cd233974681e4c91901e0bd7e1cc9ea552d64de` adds a
+[bounded Windows observation and paired log comparison](../experiments/dca-constructor/TASK010-GUEST-OBSERVATION.md).
+The operator identified the development VM and authorized necessary
+network restrictions. Windows App returned 0x204 for the configured
+development entry. A read-only connection to the previously recorded
+development guest timed out. These results establish neither current
+VM identity nor network isolation. No guest, firewall, hypervisor or
+redirection settings were changed. Windows inventory, the new WPF run
+and the actual CvNext denial remain NOT RUN.
+
+On macOS 27.2.1 arm64 with PowerShell 7.6.7, Python 3.14.6 and Rust
+1.99.1, the owned collector suite passed 222 checks. Seven Python tests
+passed without private evidence. The eighth passed with both pinned
+historical log pairs. Only the original edit matched the interaction.
+Neither earlier launcher supplied the later job containment evidence.
+The 15 and 17 source files respectively still matched the revisions
+listed below. The denial profile uses the first named conversion error
+and the sticky SDK wrapper fault. Its sequence is a test expectation.
+Review reproduced twelve false acceptances with incomplete or
+contradictory terminal audits. The corrected comparator checks each
+complete ordered set, including fault flags, lifetime and counts.
+
+```sh
+pwsh -NoLogo -NoProfile -NonInteractive -File experiments/dca-constructor/Test-GuestObservation.ps1
+pwsh -NoLogo -NoProfile -NonInteractive -File experiments/dca-constructor/Test-HostBusDenial.ps1 -SelfTest
+python3 -IB -m unittest discover -s experiments/dca-constructor -p 'test_*.py' -v
+export TASK010_UI_EVIDENCE="$PWD/private/evidence/task010-sdk-wrapper/iteration01"
+python3 -IB -m unittest discover -s experiments/dca-constructor -p 'test_*.py' -v
+python3 -B private/evidence/open-tasks-20261229/verify_ui_sources.py
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked --offline -- -D warnings
+cargo test --workspace --locked --offline
+cargo test --workspace --locked --offline archived_owner_transcript_matches_the_validated_plan -- --ignored
+python3 -B scripts/check_project_scope.py
+git diff --check
+```
+
+All commands passed. The root suite passed 58 tests. Its one ignored
+archived consistency check passed separately. The combined private
+log `open-tasks-20261229/010-guest-verified.log` has SHA-256
+`b42840348925b432b3e5de4ebeaf73044d9ba6e7290bb3c689e17f1a34835d21`.
+AC-002 and the Windows parts of TEST-002 and TEST-003 remain open.
+
 ### Remaining work — 2026-12-29
 
 Task-009 and Task-011 are accepted. AC-001 and AC-003 are supported for

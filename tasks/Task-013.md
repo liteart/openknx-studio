@@ -128,6 +128,18 @@ the policy checks and one positive and six negative synthetic receipt cases.
 See `private/evidence/open-tasks-20261229/013{,-receipt,-static}.log`.
 No new Windows, vendor, firewall or hardware activity occurred.
 
+### Guest observation boundary · 2026-12-29
+
+The operator authorized network restrictions on the development VM.
+The configured development connection failed before a guest session
+could be established. The [Task-010 observation tools](../experiments/dca-constructor/TASK010-GUEST-OBSERVATION.md)
+at `2cd233974681e4c91901e0bd7e1cc9ea552d64de` check paired guest
+inventories and process records offline. Local tests and the failed
+connection are recorded in [Task-010](Task-010.md#guest-observation-and-offline-comparison--2026-12-29).
+The absence of active guest adapters alone cannot prove isolation.
+No hypervisor or guest change, original bus probe, traffic observation
+or device operation occurred. The original probe stays disabled.
+
 ### Earlier evidence
 
 On 2026-11-13 Simon confirmed that no external devices are connected to the
