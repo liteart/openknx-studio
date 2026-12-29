@@ -1,6 +1,6 @@
 # Task Index
 
-This backlog contains **180 individually specified tasks**, numbered Task-001 through Task-180. Every task has its own Markdown file. IDs above Task-180 are unallocated.
+This backlog contains **181 individually specified tasks**, numbered Task-001 through Task-181. Every task has its own Markdown file. IDs above Task-181 are unallocated.
 
 All implementation/report statuses initially are **Not started**. This kit specifies work; it does not assert that tests, forks, code or releases already exist. Task dependencies and explicit phase-gate outcomes both govern readiness. A NO-GO report does not unlock the next stage.
 
@@ -17,7 +17,7 @@ Start with Task-001 through Task-004 and obtain the actual fixture/rights/enviro
 | Stage | Task IDs | Count | Gate |
 |---|---|---:|---|
 | PoCs and feasibility gate | Task-001 to Task-028 | 28 | Task-028 |
-| Additional PoC investigations, protocol work and test reliability | Task-139 to Task-149, Task-151 to Task-180 | 41 | No gate unlocked. Task-005 still governs provisioning |
+| Additional PoC investigations, protocol work and test reliability | Task-139 to Task-149, Task-151 to Task-181 | 42 | No gate unlocked. Task-005 still governs provisioning |
 | Alpha integration | Task-029 to Task-092 | 64 | Task-092 |
 | Beta functionality | Task-093 to Task-112 | 20 | Task-112 |
 | Release candidate | Task-113 to Task-125 | 13 | Task-125 |
@@ -54,7 +54,7 @@ Start with Task-001 through Task-004 and obtain the actual fixture/rights/enviro
 | [Task-024](tasks/Task-024.md) | Encode a minimum parameter change into the reference image | knx-editor / poc/product-download compiler | [Task-023](tasks/Task-023.md) |
 | [Task-025](tasks/Task-025.md) | Compile one group and object association for the reference device | knx-editor / poc/product-download compiler | [Task-023](tasks/Task-023.md), [Task-024](tasks/Task-024.md) |
 | [Task-026](tasks/Task-026.md) | Assemble the minimum complete reference download plan | knx-editor / poc/product-download load plan | [Task-021](tasks/Task-021.md), [Task-024](tasks/Task-024.md), [Task-025](tasks/Task-025.md) |
-| [Task-027](tasks/Task-027.md) | Execute and verify the minimum independent application download | knx-editor / poc/product-download hardware test | [Task-022](tasks/Task-022.md), [Task-026](tasks/Task-026.md), [Task-004](tasks/Task-004.md), [Task-165](tasks/Task-165.md), [Task-166](tasks/Task-166.md), [Task-167](tasks/Task-167.md), [Task-168](tasks/Task-168.md), [Task-169](tasks/Task-169.md), [Task-170](tasks/Task-170.md), [Task-171](tasks/Task-171.md), [Task-172](tasks/Task-172.md), [Task-173](tasks/Task-173.md), [Task-174](tasks/Task-174.md), [Task-175](tasks/Task-175.md), [Task-176](tasks/Task-176.md), [Task-177](tasks/Task-177.md), [Task-178](tasks/Task-178.md), [Task-179](tasks/Task-179.md), [Task-180](tasks/Task-180.md) for hardware |
+| [Task-027](tasks/Task-027.md) | Execute and verify the minimum independent application download | knx-editor / poc/product-download hardware test | [Task-022](tasks/Task-022.md), [Task-026](tasks/Task-026.md), [Task-004](tasks/Task-004.md), [Task-165](tasks/Task-165.md), [Task-166](tasks/Task-166.md), [Task-167](tasks/Task-167.md), [Task-168](tasks/Task-168.md), [Task-169](tasks/Task-169.md), [Task-170](tasks/Task-170.md), [Task-171](tasks/Task-171.md), [Task-172](tasks/Task-172.md), [Task-173](tasks/Task-173.md), [Task-174](tasks/Task-174.md), [Task-175](tasks/Task-175.md), [Task-176](tasks/Task-176.md), [Task-177](tasks/Task-177.md), [Task-178](tasks/Task-178.md), [Task-179](tasks/Task-179.md), [Task-180](tasks/Task-180.md), [Task-181](tasks/Task-181.md) for hardware |
 | [Task-028](tasks/Task-028.md) | Decide the PoC gate before any product infrastructure | knx-editor / governance | [Task-014](tasks/Task-014.md), [Task-022](tasks/Task-022.md), [Task-027](tasks/Task-027.md) |
 
 ## Alpha integration
@@ -242,6 +242,7 @@ Start with Task-001 through Task-004 and obtain the actual fixture/rights/enviro
 | [Task-178](tasks/Task-178.md) | Separate the replacement review endpoint and rehearse one admission | knx-editor / temporary operator broker | Task-169, Task-170, Task-172, Task-175, Task-176, Task-177 |
 | [Task-179](tasks/Task-179.md) | Record a bounded passive observation of the selected switch and feedback | knx-editor / poc/product-download functional test | Task-022, Task-026, Task-173, Task-174 |
 | [Task-180](tasks/Task-180.md) | Independently acquire and compare the selected post-download image | knx-editor / poc/product-download readback | Task-022, Task-026, Task-165, Task-171, Task-179 |
+| [Task-181](tasks/Task-181.md) | Admit one replacement operator under the installed host lease | knx-editor / temporary operator broker | Task-153, Task-170, Task-172, Task-178 |
 
 ## Project identity and repository workflow
 
@@ -251,4 +252,4 @@ Start with Task-001 through Task-004 and obtain the actual fixture/rights/enviro
 
 ## How to extend the backlog
 
-Use [TASK-TEMPLATE.md](templates/TASK-TEMPLATE.md). Assign the next unused ID (Task-181), define exact requirements/tests/ownership and connect the dependency graph. Do not renumber completed or referenced tasks. Add protocol gaps to the fork, not as implementation shortcuts inside an editor or host task. Update the requirement traceability and affected phase gate.
+Use [TASK-TEMPLATE.md](templates/TASK-TEMPLATE.md). Assign the next unused ID (Task-182), define exact requirements/tests/ownership and connect the dependency graph. Do not renumber completed or referenced tasks. Add protocol gaps to the fork, not as implementation shortcuts inside an editor or host task. Update the requirement traceability and affected phase gate.
