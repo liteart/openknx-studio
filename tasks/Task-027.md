@@ -48,6 +48,7 @@ Prove the end-to-end KNXPROD-to-device chain on the approved reference device, w
 - [Task-004](Task-004.md): Register reference artifacts and the test environment. Required predecessor behavior/evidence must be accepted.
 - [Task-165](Task-165.md) is required for the hardware path. The separate offline failure proof uses the accepted Task-026 simulator.
 - [Task-166](Task-166.md) qualifies separate passkey verification for the replacement.
+- [Task-167](Task-167.md) is required to preserve the spent property record when reviewing the replacement.
 
 **Required phase gate:** None; execute only satisfied prerequisites and approved lab actions.
 
