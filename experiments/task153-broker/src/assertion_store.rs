@@ -124,3 +124,11 @@ pub(super) fn store_synthetic_record_for_test(parent: &File, bytes: &[u8]) -> Re
     // protected-principal proof, approval or dispatch capability.
     create_record(parent, bytes, |_| Ok(()))
 }
+
+#[cfg(test)]
+pub(super) fn interrupt_synthetic_reservation(parent: &File, bytes: &[u8]) -> Result<(), Error> {
+    create_record(parent, bytes, |stage| match stage {
+        Stage::ReservationDurable => Err(Error::Io),
+        _ => Ok(()),
+    })
+}

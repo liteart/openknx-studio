@@ -48,7 +48,7 @@ def run():
             shutil.copyfile(path, guard / path.name)
         broker = base / BROKER.relative_to(ROOT)
         with (broker / "Cargo.toml").open("a") as manifest:
-            manifest.write('\n[dev-dependencies.knx-selected-product-parser]\n'
+            manifest.write('\n[dependencies.knx-selected-product-parser]\n'
                            'path = "../../poc/product-download"\n'
                            'default-features = false\n')
             product = tomllib.loads((PRODUCT / "Cargo.toml").read_text())
@@ -60,7 +60,7 @@ def run():
         for source in ("replacement.rs", "replacement_tests.rs"):
             shutil.copyfile(HERE / source, verifier / source)
         with (broker / "src/root_passkey.rs").open("a") as source:
-            source.write("\n#[cfg(test)]\nmod replacement;\n")
+            source.write("\n#[allow(dead_code)]\npub(crate) mod replacement;\n")
         with (verifier / "tests.rs").open("a") as source:
             source.write('\ninclude!("replacement_tests.rs");\n')
 
@@ -77,8 +77,9 @@ def run():
             raise ValueError("Unpinned dependency")
         if digest != LOCK:
             raise ValueError(f"Unexpected combined lock digest {digest}")
+        cargo("build", "--locked", "--offline", "--lib")
         cargo("clippy", "--locked", "--offline", "--lib", "--tests", "--", "-D", "warnings")
-        cargo("test", "--locked", "--offline", "--lib", "root_passkey::tests::")
+        cargo("test", "--locked", "--offline", "--lib", "--", "root_passkey::tests::", "assertion_store::tests::")
 
 
 if __name__ == "__main__":

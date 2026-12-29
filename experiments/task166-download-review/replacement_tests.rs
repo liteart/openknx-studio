@@ -4,11 +4,20 @@ use knust::protocol::{GroupAddress, dpt::DptType};
 use knx_selected_product_parser::{
     GlassLiteBinding,
     glass_lite_plan::{
-        DownloadProposal, ProposalScope, Readback, ReadbackLoadState, ReadbackSpan, Target, build,
+        DownloadProposal, Plan, ProposalScope, Readback, ReadbackLoadState, ReadbackSpan, Target,
+        build,
     },
 };
 
-fn replacement(group: u8) -> DownloadProposal {
+const REPLACEMENT_TARGET: Target = Target {
+    address: 0x1101,
+    mask: 0x0705,
+    serial: [0, 0x83, 1, 2, 3, 4],
+    application: [0, 0x83, 0, 0x90, 0x13],
+    secure_required: false,
+};
+
+fn replacement_plan(group: u8) -> Plan {
     use std::{io::Read, sync::atomic::AtomicBool};
     let mut archive = Vec::new();
     std::fs::File::open(std::env::var_os("KNXPROD_GLASS_LITE_FIXTURE").unwrap())
@@ -16,16 +25,9 @@ fn replacement(group: u8) -> DownloadProposal {
         .take(2 * 1024 * 1024 + 1)
         .read_to_end(&mut archive)
         .unwrap();
-    let target = Target {
-        address: 0x1101,
-        mask: 0x0705,
-        serial: [0, 0x83, 1, 2, 3, 4],
-        application: [0, 0x83, 0, 0x90, 0x13],
-        secure_required: false,
-    };
-    let plan = build(
+    build(
         &archive,
-        target,
+        REPLACEMENT_TARGET,
         3,
         &GlassLiteBinding {
             object_ref_id: "M-0083_A-0090-13-D12F_O-0_R-51".into(),
@@ -36,8 +38,11 @@ fn replacement(group: u8) -> DownloadProposal {
         },
         &AtomicBool::new(false),
     )
-    .unwrap();
-    let spans = [
+    .unwrap()
+}
+
+fn replacement_start() -> Readback<'static> {
+    const SPANS: [ReadbackSpan; 5] = [
         ReadbackSpan {
             address: 0x4000,
             data: &[1],
@@ -59,22 +64,29 @@ fn replacement(group: u8) -> DownloadProposal {
             data: &[0; 498],
         },
     ];
-    let before = Readback {
-        target,
+    Readback {
+        target: REPLACEMENT_TARGET,
         load_states: [ReadbackLoadState::Loaded; 3],
-        spans: &spans,
-    };
-    let scope = ProposalScope {
+        spans: &SPANS,
+    }
+}
+
+fn replacement_scope() -> ProposalScope {
+    ProposalScope {
         operation_id: [1; 16],
         gateway: "192.0.2.5:3671".parse().unwrap(),
         direct_line_confirmed: true,
         effects_record_sha256: [2; 32],
         recovery_record_sha256: [3; 32],
         expires_at_utc_seconds: 150,
-    };
+    }
+}
+
+fn replacement(group: u8) -> DownloadProposal {
+    let plan = replacement_plan(group);
     plan.review(plan.digest())
         .unwrap()
-        .propose_replacement(scope, &before, 100)
+        .propose_replacement(replacement_scope(), &replacement_start(), 100)
         .unwrap()
 }
 
@@ -153,4 +165,160 @@ fn same_digest_different_operation_is_not_interchangeable() {
         verifier.finish(&property, &response, 101).unwrap_err(),
         Error::PlanMismatch
     );
+}
+
+#[test]
+fn replacement_reservation_survives_reopen_and_interruption() {
+    let proposal = replacement(3);
+    for interrupt in [true, false] {
+        let directory = tempfile::tempdir_in("/private/tmp").unwrap();
+        let path = directory.path().join("verified-assertion.json");
+        let (mut verifier, mut authenticator) = verifier_fixture();
+        let response = sign(
+            &mut authenticator,
+            verifier.begin_replacement(&proposal, 100).unwrap(),
+        );
+        let parent = std::fs::File::open(directory.path()).unwrap();
+        let result = verifier.synthetic_replacement(&proposal, &response, 101, &parent, interrupt);
+        let original = std::fs::read(&path).unwrap();
+        if interrupt {
+            assert!(matches!(result, Err(Error::ProtectedLedgerUnavailable)));
+            assert!(original.is_empty());
+        } else {
+            assert!(result.is_ok());
+            let json: serde_json::Value = serde_json::from_slice(&original).unwrap();
+            assert_eq!(json["schema"], 2);
+            assert_eq!(json["replacement"]["kind"], "glass_lite_replacement.v1");
+            assert!(
+                json["replacement"]["proposal"] == proposal.private_record(),
+                "proposal mismatch"
+            );
+            assert_eq!(
+                json["plan_digest"],
+                serde_json::json!(Sha256::digest(proposal.private_record()).as_slice())
+            );
+            assert_eq!(
+                json["assertion_sha256"],
+                serde_json::json!(Sha256::digest(&response).as_slice())
+            );
+            assert!(
+                json["credential"] == serde_json::to_value(&verifier.credential).unwrap(),
+                "credential mismatch"
+            );
+            assert_eq!(json["verified_at_utc_seconds"], 101);
+            assert_eq!(json["expires_at_utc_seconds"], 150);
+            assert_eq!(json["physical_authorization"], false);
+        }
+        assert!(matches!(
+            verifier.synthetic_replacement(&proposal, &response, 102, &parent, false),
+            Err(Error::ChallengeUnavailable)
+        ));
+        drop(parent);
+        let reopened = std::fs::File::open(directory.path()).unwrap();
+        let (mut verifier, mut authenticator) = verifier_fixture();
+        let response = sign(
+            &mut authenticator,
+            verifier.begin_replacement(&proposal, 103).unwrap(),
+        );
+        assert!(matches!(
+            verifier.synthetic_replacement(&proposal, &response, 104, &reopened, false),
+            Err(Error::ProtectedLedgerUnavailable)
+        ));
+        assert!(
+            std::fs::read(&path).unwrap() == original,
+            "reservation changed"
+        );
+    }
+}
+
+#[test]
+fn persisted_replacement_rechecks_current_plan_scope_state_and_both_deadlines() {
+    let plan = replacement_plan(3);
+    let other = replacement_plan(4);
+    let reviewed = plan.review(plan.digest()).unwrap();
+    let changed = other.review(other.digest()).unwrap();
+    for case in 0..8 {
+        let mut scope = replacement_scope();
+        if case == 6 {
+            scope.expires_at_utc_seconds = 500;
+        }
+        let mut before = replacement_start();
+        let proposal = reviewed.propose_replacement(scope, &before, 100).unwrap();
+        let (mut verifier, mut authenticator) = verifier_fixture();
+        let response = sign(
+            &mut authenticator,
+            verifier.begin_replacement(&proposal, 100).unwrap(),
+        );
+        let directory = tempfile::tempdir_in("/private/tmp").unwrap();
+        let parent = std::fs::File::open(directory.path()).unwrap();
+        let witness = verifier
+            .synthetic_replacement(&proposal, &response, 101, &parent, false)
+            .unwrap();
+        let mut spans = before.spans.to_vec();
+        if case == 1 {
+            scope.gateway.set_port(3672);
+        }
+        if case == 2 {
+            spans[0].data = &[2];
+            before.spans = &spans;
+        }
+        if case == 7 {
+            scope.recovery_record_sha256[0] ^= 1;
+        }
+        let now = match case {
+            4 => 100,
+            5 => 150,
+            6 => 220,
+            _ => 102,
+        };
+        let result = witness.consume(
+            if case == 3 { &changed } else { &reviewed },
+            scope,
+            &before,
+            now,
+            |checked| {
+                assert_eq!(case, 0);
+                assert!(std::ptr::eq(checked, &reviewed));
+            },
+        );
+        assert_eq!(
+            result,
+            match case {
+                0 => Ok(()),
+                4 => Err(Error::InvalidTime),
+                5 | 6 => Err(Error::Expired),
+                _ => Err(Error::PlanMismatch),
+            }
+        );
+    }
+}
+
+#[test]
+fn replacement_rejects_monotonic_expiry_or_cancel_before_reservation() {
+    let proposal = replacement(3);
+    for cancel in [false, true] {
+        let (mut verifier, mut authenticator) = verifier_fixture();
+        let response = sign(
+            &mut authenticator,
+            verifier.begin_replacement(&proposal, 100).unwrap(),
+        );
+        if cancel {
+            verifier.cancel();
+        } else {
+            verifier.pending.as_mut().unwrap().started -= Duration::from_secs(51);
+        }
+        let directory = tempfile::tempdir_in("/private/tmp").unwrap();
+        let parent = std::fs::File::open(directory.path()).unwrap();
+        let result = verifier.synthetic_replacement(&proposal, &response, 101, &parent, false);
+        assert_eq!(
+            result.err(),
+            Some(if cancel {
+                Error::ChallengeUnavailable
+            } else {
+                Error::Expired
+            })
+        );
+        assert!(verifier.pending.is_none());
+        assert!(!directory.path().join("verified-assertion.json").exists());
+    }
 }

@@ -109,6 +109,14 @@ pub(super) struct VerifiedAssertionRecord<'a> {
     expires_at_utc_seconds: u64,
     credential: &'a Passkey,
     physical_authorization: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    replacement: Option<ReplacementRecord<'a>>,
+}
+
+#[derive(Serialize)]
+struct ReplacementRecord<'a> {
+    kind: &'static str,
+    proposal: &'a str,
 }
 impl VerifiedAssertionRecord<'_> {
     pub(super) fn enrollment_digest(&self) -> [u8; 32] {
@@ -325,14 +333,47 @@ impl RootPasskeyVerifier {
     where
         F: FnOnce(&VerifiedAssertionRecord<'_>) -> Result<(), crate::assertion_store::Error>,
     {
+        self.finish_subject_with_store(
+            CeremonySubject::property(plan),
+            None,
+            response,
+            now,
+            persist,
+        )
+    }
+
+    fn finish_subject_with_store<F>(
+        &mut self,
+        subject: CeremonySubject,
+        proposal: Option<&str>,
+        response: &[u8],
+        now: u64,
+        persist: F,
+    ) -> Result<RootAssertionObservation, Error>
+    where
+        F: FnOnce(&VerifiedAssertionRecord<'_>) -> Result<(), crate::assertion_store::Error>,
+    {
         let expires = self
             .pending
             .as_ref()
             .map(|pending| pending.expires)
             .ok_or(Error::ChallengeUnavailable)?;
-        let mut observed = self.finish(plan, response, now)?;
+        let mut observed = self.finish_subject(subject, response, now)?;
+        let replacement = match (subject.kind, proposal) {
+            ("property.v1", None) => None,
+            ("glass_lite_replacement.v1", Some(text))
+                if <[u8; 32]>::from(Sha256::digest(text.as_bytes())) == subject.digest =>
+            {
+                Some(ReplacementRecord {
+                    kind: subject.kind,
+                    proposal: text,
+                })
+            }
+            _ => return Err(Error::PlanMismatch),
+        };
         let record = VerifiedAssertionRecord {
-            schema: 1,
+            schema: if replacement.is_some() { 2 } else { 1 },
+            replacement,
             issuer: &self.issuer,
             enrollment_sha256: self.enrollment_sha256,
             assertion_sha256: Sha256::digest(response).into(),

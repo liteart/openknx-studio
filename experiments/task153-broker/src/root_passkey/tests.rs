@@ -258,6 +258,8 @@ fn verified_synthetic_counter_and_exact_assertion_are_persisted_before_observati
         serde_json::to_value(&verifier.credential).unwrap()
     );
     assert_eq!(stored["physical_authorization"], false);
+    assert_eq!(stored["schema"], 1);
+    assert!(stored.get("replacement").is_none());
     // A second valid ceremony cannot overwrite the first record/counter state.
     let options = verifier.begin(&plan, 102).unwrap();
     let response = sign(&mut authenticator, options);
@@ -297,6 +299,28 @@ fn persistence_failure_consumes_verified_ceremony_without_success_observation() 
         Error::ChallengeUnavailable
     );
     assert!(verifier.credential_update_pending);
+}
+
+#[test]
+fn interrupted_reservation_blocks_otherwise_valid_property() {
+    let directory = tempfile::tempdir_in("/private/tmp").unwrap();
+    let parent = std::fs::File::open(directory.path()).unwrap();
+    assert_eq!(
+        crate::assertion_store::interrupt_synthetic_reservation(&parent, b"fixture"),
+        Err(crate::assertion_store::Error::Io)
+    );
+    let (mut verifier, mut authenticator) = verifier_fixture();
+    let plan = ConfiguredPlan::new(input()).unwrap();
+    let response = sign(&mut authenticator, verifier.begin(&plan, 100).unwrap());
+    assert!(matches!(
+        verifier.complete_with_store(&plan, &response, 101, |record| {
+            crate::assertion_store::store_synthetic_record_for_test(
+                &parent,
+                &serde_json::to_vec(record).unwrap(),
+            )
+        }),
+        Err(Error::ProtectedLedgerUnavailable)
+    ));
 }
 
 /// Actual standard WebAuthn+filesystem fixture, never root or hardware proof.
