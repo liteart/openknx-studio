@@ -712,3 +712,34 @@ physical timing evidence. No physical session was opened.
 [Task-172](Task-172.md#technical-acceptance--2026-12-29) passed the
 check-only and loopback tests at `e19ced7c6d33a809c41d7e3bcefaa408fac0b02b`. The existing service remains
 unchanged. Neither the installed checks nor a physical download ran.
+
+### Functional test inputs · 2026-12-29
+
+Historical routing only, reviewed at editor `8a9a773eec4b287cce3d5584c7f472272a08f4b7` on macOS arm64.
+A read-only check of the pinned August export matched the selected
+device serial. Both selected groups and their linked objects used the
+one-bit switch type without Data Secure. One recipient of the command
+was also the sole configured transmitter on the separate feedback group.
+An additional sender could issue the command. Destination and value
+alone therefore cannot attribute a test to the selected button.
+
+Retain the expected source for each group privately. Verify the current
+routing before the physical test. A toggle without feedback can repeat
+the initial state. Observe a transition in each direction, correlated
+with separate presses and the physical load. Reject unrelated senders,
+ambiguous ordering or incomplete observation. Indicated source addresses
+remain unauthenticated. This evidence does not establish current routing,
+an actual press, a download or a physical effect.
+
+Private reproduction in `private/evidence/task027-download-20261229/`
+used `ets-reader/bin/python -IB inspect_function_route.py` with
+xknxproject 3.12.1 and terminal input. The source digest matched before
+and after parsing. The collector creates a new private receipt exclusively.
+Use `python3 -IB verify_function_route.py` to replay the recorded case
+without the archive. The receipt passed and ten changed cases failed.
+
+| Private file | SHA-256 |
+|---|---|
+| `inspect_function_route.py` | `52e5227e612943777be4818d5567474a09e6f18b70e031424279719a32deb574` |
+| `historical_function_route.json` | `1e061f677ef07ecac40ae395c61b7bc4e08af32990021b29d7056239ceed6bd3` |
+| `verify_function_route.py` | `4b3a833d595c0451d71a728870f66ff2ed95a0c7a74ff98cdfec67cd18bd8096` |
