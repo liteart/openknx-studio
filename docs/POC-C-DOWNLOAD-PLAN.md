@@ -1651,6 +1651,16 @@ It rechecks the full reserve before recording and sending the receipt.
 The terminal receives at most 30 seconds of the remaining excess.
 Nothing can renew either operational clock.
 
+The [controlled delay test](../tasks/Task-203.md) also charges the
+two seconds reserved for journal delivery. With exactly 12.533 seconds
+spent on the Before, at most 120 − 12.533 − 96 − 2 = 9.467 seconds
+remain for all other work through terminal input. Admission, browser
+review, confirmation, whole-second rounding of the submission limit
+and the handoff to the terminal can reduce the usable time further.
+The local peer accepted a synthetic assertion, then refused a late
+terminal response before dispatch. A confirmed receipt alone cannot
+establish execution or qualify the time available to a human operator.
+
 #### Terminal records and release
 
 The device route uses `device_writer_terminal.v1` and the overriding

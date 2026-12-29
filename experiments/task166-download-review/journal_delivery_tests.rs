@@ -217,3 +217,159 @@ fn journal_transfer_withholds_a_pair_after_lost_peer_cancellation_or_substitutio
         exercise_journal_transfer(case, |_, _, _, _| panic!("unexpected usable transfer"));
     }
 }
+
+#[test]
+fn journal_transfer_timing_debits_observed_before_and_refuses_late_input() {
+    use crate::{
+        macos_service::{foreground, review_endpoint::Endpoint},
+        operator_browser::review_client::capture,
+        operator_connection::review_channel::Cancellation,
+    };
+    use std::{
+        fs,
+        sync::atomic::Ordering,
+        time::{SystemTime, UNIX_EPOCH},
+    };
+    const SESSION: Duration = Duration::from_secs(120);
+    const OBSERVED_BEFORE: Duration = Duration::from_millis(12_533);
+    const DELIVERY: Duration = Duration::from_secs(2);
+    const DISPATCH: Duration = Duration::from_secs(96);
+    // The up-front debit replaces a long synthetic sleep. The actual local
+    // Before and page work are charged again, conservatively.
+    // This is no model of hardware speed or a human's ability to review.
+    let nominal = SESSION - OBSERVED_BEFORE - DELIVERY - DISPATCH;
+    assert_eq!(nominal, Duration::from_millis(9467));
+    let budget = nominal;
+    let (_peer, gateway) = selected_device_peer(None, true);
+    let (mut fixture, lease, material, policy, proposal) =
+        device_before_material_until(true, 0, 300);
+    let directory = fixture.directory.path();
+    let output = private_journal_directory();
+    let path = output.path();
+    let parent = &fixture.parent;
+    let key = &mut fixture.authenticator;
+    let cancellation = Cancellation::default();
+    // Bracket the monotonic origin with wall observations. Rounding and
+    // sampling overhead must not increase the exclusive displayed cutoff.
+    let wall = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+    let start = Instant::now();
+    let wall_after = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+    let deadline = start + (SESSION - OBSERVED_BEFORE);
+    let latest_input = start + budget;
+    let cutoff_ceiling = wall + budget;
+    let cutoff_latest = wall_after + budget;
+    let endpoint = Endpoint::fixture(
+        directory,
+        lease,
+        material,
+        policy,
+        cancellation.clone(),
+        deadline,
+    )
+    .unwrap();
+    let (times, observed) = std::sync::mpsc::sync_channel(1);
+    let mut callback_count = 0;
+    let mut allowance = Duration::ZERO;
+    let result = std::thread::scope(|threads| {
+        let client_cancellation = cancellation.clone();
+        let client = threads.spawn(move || {
+            let _cancel_on_failure = EndpointTestCancellation(client_cancellation);
+            let (client, body, receiver) =
+                capture::fixture(directory, path, &proposal, deadline).unwrap();
+            let ready_at = Instant::now();
+            let shown: serde_json::Value = unique_json(&body).unwrap();
+            let cutoff = Duration::from_secs(shown["expires_at_utc_seconds"].as_u64().unwrap());
+            assert_eq!(shown["proposal_digest"], proposal);
+            assert!(cutoff.as_secs() <= cutoff_latest.as_secs());
+            // Allow one lower whole second for clock sampling at a boundary.
+            assert!(cutoff.as_secs() >= cutoff_ceiling.as_secs().saturating_sub(1));
+            let (request, page) = submit_in_simulated_page(&body, key);
+            let submitted_at = Instant::now();
+            let receipt = client.finish(&request).unwrap();
+            let receipt_at = Instant::now();
+            page.confirm(&receipt);
+            times
+                .send((ready_at, submitted_at, receipt_at, cutoff))
+                .unwrap();
+            // A valid, acknowledged assertion must still not yield a usable
+            // matching journal when the later input consumes its allowance.
+            assert!(receiver.collect().is_err());
+        });
+        let captured = endpoint
+            .capture()
+            .map_err(crate::macos_service::review_endpoint::delivery::Failure::Admission);
+        let admitted_at = Instant::now();
+        let result = foreground::deliver(
+            captured,
+            &cancellation,
+            deadline,
+            gateway,
+            |input_limit, cancelled| {
+                callback_count += 1;
+                let (ready_at, submitted_at, receipt_at, cutoff) =
+                    observed.recv_timeout(Duration::from_secs(10)).unwrap();
+                let input_at = Instant::now();
+                assert!(start <= admitted_at && admitted_at <= ready_at);
+                assert!(
+                    ready_at <= submitted_at
+                        && submitted_at <= receipt_at
+                        && receipt_at <= input_at
+                );
+                assert!(!cancelled.load(Ordering::Acquire));
+                assert!(input_limit > input_at);
+                assert!(input_limit <= latest_input);
+                allowance = input_limit.duration_since(input_at);
+                assert!(allowance <= budget);
+                let execution = directory.join("replacement-execution");
+                assert!(execution.join("replacement-assertion.json").is_file());
+                assert_eq!(journal_records(&execution).len(), 1);
+                assert!(crate::enrollment_store::exclusive_store_lock(parent).is_err());
+                // Wait only the small pre-debited input allowance, with an
+                // explicit upper bound even if a regression extends the limit.
+                let return_at = input_limit + Duration::from_millis(150);
+                assert!(return_at < start + Duration::from_secs(11));
+                while Instant::now() < return_at {
+                    std::thread::sleep(
+                        return_at
+                            .saturating_duration_since(Instant::now())
+                            .min(Duration::from_millis(10)),
+                    );
+                }
+                eprintln!(
+                    "Synthetic timing only: modeled_before_ms=12533 delivery_reserve_ms=2000 dispatch_reserve_ms=96000 remaining_review_input_ms={} admission_ms={} challenge_ms={} submission_ms={} receipt_ms={} input_allowance_ms={} displayed_cutoff_offset_ms={} returned_ms={} late_by_ms={}",
+                    budget.as_millis(),
+                    admitted_at.duration_since(start).as_millis(),
+                    ready_at.duration_since(start).as_millis(),
+                    submitted_at.duration_since(start).as_millis(),
+                    receipt_at.duration_since(start).as_millis(),
+                    allowance.as_millis(),
+                    cutoff.saturating_sub(wall).as_millis(),
+                    start.elapsed().as_millis(),
+                    input_limit.elapsed().as_millis()
+                );
+                Some(knust::protocol::AuthorizeRequest::new(0x1234_abcd))
+            },
+        );
+        client.join().unwrap();
+        result
+    });
+    assert_eq!(callback_count, 1);
+    assert!(!allowance.is_zero());
+    assert_eq!(result, Err(foreground::Failure::Session));
+    let execution = directory.join("replacement-execution");
+    let records = journal_records(&execution);
+    assert_eq!(records.len(), 2);
+    assert_eq!(records[0]["kind"], "device_step_journal.v2");
+    assert_eq!(records[1]["kind"], "stopped");
+    assert!(records.iter().all(|record| record["kind"] != "attempted"
+        && record["kind"] != "independent_readback"
+        && record["kind"] != "device_rehearsal_terminal.v1"));
+    assert_eq!(
+        fs::metadata(path.join("download-steps.jsonl"))
+            .unwrap()
+            .len(),
+        0
+    );
+    assert!(crate::enrollment_store::exclusive_store_lock(&fixture.parent).is_ok());
+    fixture.unchanged();
+}
