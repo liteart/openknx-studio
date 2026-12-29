@@ -212,10 +212,80 @@ An empty traffic file, a guest claim, or an unchanged pair of snapshots
 cannot independently establish network isolation or rule restoration.
 The comparator always leaves authorization false.
 
+## Optional application event check for Task-013
+
+This diagnostic compares **requested** time windows. It cannot show
+whether Windows retained every event. It adds no network path, starts
+no capture and makes no audit or firewall change. Keep the existing
+containment, permission, recovery and independent observation steps.
+
+Use only the reviewed guest build and scripts with their recorded
+hashes. The local private staging directory has sibling directories
+`build01`, `isolation01` and `wfp01`. The collector goes in `wfp01`.
+Run from that directory using 64-bit Windows PowerShell 5.1. Protect
+the staging tree from concurrent changes and check its permissions.
+The same two executable names must be inactive. To check the measured
+one-second idle response without creating a receipt, use
+
+```powershell
+powershell.exe -NoLogo -NoProfile -NonInteractive -File .\Get-GuestWfpObservation.ps1 -Idle
+```
+
+For a separately approved run, first verify the recorded case, quiet
+processes, helper exit, complete restoration and private case directory.
+Keep the hypervisor link down while collecting the results. If any
+check is uncertain, follow the recovery procedure. Only after closure,
+select the case just completed. Substitute `edit` for `cvnext` if
+appropriate. Do not repeat a case or overwrite a result.
+
+```powershell
+powershell.exe -NoLogo -NoProfile -NonInteractive -File .\Get-GuestWfpObservation.ps1 -Case cvnext
+```
+
+The fixed [Windows Filtering Platform queries](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/netsh-wfp)
+request the last 900 seconds for the launcher and then the project
+probe. The collector saves one private `wfp.json` in the case directory.
+It records the script, system tool, build report and image identities,
+the hashes of the three case files, the UTC bounds for each call and
+up to 65,536 unparsed bytes per response. Base64 does not hide
+addresses or identifiers. Keep the originals private. Review nonempty
+responses as untrusted input. A tool error, truncated output, missing
+receipt or existing file prevents a successful collection.
+
+Copy the receipt with the other eleven originals to the private
+comparison directory. From there run
+
+```sh
+python3 -IB "$audit" "$case_name" "$run_id" --window --wfp
+```
+
+The audit rechecks all eleven records. Both queries must start after
+the recorded restoration, run serially for at most ten seconds each and
+request an interval reaching the start of the launcher even at the end
+of the second call. Check the clock separately. The audit uses the
+exact empty response measured on the guest. It never parses the XML
+or prints the response. The additional profile has **no passing exit**.
+
+| Exit | Interpretation |
+|---|---|
+| 2 with a report | Both fingerprints match the idle response. Traffic and mediation remain inconclusive. |
+| 2 without a report | Evidence is missing, late or inconsistent. Preserve it for investigation. |
+| 3 | At least one other response requires review as a potential direct access blocker. The report identifies the affected image names. |
+
+The underlying event buffer can lose records. The observed keyword
+settings exclude broadcast and multicast. Path selection can span
+other runs and cannot identify a particular PID, DLL or cause. An
+error returned as ordinary output can also change the fingerprint.
+Correlate each potential match with the actual process interval,
+firewall logs and independent observation. A confirmed bypass blocks
+mediation. No result grants permission, clears an unresolved attempt
+or establishes that the original DCA sent no traffic.
+
 ## Reproduce the owned checks from the repository root
 
 ```sh
 pwsh -NoLogo -NoProfile -NonInteractive -File experiments/dca-constructor/Test-GuestObservation.ps1
+pwsh -NoLogo -NoProfile -NonInteractive -File experiments/dca-constructor/Test-GuestWfpObservation.ps1
 python3 -IB -m unittest discover -s experiments/dca-constructor -p 'test_*.py' -v
 ```
 

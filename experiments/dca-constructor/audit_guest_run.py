@@ -1,6 +1,7 @@
-"""Offline Task-010 comparison for one private run. Never authorizes a launch."""
+"""Offline Task-010/013 comparison for one private run. Never authorizes a launch."""
 
 import argparse
+import base64
 from datetime import datetime
 import hashlib
 import json
@@ -48,6 +49,18 @@ WINDOW_PINS = {
     "observer": "bd80ca46a83ffd211ac3554c079a3d0d7e21ae0c3a0c10a9d86f77bd87692ff3",
     "helper": "5633ef4da78a7f7a0951e6575d92d36e3757c836d13656a4e28ec7172fef2f33",
 }
+# The image selectors and idle response were measured separately on the same build.
+WFP_FILE = ("wfp.json", 180224)
+WFP_COLLECTOR = "f2202a23846a92eaf8237c7dcc8bf03a3711d52f22fb5c384bc0f5b0b686926e"
+WFP_TOOL = "b4fe2ea236ed6d360614a1502dc024adc9400d8ad2d1507e2b874e95629e73eb"
+WFP_EMPTY = "6b73aad5e89faa8083c1b8243864e33dc9e9413dd08e4e8d970d496c5692551c"
+WFP_IMAGES = (
+    ("ProbeLauncher.exe", "89a4a536021fb993d0aa12767e7530340b67dcf27200e44f5134379663977b47"),
+    (
+        "ProjectConstructorProbe.exe",
+        "327841f5a2e6525786cbb7012ebc65c5b69564ec0abc15377aecd85f4311f876",
+    ),
+)
 LIMITS = {
     "registry": (40, 40000),
     "install_roots": (7, 30000),
@@ -70,12 +83,18 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def read_inputs(*, window=False):
+def selected_files(window, wfp):
+    require(not wfp or window, "window_required")
+    selected = FILES | WINDOW_FILES if window else FILES
+    return selected | {"wfp": WFP_FILE} if wfp else selected
+
+
+def read_inputs(*, window=False, wfp=False):
     """Read only regular, single-link files in the current local evidence directory."""
     result = {}
     directory = os.open(Path.cwd(), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
-        selected = FILES | WINDOW_FILES if window else FILES
+        selected = selected_files(window, wfp)
         for key, (name, limit) in selected.items():
             try:
                 flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
@@ -106,7 +125,7 @@ def read_inputs(*, window=False):
     return result
 
 
-def document(data, *, status=False):
+def document(data, *, status=False, limit=16384):
     def unique(pairs):
         result = dict(pairs)
         require(len(pairs) == len(result), "duplicate")
@@ -120,7 +139,7 @@ def document(data, *, status=False):
         return float(text)
 
     try:
-        require(0 < len(data) <= 16384, "length")
+        require(0 < len(data) <= limit, "length")
         value = json.loads(
             data.decode("utf-8-sig"),
             object_pairs_hook=unique,
@@ -729,10 +748,59 @@ def check_window(data, run_id, case, before, after, start, finish, deadline, chi
         < opened + 900 * TICKS,
         "control_interval",
     )
+    return started, recorded
 
 
-def compare(data, run_id, case, *, window=False):
-    files = FILES | WINDOW_FILES if window else FILES
+def check_wfp(data, case, process_started, recorded):
+    """Check the requested lookback, never assume actual retention or attribution."""
+    report = document(data["wfp"], limit=WFP_FILE[1])
+    queries = report.pop("queries", None)
+    exact(
+        report,
+        schema="openknx.guest-wfp.v1",
+        case=case,
+        collector_sha256=WFP_COLLECTOR,
+        netsh_sha256=WFP_TOOL,
+        report_sha256=WINDOW_PINS["report"].lower(),
+        selection_sha256=digest(data["selection"]),
+        process_sha256=digest(data["process"]),
+        status_sha256=digest(data["status"]),
+    )
+    require(type(queries) is list and len(queries) == len(WFP_IMAGES), "queries")
+    review = []
+    previous = recorded
+    for query, (image, image_pin) in zip(queries, WFP_IMAGES):
+        fields(query, "image image_sha256 started finished seconds length sha256 data")
+        require(query["image"] == image and query["image_sha256"] == image_pin, "image")
+        start, finish = ticks(query["started"]), ticks(query["finished"])
+        seconds = number(query["seconds"], 900, 900)
+        require(
+            previous <= start <= finish <= start + 10 * TICKS
+            and finish - seconds * TICKS <= process_started,
+            "query_interval",
+        )
+        previous = finish
+        length = number(query["length"], 1, 65536)
+        encoded = query["data"]
+        require(type(encoded) is str and len(encoded) == 4 * ((length + 2) // 3), "encoding")
+        try:
+            raw = base64.b64decode(encoded, validate=True)
+        except ValueError:
+            raise Invalid("encoding") from None
+        require(
+            len(raw) == length
+            and base64.b64encode(raw).decode("ascii") == encoded
+            and digest(raw) == query["sha256"],
+            "payload",
+        )
+        # Keep any other response opaque. It may be an error or an unrelated instance.
+        if length != 73 or query["sha256"] != WFP_EMPTY:
+            review.append(image)
+    return review
+
+
+def compare(data, run_id, case, *, window=False, wfp=False):
+    files = selected_files(window, wfp)
     for key, (_, maximum) in files.items():
         require(key in data and type(data[key]) is bytes and len(data[key]) <= maximum, "missing")
     require(
@@ -784,8 +852,18 @@ def compare(data, run_id, case, *, window=False):
         "receipt_sha256": {k: digest(data[k]) for k in files},
     }
     if window:
-        check_window(data, run_id, case, before, after, start, finish, deadline, child)
+        started, recorded = check_window(
+            data, run_id, case, before, after, start, finish, deadline, child
+        )
         result.update(guest_controls="LOCAL_RECORDS_ONLY", traffic_observation="NOT_ESTABLISHED")
+        if wfp:
+            review = check_wfp(data, case, started, recorded)
+            result.update(
+                wfp_review_images=review,
+                wfp_observation=(
+                    "POTENTIAL_DIRECT_ACCESS_REVIEW_REQUIRED" if review else "INCONCLUSIVE"
+                ),
+            )
     return result
 
 
@@ -796,15 +874,19 @@ def main():
     parser.add_argument(
         "--window", action="store_true", help="also check both guest control records"
     )
+    parser.add_argument(
+        "--wfp", action="store_true", help="compare optional WFP observations with --window"
+    )
     args = parser.parse_args()
     try:
-        result = compare(
-            read_inputs(window=args.window), args.run_id, args.case, window=args.window
-        )
+        data = read_inputs(window=args.window, wfp=args.wfp)
+        result = compare(data, args.run_id, args.case, window=args.window, wfp=args.wfp)
     except (OSError, ValueError, OverflowError, RecursionError):
         print("guest_audit.inconclusive", file=sys.stderr)
         return 2
     print(json.dumps(result, sort_keys=True, separators=(",", ":")))
+    if args.wfp:
+        return 3 if result["wfp_review_images"] else 2
     return 0
 
 
