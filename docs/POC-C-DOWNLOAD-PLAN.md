@@ -163,3 +163,20 @@ the operator. The proposal is private review material. It cannot initiate
 a session, approve a write, consume an assertion or replace a durable
 journal. The protected service still needs to enforce those operations
 and to qualify the actual route immediately before dispatch.
+
+## Durable review in the offline broker proof
+
+The [Task-027 proof](../tasks/Task-027.md) compiles the replacement adapter
+into a temporary broker copy. A verified assertion must reserve the same
+single-use file as the property operation. Schema 2 includes the exact private
+review text, operation kind, digest, updated public credential, assertion and
+enrollment hashes, verification time and effective deadline. Keep this file
+private. The earlier property record has schema 1 and blocks reuse.
+
+Only successful persistence returns a single-use in-process witness. It
+consumes itself on any recheck, including failure. The caller supplies the
+reviewed plan, current scope, complete readback and trusted time. Clock
+rollback or expiry, including monotonic expiration since challenge issuance,
+blocks the continuation. An observation or stored JSON cannot reconstruct
+the witness. This proof does not establish a live route lock, trusted display,
+device access or the origin and freshness of the measurements.

@@ -188,3 +188,32 @@ fresh read, an operator-verified recovery source, a protected download
 dispatcher with durable one-use consumption, the actual human ceremony,
 independent postconditions and an observed group effect. Neither hardware
 test has passed. Task-028 remains closed.
+
+### One-use replacement handoff · 2026-12-29
+
+Editor `a7f6793380b859b023998213edd0c2327c5461aa`, macOS 27.2.1 arm64,
+Rust 1.99.1. The [Task-166 commands](Task-166.md#technical-acceptance--2026-12-29)
+now also build a non-test library in the temporary tree with the product
+dependency enabled. The combined lock digest is unchanged. Only the temporary
+build includes the replacement adapter. It reuses the single assertion
+reservation and rejects a changed proposal, changed observations, UTC
+rollback or expiration under either clock. The original property path
+still emits schema 1. No public IPC was added.
+
+The initial test command placed two filters before the harness separator.
+Cargo rejected the invocation. With the corrected command, 19 combined
+verifier and store tests, nine standalone verifier tests, one compile-fail
+doctest and the [plan checks](../docs/POC-C-DOWNLOAD-PLAN.md#reproduction)
+(87 product tests and three simulated peer tests) passed. The preview digest
+is unchanged. Formatting, Clippy, scope and diff checks passed. Independent
+review identified possible private payload disclosure on a failing test.
+Fixed diagnostics and reran all checks. Private logs have the `durable-`
+prefix under the Task-166 and Task-027 evidence directories.
+
+Synthetic user verification and real file operations in a private temporary
+directory demonstrated that reopening after a successful write or interruption
+at the durable empty reservation blocks another submission. Root storage,
+installed service, live credential and physical tests were NOT RUN. The
+existing property service and its consumed record remain untouched.
+A fresh qualified host, durable step evidence, actual route checks, live
+approval and independent verification remain necessary.
