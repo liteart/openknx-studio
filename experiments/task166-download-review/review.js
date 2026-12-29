@@ -50,6 +50,10 @@
     }
     const operation = /^glass_lite_replacement\.v1 proposal_only id=[0-9a-f]{32} expires_utc_seconds=([0-9]+)\n/.exec(ready.proposal);
     const hashes = ready.proposal.split("\n").filter(line => line.startsWith("effects_sha256="));
+    const firmware = ready.proposal.split("\n").filter(line => line.startsWith("installed_firmware="));
+    if (firmware.length !== 1) fail();
+    const observation = /^installed_firmware=([A-Za-z0-9._+-]{1,32}) firmware_record_sha256=([0-9a-f]{64})$/.exec(firmware[0]);
+    if (!observation || !/[0-9]/.test(observation[1]) || /^0+$/.test(observation[2])) fail();
     if (!operation || hashes.length !== 1 || ready.expires_at_utc_seconds > Number(operation[1])) fail();
     const evidence = /^effects_sha256=([0-9a-f]{64}) recovery_sha256=([0-9a-f]{64})$/.exec(hashes[0]);
     if (!evidence || await sha256(ready.proposal) !== ready.proposal_digest

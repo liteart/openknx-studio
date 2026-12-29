@@ -24,7 +24,8 @@ function syntheticReady(now = Date.now()) {
   const recovery = "Synthetic manual ETS recovery. No automatic restore.\n";
   const expires_at_utc_seconds = Math.floor(now / 1000) + 60;
   const proposal = `glass_lite_replacement.v1 proposal_only id=${"1".repeat(32)} expires_utc_seconds=${expires_at_utc_seconds + 60}\n`
-    + `effects_sha256=${hash(effects)} recovery_sha256=${hash(recovery)}\nSynthetic proposal.\n`;
+    + `effects_sha256=${hash(effects)} recovery_sha256=${hash(recovery)}\n`
+    + `installed_firmware=test-1.0 firmware_record_sha256=${hash("synthetic")}\nSynthetic proposal.\n`;
   return {schema:1, status:"replacement_ready", physical_authorization:false, proposal_digest:hash(proposal),
     proposal, effects, recovery, expires_at_utc_seconds, options:{publicKey:{challenge:"DQ4P", rpId:"localhost",
       allowCredentials:[{type:"public-key", id:"AQID"}], userVerification:"required", timeout:60000}}};
@@ -148,6 +149,10 @@ if (process.argv[2] === "--roundtrip") {
     assert.match(h.elements.get("status").textContent, /does not establish physical execution or success/);
   });
   for (const [name, mutate] of [
+    ["missing firmware", r => { r.proposal = r.proposal.replace(/^installed_firmware=.*\n/m, ""); r.proposal_digest = hash(r.proposal); }],
+    ["duplicate firmware", r => { r.proposal += r.proposal.split("\n")[2] + "\n"; r.proposal_digest = hash(r.proposal); }],
+    ["invalid firmware", r => { r.proposal = r.proposal.replace("test-1.0", "unknown"); r.proposal_digest = hash(r.proposal); }],
+    ["empty firmware pin", r => { r.proposal = r.proposal.replace(hash("synthetic"), "0".repeat(64)); r.proposal_digest = hash(r.proposal); }],
     ["wrong operation", r => { r.proposal = r.proposal.replace("glass_lite_replacement", "property_write"); r.proposal_digest = hash(r.proposal); }],
     ["changed proposal", r => { r.proposal += "changed"; }],
     ["changed effects", r => { r.effects += "changed"; }],

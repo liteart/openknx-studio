@@ -86,6 +86,8 @@ fn proposal_requires_a_stable_different_before_image_and_identical_operation() {
         operation_id: [1; 16],
         gateway: "192.0.2.10:3671".parse().unwrap(),
         direct_line_confirmed: true,
+        installed_firmware: "test-1.0",
+        firmware_record_sha256: [5; 32],
         effects_record_sha256: [2; 32],
         recovery_record_sha256: [3; 32],
         expires_at_utc_seconds: 200,
@@ -140,12 +142,30 @@ fn proposal_requires_a_stable_different_before_image_and_identical_operation() {
     assert_eq!(proposal.digest(), sha256(record.as_bytes()));
     assert!(record.ends_with(plan.preview()) && record.contains(plan.digest()));
     assert!(record.contains("group=1/2/3 ") && record.contains("target=1.1.1 "));
+    assert!(record.contains(&format!(
+        "\ninstalled_firmware=test-1.0 firmware_record_sha256={}\n",
+        "05".repeat(32)
+    )));
+    for version in ["", "unknown", "1 2", "1\n2", "1\u{202e}", &"1".repeat(33)] {
+        let invalid = ProposalScope {
+            installed_firmware: version,
+            ..scope
+        };
+        assert!(matches!(
+            reviewed.propose_replacement(invalid, &evidence, 100),
+            Err(ProposalError::Scope)
+        ));
+    }
     assert!(proposal.recheck(&reviewed, scope, &evidence, 199).is_ok());
     assert_eq!(
         proposal.recheck(&reviewed, scope, &evidence, 200),
         Err(ProposalError::Expired)
     );
     for bad in [
+        ProposalScope {
+            firmware_record_sha256: [0; 32],
+            ..scope
+        },
         ProposalScope {
             gateway: "0.0.0.0:3671".parse().unwrap(),
             ..scope
@@ -181,6 +201,14 @@ fn proposal_requires_a_stable_different_before_image_and_identical_operation() {
         );
     }
     for changed in [
+        ProposalScope {
+            installed_firmware: "test-1.1",
+            ..scope
+        },
+        ProposalScope {
+            firmware_record_sha256: [6; 32],
+            ..scope
+        },
         ProposalScope {
             gateway: "192.0.2.11:3671".parse().unwrap(),
             ..scope

@@ -12,10 +12,14 @@ use std::net::SocketAddrV4;
 /// The only supported topology here is the direct line. A caller must still
 /// qualify current path capacity through the fork at execution time.
 #[derive(Clone, Copy)]
-pub struct ProposalScope {
+pub struct ProposalScope<'a> {
     pub operation_id: [u8; 16],
     pub gateway: SocketAddrV4,
     pub direct_line_confirmed: bool,
+    /// Exact observed version and digest of its independently checked source.
+    /// The caller must establish device identity, provenance and freshness.
+    pub installed_firmware: &'a str,
+    pub firmware_record_sha256: [u8; 32],
     pub effects_record_sha256: [u8; 32],
     pub recovery_record_sha256: [u8; 32],
     pub expires_at_utc_seconds: u64,
@@ -81,7 +85,7 @@ impl Reviewed<'_> {
     /// cannot substitute for the five complete, target-bound spans.
     pub fn propose_replacement(
         &self,
-        scope: ProposalScope,
+        scope: ProposalScope<'_>,
         before: &Readback<'_>,
         now_utc_seconds: u64,
     ) -> Result<DownloadProposal, ProposalError> {
@@ -92,6 +96,13 @@ impl Reviewed<'_> {
             || ip.is_broadcast()
             || scope.gateway.port() == 0
             || !scope.direct_line_confirmed
+            // Limit the display token, without interpreting vendor versions.
+            || scope.installed_firmware.len() > 32
+            || !scope.installed_firmware.bytes().any(|b| b.is_ascii_digit())
+            || !scope.installed_firmware.bytes().all(|b| {
+                b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'+' | b'_')
+            })
+            || scope.firmware_record_sha256 == [0; 32]
             || scope.effects_record_sha256 == [0; 32]
             || scope.recovery_record_sha256 == [0; 32]
         {
@@ -112,6 +123,7 @@ impl Reviewed<'_> {
         let record = format!(
             "glass_lite_replacement.v1 proposal_only id={} expires_utc_seconds={}\n\
              gateway={} path=knxnetip_udp_direct target={} profile=BE-GTL4Tx.01\n\
+             installed_firmware={} firmware_record_sha256={}\n\
              purpose=temporary_toggle replace_all_links=true transmit_object=0 group={} feedback=false\n\
              recover=operator_ets_only automatic_retry=false automatic_rollback=false\n\
              effects_sha256={} recovery_sha256={}\n\
@@ -121,6 +133,8 @@ impl Reviewed<'_> {
             scope.expires_at_utc_seconds,
             scope.gateway,
             IndividualAddress::from_raw(self.0.target.address),
+            scope.installed_firmware,
+            hex(&scope.firmware_record_sha256),
             self.0.group,
             hex(&scope.effects_record_sha256),
             hex(&scope.recovery_record_sha256),
@@ -212,7 +226,7 @@ impl DownloadProposal {
     pub fn recheck(
         &self,
         reviewed: &Reviewed<'_>,
-        scope: ProposalScope,
+        scope: ProposalScope<'_>,
         before: &Readback<'_>,
         now_utc_seconds: u64,
     ) -> Result<(), ProposalError> {

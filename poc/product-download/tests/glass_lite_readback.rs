@@ -117,6 +117,8 @@ fn registered_readback_requires_complete_exact_identity_states_and_sparse_spans(
         operation_id: [1; 16],
         gateway: "192.0.2.10:3671".parse().unwrap(),
         direct_line_confirmed: true,
+        installed_firmware: "test-1.0",
+        firmware_record_sha256: [5; 32],
         effects_record_sha256: [2; 32],
         recovery_record_sha256: [3; 32],
         expires_at_utc_seconds: 200,

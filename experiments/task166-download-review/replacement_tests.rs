@@ -74,11 +74,13 @@ fn replacement_start() -> Readback<'static> {
 const TEST_EFFECTS: &str = "Synthetic temporary replacement. All former links are removed.\n";
 const TEST_RECOVERY: &str = "Synthetic manual restoration and verification.\n";
 
-fn replacement_scope() -> ProposalScope {
+fn replacement_scope() -> ProposalScope<'static> {
     ProposalScope {
         operation_id: [1; 16],
         gateway: "192.0.2.5:3671".parse().unwrap(),
         direct_line_confirmed: true,
+        installed_firmware: "test-1.0",
+        firmware_record_sha256: Sha256::digest(b"Synthetic firmware observation").into(),
         effects_record_sha256: Sha256::digest(TEST_EFFECTS.as_bytes()).into(),
         recovery_record_sha256: Sha256::digest(TEST_RECOVERY.as_bytes()).into(),
         expires_at_utc_seconds: 150,
@@ -91,6 +93,43 @@ fn replacement(group: u8) -> DownloadProposal {
         .unwrap()
         .propose_replacement(replacement_scope(), &replacement_start(), 100)
         .unwrap()
+}
+
+#[test]
+fn changed_firmware_evidence_invalidates_the_pending_replacement() {
+    let plan = replacement_plan(3);
+    let reviewed = plan.review(plan.digest()).unwrap();
+    let original = replacement(3);
+    let scope = replacement_scope();
+    for changed in [
+        ProposalScope {
+            installed_firmware: "test-1.1",
+            ..scope
+        },
+        ProposalScope {
+            firmware_record_sha256: [7; 32],
+            ..scope
+        },
+    ] {
+        let other = reviewed
+            .propose_replacement(changed, &replacement_start(), 100)
+            .unwrap();
+        let (mut verifier, mut authenticator) = verifier_fixture();
+        let options = verifier.begin_replacement(&original, 100).unwrap();
+        let response = sign(&mut authenticator, options);
+        assert_eq!(
+            verifier
+                .finish_replacement(&other, &response, 101)
+                .unwrap_err(),
+            Error::PlanMismatch
+        );
+        assert_eq!(
+            verifier
+                .finish_replacement(&original, &response, 101)
+                .unwrap_err(),
+            Error::ChallengeUnavailable
+        );
+    }
 }
 
 #[test]

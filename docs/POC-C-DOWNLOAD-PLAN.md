@@ -156,6 +156,21 @@ contents to the operator. A nonzero hash alone does not establish either
 record's validity. The temporary toggle replaces the existing bindings and
 receives no feedback. Manual ETS recovery is separate from execution.
 
+The proposal also binds the exact `installed_firmware` version and
+`firmware_record_sha256`. The trusted caller must independently verify
+the source record, including the selected device, observation time and
+reported version, and supply its SHA-256. The page displays both fields
+inside the proposal. Changing either invalidates the old proposal.
+The previous proposal without this line cannot be used for review.
+
+For this proof the display token allows up to 32 ASCII letters, digits,
+periods, hyphens, plus signs and underscores and requires at least one
+digit. Preserve case and punctuation. Stop on an unsupported value.
+This is a display constraint. Only the caller can establish the meaning
+and freshness of the version or the authenticity of the evidence.
+Never substitute the ETS application version, housing revision, update
+package version or a firmware image offered for installation.
+
 The successor ceremony requires `DownloadProposal::operator_review`
 with the actual effects and recovery text. Each record must be nonblank
 UTF-8 of at most 8192 bytes. LF is the only permitted control character.
