@@ -1,0 +1,454 @@
+// SPDX-License-Identifier: Apache-2.0
+// An owned route observation only. No original DCA, SDK, driver or window is created.
+using System;
+using System.Collections.Generic;
+using System.Reflection;
+using System.Threading;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
+using Owned.Task013;
+
+internal static class OwnedAvailabilityRoute
+{
+    sealed class Failure : Exception
+    {
+        internal readonly string Code;
+        internal Failure(string code) { Code = code; }
+    }
+
+    static void Require(bool condition, string code)
+    {
+        if (!condition) throw new Failure(code);
+    }
+
+    enum Behavior { Availability, UnexpectedMember, MultipleCalls }
+
+    // All references and counters come from the same in-memory query. This is not an authorization token.
+    sealed class Observation
+    {
+        internal readonly object Target, Parameter;
+        internal readonly int Preview, ChildPreview, ChildBubble, Handlers, Executed, Records;
+        internal readonly bool Denied, QueryReturned, ValueReturned, Broken, Closed;
+        internal readonly string Route;
+        internal Observation(Harness h, bool alter)
+        {
+            Target = h.observedTarget;
+            Parameter = h.observedParameter;
+            Preview = h.parentPreview;
+            ChildPreview = h.childPreview;
+            ChildBubble = h.childBubble;
+            Handlers = alter ? 0 : h.handlers;
+            Executed = h.executed;
+            Records = h.records;
+            Denied = h.denied;
+            QueryReturned = h.queryReturned;
+            ValueReturned = h.valueReturned;
+            Broken = h.broken;
+            Closed = h.closed;
+            Route = String.Join(",", h.route.ToArray());
+        }
+    }
+
+    sealed class Harness : IDisposable
+    {
+        internal readonly Grid parent = new Grid();
+        internal readonly TreeView child = new TreeView();
+        internal readonly object parameter = new object();
+        internal readonly List<string> route = new List<string>();
+        readonly RoutedCommand command = new RoutedCommand("OwnedAvailability", typeof(OwnedAvailabilityRoute));
+        readonly CommandBinding binding;
+        readonly int owner = Thread.CurrentThread.ManagedThreadId;
+        readonly Dispatcher dispatcher = Dispatcher.CurrentDispatcher;
+        readonly OfflineHostContextProxy proxy;
+        readonly IHostBusContextFixture context;
+        readonly string expectedDescriptor;
+        readonly Behavior behavior;
+        readonly bool busy, cached, absent;
+        internal int parentPreview, childPreview, childBubble, handlers, executed, records;
+        internal bool denied, queryReturned, valueReturned, broken, closed;
+        internal object observedTarget, observedParameter;
+        bool queryActive, insideHandler, queried;
+
+        internal Harness(bool isBusy, bool isCached, bool isAbsent, Behavior selected)
+        {
+            busy = isBusy;
+            cached = isCached;
+            absent = isAbsent;
+            behavior = selected;
+            Type contract = typeof(IHostBusContextFixture);
+            MethodInfo method = contract.GetMethod("IsConnectionAvailable", new Type[] { typeof(HostDeviceFixture) });
+            Require(method != null && method.DeclaringType == contract && method.ReturnType == typeof(bool)
+                && !method.IsStatic && method.IsPublic, "CONTRACT");
+            expectedDescriptor = "DCA_BUS_OFFLINE_DENIED category=TRUSTED_CONTENT_MEMBER owner="
+                + contract.FullName + " token=" + method.MetadataToken.ToString("X8")
+                + " name=" + method.Name
+                + " value=NOT_PROVIDED arguments=NOT_INSPECTED driver=NOT_CREATED";
+            proxy = new OfflineHostContextProxy(contract, OnDenial);
+            context = (IHostBusContextFixture)proxy.GetTransparentProxy();
+            proxy.State.Begin();
+
+            parent.Children.Add(child);
+            Require(Object.ReferenceEquals(VisualTreeHelper.GetParent(child), parent), "CHILD_PARENT");
+            binding = new CommandBinding(command);
+            binding.PreviewCanExecute += ParentPreview;
+            binding.CanExecute += ParentCanExecute;
+            binding.PreviewExecuted += UnexpectedExecution;
+            binding.Executed += UnexpectedExecution;
+            parent.CommandBindings.Add(binding);
+            child.AddHandler(CommandManager.PreviewCanExecuteEvent,
+                new CanExecuteRoutedEventHandler(ChildPreview), true);
+            child.AddHandler(CommandManager.CanExecuteEvent,
+                new CanExecuteRoutedEventHandler(ChildBubble), true);
+            proxy.State.Verify(0, false);
+        }
+
+        internal Harness() : this(false, false, false, Behavior.Availability) { }
+
+        void CheckThread()
+        {
+            if (Thread.CurrentThread.ManagedThreadId != owner || !dispatcher.CheckAccess())
+            {
+                broken = true;
+                throw new Failure("THREAD");
+            }
+        }
+
+        void CheckEvent(object sender, CanExecuteRoutedEventArgs e, object expectedSender, RoutedEvent kind)
+        {
+            CheckThread();
+            if (!queryActive || closed || !Object.ReferenceEquals(sender, expectedSender)
+                || !Object.ReferenceEquals(e.Command, command) || !Object.ReferenceEquals(e.Parameter, parameter)
+                || !Object.ReferenceEquals(e.OriginalSource, child) || !Object.ReferenceEquals(e.Source, child)
+                || !Object.ReferenceEquals(e.RoutedEvent, kind) || e.Handled)
+            {
+                broken = true;
+                throw new Failure("EVENT_METADATA");
+            }
+        }
+
+        void Stage(string name)
+        {
+            Require(route.Count < 4, "ROUTE_LIMIT");
+            route.Add(name);
+        }
+
+        void ParentPreview(object sender, CanExecuteRoutedEventArgs e)
+        {
+            CheckEvent(sender, e, parent, CommandManager.PreviewCanExecuteEvent);
+            Require(++parentPreview == 1 && route.Count == 0, "PARENT_PREVIEW");
+            Stage("parent-preview");
+        }
+
+        void ChildPreview(object sender, CanExecuteRoutedEventArgs e)
+        {
+            CheckEvent(sender, e, child, CommandManager.PreviewCanExecuteEvent);
+            Require(++childPreview == 1 && parentPreview == 1 && route.Count == 1, "CHILD_PREVIEW");
+            Stage("child-preview");
+        }
+
+        void ChildBubble(object sender, CanExecuteRoutedEventArgs e)
+        {
+            CheckEvent(sender, e, child, CommandManager.CanExecuteEvent);
+            Require(++childBubble == 1 && childPreview == 1 && route.Count == 2, "CHILD_BUBBLE");
+            Stage("child-can-execute");
+        }
+
+        void ParentCanExecute(object sender, CanExecuteRoutedEventArgs e)
+        {
+            CheckEvent(sender, e, parent, CommandManager.CanExecuteEvent);
+            Require(++handlers == 1 && childBubble == 1 && route.Count == 3 && !insideHandler, "HANDLER");
+            observedTarget = e.OriginalSource;
+            observedParameter = e.Parameter;
+            Stage("parent-can-execute");
+            if (busy || cached || absent)
+            {
+                e.CanExecute = false;
+                e.Handled = true;
+                return;
+            }
+            insideHandler = true;
+            try
+            {
+                if (behavior == Behavior.UnexpectedMember)
+                {
+                    context.UnregisteredCallback();
+                    throw new Failure("UNEXPECTED_RETURN");
+                }
+                if (behavior == Behavior.MultipleCalls)
+                {
+                    ExpectUnsupported(delegate { context.IsConnectionAvailable(null); });
+                }
+                bool result = context.IsConnectionAvailable(null);
+                valueReturned = true;
+                // Any Boolean result is forbidden. The value itself has no interpretation here.
+                GC.KeepAlive(result);
+                throw new Failure("VALUE_RETURNED");
+            }
+            finally { insideHandler = false; }
+        }
+
+        void UnexpectedExecution(object sender, ExecutedRoutedEventArgs e)
+        {
+            executed++;
+            broken = true;
+            throw new Failure("EXECUTION");
+        }
+
+        void OnDenial(string descriptor)
+        {
+            CheckThread();
+            if (records < 2) records++;
+            if (!queryActive || !insideHandler || closed || handlers != 1 || route.Count != 4)
+            {
+                broken = true;
+                throw new Failure("OUTSIDE_HANDLER");
+            }
+            if (records != 1 || descriptor == null || descriptor.Length > 512
+                || !String.Equals(descriptor, expectedDescriptor, StringComparison.Ordinal))
+            {
+                broken = true;
+                throw new Failure("CALLBACK_METADATA");
+            }
+            Require(proxy.State.Entries == 1 && proxy.State.Inflight == 1 && proxy.State.Lifetime == 1
+                && proxy.State.Faulted && !proxy.State.Broken, "CALLBACK_STATE");
+        }
+
+        internal void Query(bool wrongTarget, bool wrongParameter)
+        {
+            CheckThread();
+            Require(!queried && !closed && !queryActive, "QUERY_ONCE");
+            queried = true;
+            queryActive = true;
+            try
+            {
+                bool result = command.CanExecute(wrongParameter ? new object() : parameter,
+                    wrongTarget ? (IInputElement)parent : child);
+                queryReturned = true;
+                GC.KeepAlive(result);
+            }
+            catch (NotSupportedException error)
+            {
+                if (error.Message != "DCA_BUS_OFFLINE_UNSUPPORTED") throw;
+                denied = true;
+            }
+            finally { queryActive = false; }
+        }
+
+        internal void DirectCallback()
+        {
+            context.IsConnectionAvailable(null);
+            throw new Failure("DIRECT_RETURN");
+        }
+
+        internal Observation Capture(bool alter)
+        {
+            return new Observation(this, alter);
+        }
+
+        internal void Close()
+        {
+            CheckThread();
+            Require(!closed && !queryActive && !insideHandler, "CLOSE");
+            proxy.State.Close();
+            closed = true;
+        }
+
+        internal void Audit(Observation value)
+        {
+            CheckThread();
+            Require(Object.ReferenceEquals(value.Target, child) && Object.ReferenceEquals(value.Parameter, parameter)
+                && value.Preview == 1 && value.ChildPreview == 1 && value.ChildBubble == 1 && value.Handlers == 1
+                && value.Executed == 0 && value.Records == 1 && value.Denied && !value.QueryReturned
+                && !value.ValueReturned && !value.Broken && value.Closed
+                && value.Route == "parent-preview,child-preview,child-can-execute,parent-can-execute",
+                "WITNESS");
+            Require(queried && !queryActive && !insideHandler && closed && !broken, "FINAL_SCOPE");
+            proxy.State.Verify(1, true);
+            Require(proxy.State.Faulted && !proxy.State.Broken && proxy.State.Lifetime == 2, "FINAL_LATCH");
+        }
+
+        internal void AuditNegativeState(int entries, bool fault, bool stateBroken)
+        {
+            Require(closed && !queryActive && !insideHandler && executed == 0
+                && proxy.State.Entries == entries && proxy.State.Inflight == 0 && proxy.State.Lifetime == 2
+                && proxy.State.Faulted == fault && proxy.State.Broken == stateBroken, "NEGATIVE_STATE");
+            if (!stateBroken) proxy.State.Verify(entries, true);
+            else ExpectAuditFailure(delegate { proxy.State.Verify(entries, true); });
+        }
+
+        internal string WitnessLine(Observation value)
+        {
+            Audit(value);
+            return "OWNED_AVAILABILITY_WITNESS route=" + value.Route
+                + " denial=availability handlers=" + value.Handlers + " records=" + value.Records
+                + " value-returned=" + value.ValueReturned + " executed=" + value.Executed
+                + " entries=" + proxy.State.Entries + " lifetime=" + proxy.State.Lifetime
+                + " in-flight=" + proxy.State.Inflight + " faulted=" + proxy.State.Faulted
+                + " broken=" + proxy.State.Broken;
+        }
+
+        public void Dispose()
+        {
+            if (!closed) Close();
+            parent.CommandBindings.Remove(binding);
+            parent.Children.Remove(child);
+            GC.KeepAlive(proxy);
+        }
+    }
+
+    static void ExpectUnsupported(Action action)
+    {
+        bool rejected = false;
+        try { action(); }
+        catch (NotSupportedException error)
+        {
+            if (error.Message != "DCA_BUS_OFFLINE_UNSUPPORTED") throw;
+            rejected = true;
+        }
+        Require(rejected, "DENIAL_REQUIRED");
+    }
+
+    static void ExpectAuditFailure(Action action)
+    {
+        bool rejected = false;
+        try { action(); }
+        catch (InvalidOperationException error)
+        {
+            if (error.Message != "BUS_DENIAL_FINAL_AUDIT") throw;
+            rejected = true;
+        }
+        Require(rejected, "AUDIT_REJECTION_REQUIRED");
+    }
+
+    static void Reject(Action action, string code)
+    {
+        bool rejected = false;
+        try { action(); }
+        catch (Failure error)
+        {
+            if (error.Code != code) throw;
+            rejected = true;
+        }
+        Require(rejected, "REJECTION_REQUIRED");
+    }
+
+    static int cases;
+    static void Pass(string name)
+    {
+        Require(++cases <= 12, "CASE_LIMIT");
+        Console.WriteLine("OWNED_AVAILABILITY_CASE PASS name=" + name);
+    }
+
+    static void Run()
+    {
+        using (var h = new Harness())
+        {
+            h.Query(false, false);
+            h.Close();
+            Console.WriteLine(h.WitnessLine(h.Capture(false)));
+        }
+        Pass("routed-denial");
+        using (var h = new Harness())
+        {
+            Reject(h.DirectCallback, "OUTSIDE_HANDLER");
+            h.Close();
+            Reject(delegate { h.Audit(h.Capture(false)); }, "WITNESS");
+            h.AuditNegativeState(1, true, true);
+        }
+        Pass("direct-callback-rejected");
+        string[] skipped = { "busy-skip-rejected", "cache-skip-rejected", "absence-skip-rejected" };
+        for (int i = 0; i < skipped.Length; i++)
+        {
+            using (var h = new Harness(i == 0, i == 1, i == 2, Behavior.Availability))
+            {
+                h.Query(false, false);
+                h.Close();
+                Reject(delegate { h.Audit(h.Capture(false)); }, "WITNESS");
+                h.AuditNegativeState(0, false, false);
+            }
+            Pass(skipped[i]);
+        }
+        using (var h = new Harness(false, false, false, Behavior.UnexpectedMember))
+        {
+            Reject(delegate { h.Query(false, false); }, "CALLBACK_METADATA");
+            h.Close();
+            Reject(delegate { h.Audit(h.Capture(false)); }, "WITNESS");
+            h.AuditNegativeState(1, true, true);
+        }
+        Pass("unexpected-member-rejected");
+        using (var h = new Harness(false, false, false, Behavior.MultipleCalls))
+        {
+            h.Query(false, false);
+            h.Close();
+            ExpectAuditFailure(delegate { h.Audit(h.Capture(false)); });
+            h.AuditNegativeState(2, true, false);
+        }
+        Pass("multiple-calls-rejected");
+        using (var h = new Harness())
+        {
+            h.Query(false, false);
+            h.Close();
+            ExpectUnsupported(h.DirectCallback);
+            ExpectAuditFailure(delegate { h.Audit(h.Capture(false)); });
+            h.AuditNegativeState(2, true, true);
+        }
+        Pass("late-call-rejected");
+        for (int i = 0; i < 2; i++)
+        {
+            using (var h = new Harness())
+            {
+                bool wrongTarget = i == 0;
+                Reject(delegate { h.Query(wrongTarget, !wrongTarget); }, "EVENT_METADATA");
+                h.Close();
+                Reject(delegate { h.Audit(h.Capture(false)); }, "WITNESS");
+                h.AuditNegativeState(0, false, false);
+            }
+            Pass(i == 0 ? "wrong-target-rejected" : "wrong-parameter-rejected");
+        }
+        using (var h = new Harness())
+        {
+            h.Query(false, false);
+            h.Close();
+            Reject(delegate { h.Audit(h.Capture(true)); }, "WITNESS");
+            h.Audit(h.Capture(false));
+        }
+        Pass("altered-witness-rejected");
+        using (var h = new Harness())
+        {
+            h.Close();
+            Reject(delegate { h.Audit(h.Capture(false)); }, "WITNESS");
+            h.AuditNegativeState(0, false, false);
+        }
+        Pass("missing-query-rejected");
+        Require(cases == 12, "CASE_COUNT");
+    }
+
+    [STAThread]
+    internal static int Main()
+    {
+        try
+        {
+            Require(Environment.GetCommandLineArgs().Length == 1, "ARGUMENTS");
+            Require(Environment.OSVersion.Platform == PlatformID.Win32NT && IntPtr.Size == 8,
+                "WINDOWS_X64_REQUIRED");
+            Require(Thread.CurrentThread.GetApartmentState() == ApartmentState.STA, "STA_REQUIRED");
+            Run();
+            Console.WriteLine("OWNED_AVAILABILITY_SUITE PASS cases=" + cases
+                + " original-runtime=NOT_RUN window=NOT_CREATED execution=NOT_CALLED");
+            return 0;
+        }
+        catch (Failure error)
+        {
+            Console.Error.WriteLine("OWNED_AVAILABILITY_FAILURE code=" + error.Code);
+            return 2;
+        }
+        catch (Exception)
+        {
+            Console.Error.WriteLine("OWNED_AVAILABILITY_FAILURE code=UNEXPECTED");
+            return 3;
+        }
+    }
+}

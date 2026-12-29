@@ -95,6 +95,35 @@ status action, change authorization, or relax the launcher guard. Neither
 the metadata experiment nor the presence of a menu proves that displaying
 it is harmless or that all bus access goes through a host callback.
 
+## Owned WPF route check
+
+[Task-204](../tasks/Task-204.md) exercised a separate owned command
+on an unshown `Grid` with a `TreeView` child. It used the existing
+deny-only host proxy and the owned interface. Only
+`RoutedCommand.CanExecute` was requested. The test checks the order
+of the preview and bubbling events, the actual source, parameter,
+command and dispatcher, and a single recorded denial while the parent
+handler is active. The query must fail explicitly. A closed lifetime,
+zero in-flight calls and zero executions are required at the end.
+
+From the constructor experiment directory in a clean Windows PowerShell
+process, use the [pinned compiler and reference set](POC-CLEAN-HOST-CONSTRUCTOR.md#windows-26300-reference-build)
+and a new local output directory outside any checkout.
+
+```powershell
+.\Test-OwnedAvailabilityRoute.ps1 -SelfTest
+.\Test-OwnedAvailabilityRoute.ps1 -Compiler $Compiler -ReferenceDirectory $References -OutputDirectory $NewOutput
+```
+
+The self-test verifies receipt matching only. The second command
+compiles the project-owned fixture and verifies the Windows result and
+argument refusal. It needs no product, vendor SDK, display, address,
+authorization or KNX input. The 12 cases include a direct callback,
+busy, cached and absent conditions, a different member, duplicate and
+late calls, a different target and parameter, a modified observation
+and an omitted query. No case opens the original menu. The original
+handler and connection paths still require their own observation.
+
 ## Interpretation references
 
 The distinction between availability and execution follows the
