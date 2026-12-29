@@ -1181,3 +1181,14 @@ part of the source tree.
 | `installed_review_denial.log` | `991e3ea7bd3f55e2fc119299efa884573f3c157a9e645da65222f70c29ded101` |
 | `check_one_continuous.py` | `8c87d28440029bd969941845596b5258a9ed0033e2f57e3deadfc406afb943ad` |
 | `trial197b_prepare.py` | `49f9be344a46f79e41a1284cea18f6e537c9264e4fb6bc6f96276c47c6b4ce04` |
+
+### Operator delay rehearsal — 2026-12-29
+
+[Task-203](Task-203.md) (`c9ad645a2e470fbfc8288777d4784d01bab1fc98`) includes the
+two-second delivery reserve in the measured scenario. A 12.533 s
+Before leaves at most 9.467 s for the remaining review and input work
+before the 96 s dispatch reserve. Two local runs refused late simulated
+responses after confirmation without recording a write intent. No live
+operator, device or bus participated. Keep the run blocked until the
+operator can perform the complete review without rushing and the other
+prerequisites are met.
