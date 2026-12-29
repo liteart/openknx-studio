@@ -118,10 +118,10 @@ reproduced the earlier baseline in 12.533 seconds. The operator has
 authorized the selected target. No replacement has been approved
 by the backend or dispatched.
 
-1. Qualify the protected one-use execution host. The staged helper in
-   [Task-177](Task-177.md) only checks its inputs. The entry in
-   [Task-181](Task-181.md) needs service integration and installed
-   cross-account verification.
+1. Identify and qualify the [foreground host](Task-196.md) and the
+   matching operator tools. The [Task-177](Task-177.md) helper remains
+   diagnostic. An authorized installation, cross-account verification
+   and reconciliation of the retained endpoint are still required.
    The property service and spent assertion cannot be reused.
 2. Confirm actual device access and acceptable session timing. Refresh
    the direct route, identity and differing starting image under one
@@ -1039,3 +1039,15 @@ The independent reader consumed that copy in a local rehearsal.
 Reconcile any one-sided failure before continuing. A foreground
 activation command, installation, cross-account qualification and a
 physical run are still outstanding.
+
+### One-use foreground command · 2026-12-29
+
+[Task-196](Task-196.md) at `243fe273eda47db9c99ef9e977242cbbb6e04564` connects one
+foreground host to the protected review and journal transfer. The
+simulated comparison passed. An identified installed host, correlated
+diagnostic and reconciled endpoint, protected inputs, timing, operator
+review, real device result and functional evidence remain outstanding.
+At the 12.533 s observation, subtracting the 2 s transfer allowance
+and 96 s minimum dispatch reserve from 120 s leaves at most 9.467 s
+for all other work including admission, review and terminal input.
+That upper bound does not qualify real operator timing.
