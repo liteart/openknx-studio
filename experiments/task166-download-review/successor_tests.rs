@@ -472,3 +472,53 @@ fn private_history_accepts_legacy_umask_and_restoration_after_start_expiry() {
         Successor::synthetic(&fixture.parent, fixture.pins, test_review(&proposal), 160).is_ok()
     );
 }
+
+#[test]
+fn route_lease_rechecks_history_and_time_after_sampling_before_challenge() {
+    use super::replacement::successor::RouteLease;
+    let proposal = replacement(3);
+    for change in ["history", "clock", "directory", "route"] {
+        let fixture = if change == "route" {
+            SuccessorFixture::on_route("192.0.2.14:3671".parse().unwrap())
+        } else {
+            SuccessorFixture::new()
+        };
+        let lease = RouteLease::synthetic(&fixture.parent, fixture.pins, 100).unwrap();
+        assert!(RouteLease::synthetic(&fixture.parent, fixture.pins, 100).is_err());
+        let now = match change {
+            "clock" => 99,
+            "history" => {
+                std::fs::write(fixture.directory.path().join("execution/pending"), b"").unwrap();
+                101
+            }
+            "directory" => {
+                std::fs::write(
+                    fixture
+                        .directory
+                        .path()
+                        .join("replacement-execution/partial"),
+                    b"",
+                )
+                .unwrap();
+                101
+            }
+            _ => 101,
+        };
+        assert!(lease.begin(test_review(&proposal), now).is_err());
+        assert!(crate::enrollment_store::exclusive_store_lock(&fixture.parent).is_ok());
+    }
+}
+
+#[test]
+fn abandoned_sample_blocks_successor_even_after_unlock() {
+    use super::replacement::successor::RouteLease;
+    let fixture = SuccessorFixture::new();
+    let acquire = || RouteLease::synthetic(&fixture.parent, fixture.pins, 100);
+    let lease = acquire().unwrap();
+    lease.reserve_sample().unwrap();
+    assert!(lease.reserve_sample().is_err());
+    drop(lease);
+    assert!(crate::enrollment_store::exclusive_store_lock(&fixture.parent).is_ok());
+    assert!(acquire().is_err());
+    fixture.unchanged();
+}

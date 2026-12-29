@@ -2,7 +2,7 @@
 //! Read the six files left by the Task-153 property service after cleanup.
 //! File format from Task-020 guard at de571a6. No recovery or route release.
 use super::{
-    Digest, Error, File, Mode, OFlag, OperatorReview, REJECT, Sha256, Spent, macos_config, openat,
+    Digest, Error, File, Mode, OFlag, REJECT, Sha256, Spent, macos_config, openat,
     private_directory, snapshot, unique_json,
 };
 use crate::ConfiguredPlan;
@@ -82,21 +82,27 @@ fn read(dir: &File, name: &str, hash: &mut Sha256) -> Result<Vec<u8>, Error> {
     Ok(bytes)
 }
 
+#[derive(PartialEq, Eq)]
+pub(super) struct History {
+    pub(super) gateway: std::net::SocketAddrV4,
+    pub(super) target: String,
+    pub(super) digest: [u8; 32],
+}
+
 // Only the one previously approved switch and gateway can use this flow.
 // The plan digest pins the previous descriptor evidence. A fresh serial and
 // application check is required separately before any physical operation.
-pub(super) fn checked_history(
-    parent: &File,
-    spent: &Spent,
-    review: &OperatorReview<'_>,
-    now: u64,
-) -> Result<[u8; 32], Error> {
+pub(super) fn checked_history(parent: &File, spent: &Spent, now: u64) -> Result<History, Error> {
     let plan_bytes = snapshot(parent, "write-plan.json")?;
     let input: PlanInput = unique_json(&plan_bytes).map_err(|_| REJECT)?;
-    let (gateway, target) = review.proposal().route();
+    let gateway: std::net::SocketAddrV4 = input.route.gateway.parse().map_err(|_| REJECT)?;
+    let target = input.route.target.clone();
     if input.route.bus_path != "knxnetip-udp"
         || input.route.gateway != gateway.to_string()
-        || input.route.target != target.to_string()
+        || gateway.port() == 0
+        || gateway.ip().is_unspecified()
+        || gateway.ip().is_multicast()
+        || gateway.ip().is_broadcast()
         || spent.expires_at_utc_seconds > input.expires_at_utc_seconds
     {
         return Err(REJECT);
@@ -163,5 +169,9 @@ pub(super) fn checked_history(
         }
         last = record.at_utc_seconds;
     }
-    Ok(hash.finalize().into())
+    Ok(History {
+        gateway,
+        target,
+        digest: hash.finalize().into(),
+    })
 }

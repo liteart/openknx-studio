@@ -19,6 +19,7 @@ mod property_history;
 
 const REJECT: Error = Error::ProtectedLedgerUnavailable;
 const NEXT: &str = "replacement-execution";
+const SAMPLING: &str = "sampling.pending";
 const RECEIPT: &str = "replacement-assertion.json";
 
 /// Private input of the future qualified service. The caller must have
@@ -87,9 +88,8 @@ fn snapshot(parent: &File, name: &str) -> Result<Vec<u8>, Error> {
 fn load(
     parent: &File,
     pins: Pins,
-    review: &OperatorReview<'_>,
     now: u64,
-) -> Result<(RootPasskeyVerifier, [u8; 32]), Error> {
+) -> Result<(RootPasskeyVerifier, property_history::History), Error> {
     macos_config::ensure_no_activation_fence(parent).map_err(|_| REJECT)?;
     let bytes = snapshot(parent, "verified-assertion.json")?;
     if pins.property_plan == [0; 32]
@@ -115,7 +115,7 @@ fn load(
         return Err(REJECT);
     }
     // Keep the updated counter and backup state, never a pending challenge.
-    let history = property_history::checked_history(parent, &spent, review, now)?;
+    let history = property_history::checked_history(parent, &spent, now)?;
     verifier.credential = spent.credential;
     Ok((verifier, history))
 }
@@ -152,23 +152,21 @@ fn fresh(parent: &File) -> Result<File, Error> {
     Ok(dir)
 }
 
-pub(crate) struct Successor<'a> {
+/// The predecessor identifies a single local commissioning path. Keep
+/// its shared store locked before opening even the first read session.
+/// This excludes cooperating brokers, not independent tools on the bus.
+pub(crate) struct RouteLease {
     parent: File,
     directory: File,
-    history: [u8; 32],
+    history: property_history::History,
     lock: File,
-    verifier: RootPasskeyVerifier,
-    review: OperatorReview<'a>,
     pins: Pins,
+    acquired: u64,
 }
 
-impl<'a> Successor<'a> {
+impl RouteLease {
     #[cfg(not(test))]
-    pub(crate) fn begin(
-        pins: Pins,
-        review: OperatorReview<'a>,
-        now: u64,
-    ) -> Result<(Self, RequestChallengeResponse), Error> {
+    pub(crate) fn acquire(pins: Pins, now: u64) -> Result<Self, Error> {
         if nix::unistd::geteuid().as_raw() != 0 || nix::unistd::getegid().as_raw() != 0 {
             return Err(REJECT);
         }
@@ -178,9 +176,94 @@ impl<'a> Successor<'a> {
                 .ok_or(REJECT)?,
         )
         .map_err(|_| REJECT)?;
-        Self::start(parent, pins, review, now)
+        Self::lock(parent, pins, now)
     }
 
+    #[cfg(test)]
+    pub(crate) fn synthetic(parent: &File, pins: Pins, now: u64) -> Result<Self, Error> {
+        let m = parent.metadata().map_err(|_| REJECT)?;
+        if !m.is_dir() || m.uid() != nix::unistd::geteuid().as_raw() || m.mode() & 0o7777 != 0o700 {
+            return Err(REJECT);
+        }
+        Self::lock(parent.try_clone().map_err(|_| REJECT)?, pins, now)
+    }
+
+    fn lock(parent: File, pins: Pins, now: u64) -> Result<Self, Error> {
+        let lock = enrollment_store::exclusive_store_lock(&parent).map_err(|_| REJECT)?;
+        let directory = fresh(&parent)?;
+        let (_, history) = load(&parent, pins, now)?;
+        Ok(Self {
+            parent,
+            directory,
+            history,
+            lock,
+            pins,
+            acquired: now,
+        })
+    }
+
+    pub(crate) fn route(&self) -> (std::net::SocketAddrV4, &str) {
+        (self.history.gateway, &self.history.target)
+    }
+
+    /// Reserve before first possible contact. A crash or uncertain close
+    /// leaves a nonempty directory, so a later process cannot reacquire.
+    pub(crate) fn reserve_sample(&self) -> Result<(), step_journal::JournalError> {
+        step_journal::reserve(&self.directory, SAMPLING).map(drop)
+    }
+
+    pub(crate) fn release_closed_sample(&self) -> Result<(), step_journal::JournalError> {
+        use nix::unistd::{UnlinkatFlags, unlinkat};
+        unlinkat(&self.directory, SAMPLING, UnlinkatFlags::NoRemoveDir)
+            .map_err(|_| step_journal::JournalError::Persistence)?;
+        self.directory
+            .sync_all()
+            .map_err(|_| step_journal::JournalError::Persistence)
+    }
+
+    fn recheck(&self, now: u64) -> Result<RootPasskeyVerifier, Error> {
+        if now < self.acquired {
+            return Err(Error::InvalidTime);
+        }
+        let (verifier, history) = load(&self.parent, self.pins, now)?;
+        let current = fresh(&self.parent)?;
+        let old = self.directory.metadata().map_err(|_| REJECT)?;
+        let new = current.metadata().map_err(|_| REJECT)?;
+        if history != self.history || (old.dev(), old.ino()) != (new.dev(), new.ino()) {
+            return Err(REJECT);
+        }
+        Ok(verifier)
+    }
+
+    pub(crate) fn begin(
+        self,
+        review: OperatorReview<'_>,
+        now: u64,
+    ) -> Result<(Successor<'_>, RequestChallengeResponse), Error> {
+        let (gateway, target) = review.proposal().route();
+        if gateway != self.history.gateway || target.to_string() != self.history.target {
+            return Err(Error::PlanMismatch);
+        }
+        let mut verifier = self.recheck(now)?;
+        let challenge = verifier.begin_replacement(review.proposal(), now)?;
+        Ok((
+            Successor {
+                lease: self,
+                verifier,
+                review,
+            },
+            challenge,
+        ))
+    }
+}
+
+pub(crate) struct Successor<'a> {
+    lease: RouteLease,
+    verifier: RootPasskeyVerifier,
+    review: OperatorReview<'a>,
+}
+
+impl<'a> Successor<'a> {
     #[cfg(test)]
     pub(crate) fn synthetic(
         parent: &File,
@@ -188,35 +271,7 @@ impl<'a> Successor<'a> {
         review: OperatorReview<'a>,
         now: u64,
     ) -> Result<(Self, RequestChallengeResponse), Error> {
-        let m = parent.metadata().map_err(|_| REJECT)?;
-        if !m.is_dir() || m.uid() != nix::unistd::geteuid().as_raw() || m.mode() & 0o7777 != 0o700 {
-            return Err(REJECT);
-        }
-        Self::start(parent.try_clone().map_err(|_| REJECT)?, pins, review, now)
-    }
-
-    fn start(
-        parent: File,
-        pins: Pins,
-        review: OperatorReview<'a>,
-        now: u64,
-    ) -> Result<(Self, RequestChallengeResponse), Error> {
-        let lock = enrollment_store::exclusive_store_lock(&parent).map_err(|_| REJECT)?;
-        let directory = fresh(&parent)?;
-        let (mut verifier, history) = load(&parent, pins, &review, now)?;
-        let challenge = verifier.begin_replacement(review.proposal(), now)?;
-        Ok((
-            Self {
-                parent,
-                directory,
-                history,
-                lock,
-                verifier,
-                review,
-                pins,
-            },
-            challenge,
-        ))
+        RouteLease::synthetic(parent, pins, now)?.begin(review, now)
     }
 
     /// Keep the exact verified records available through the ceremony.
@@ -270,17 +325,9 @@ impl<'a> Successor<'a> {
             .store_replacement(proposal, response, now, |record| {
                 use assertion_store::Error as Store;
                 // Check again under the same lock after the operator interaction.
-                let (_, history) = load(&self.parent, self.pins, &self.review, now)
+                self.lease
+                    .recheck(now)
                     .map_err(|_| Store::ConfigurationChanged)?;
-                if history != self.history {
-                    return Err(Store::ConfigurationChanged);
-                }
-                let current = fresh(&self.parent).map_err(|_| Store::Unavailable)?;
-                let old = self.directory.metadata().map_err(|_| Store::Io)?;
-                let new = current.metadata().map_err(|_| Store::Io)?;
-                if (old.dev(), old.ino()) != (new.dev(), new.ino()) {
-                    return Err(Store::ConfigurationChanged);
-                }
                 #[derive(serde::Serialize)]
                 struct Receipt<'r> {
                     schema: u8,
@@ -290,26 +337,33 @@ impl<'a> Successor<'a> {
                 }
                 let bytes = serde_json::to_vec(&Receipt {
                     schema: 2,
-                    predecessor_sha256: self.pins.assertion,
-                    property_history_sha256: history,
+                    predecessor_sha256: self.lease.pins.assertion,
+                    property_history_sha256: self.lease.history.digest,
                     replacement_assertion: record,
                 })
                 .map_err(|_| Store::RecordRejected)?;
                 if bytes.len() > macos_config::MAX_CONFIGURATION_BYTES {
                     return Err(Store::RecordRejected);
                 }
-                let mut file = step_journal::reserve(&self.directory, RECEIPT)
+                let mut file = step_journal::reserve(&self.lease.directory, RECEIPT)
                     .map_err(|_| Store::Unavailable)?;
                 if interrupt {
                     return Err(Store::Io);
                 }
                 file.write_all(&bytes)
                     .and_then(|_| file.sync_all())
-                    .and_then(|_| self.directory.sync_all())
+                    .and_then(|_| self.lease.directory.sync_all())
                     .map_err(|_| Store::Io)
             })?;
         witness
-            .successor_journal(reviewed, scope, before, now, self.directory, self.lock)
+            .successor_journal(
+                reviewed,
+                scope,
+                before,
+                now,
+                self.lease.directory,
+                self.lease.lock,
+            )
             .map_err(|_| REJECT)
     }
 }

@@ -14,7 +14,6 @@ use knx_sim::{
     wire::IndividualAddress,
 };
 use std::{
-    fmt::Write as _,
     io::{Read, Write},
     net::{Ipv4Addr, SocketAddr, SocketAddrV4},
     sync::Arc,
@@ -24,14 +23,6 @@ use std::{
 const APPLICATION: &str = "M-0083_A-0090-13-D12F";
 const TARGET: IndividualAddress = IndividualAddress(0x1101);
 const MAX_ARCHIVE: usize = 2 * 1024 * 1024;
-const REGIONS: [(u32, usize); 5] = [
-    (0x4000, 1),
-    (0x4003, 2),
-    (0x4201, 3),
-    (0x4400, 364),
-    (0x456c, 498),
-];
-
 // Discard observation events instead of retaining an unbounded payload log.
 struct QuietSink;
 impl EventSink for QuietSink {
@@ -81,18 +72,6 @@ fn run(wrong_serial: bool) -> Result<(), &'static str> {
     if !(1..=3).all(|object| device.load_state(object) == Some(LoadState::Loaded)) {
         return Err("initial_state_rejected");
     }
-    // Observe actual simulator storage, rather than using a proposed plan or
-    // claiming a synthetic zero-filled/unconfigured state as a physical read.
-    let mut initial = String::with_capacity(1736);
-    for (address, length) in REGIONS {
-        let bytes = device.memory().read(address, length);
-        if bytes.len() != length {
-            return Err("initial_image_incomplete");
-        }
-        for byte in bytes {
-            write!(initial, "{byte:02x}").map_err(|_| "initial_image_unavailable")?;
-        }
-    }
     let mut bus = Bus::new(Arc::new(QuietSink));
     bus.add_device(device);
     let endpoint = SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0));
@@ -106,7 +85,7 @@ fn run(wrong_serial: bool) -> Result<(), &'static str> {
     // This single private line is for the runner, never an evidence log. No
     // stdin commands are accepted: the simulator owns its entire receive loop.
     let mut output = std::io::stdout().lock();
-    writeln!(output, "READY {selected} {initial}").map_err(|_| "ready_failed")?;
+    writeln!(output, "READY {selected}").map_err(|_| "ready_failed")?;
     output.flush().map_err(|_| "ready_failed")?;
     drop(output);
     server.serve().map_err(|_| "server_stopped")

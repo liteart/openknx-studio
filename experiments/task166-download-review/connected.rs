@@ -3,6 +3,7 @@
 //! synthetic UDP route. No installed entry point or physical approval.
 mod selections;
 
+use super::super::successor::RouteLease;
 use super::{Attempt, JournalError, State, StepJournal, StepOutcome};
 use knust::{
     protocol::{
@@ -166,6 +167,10 @@ impl Driver<'_> {
         session: &mut ManagementSession<'_>,
         stage: ReadbackStage,
     ) -> Result<ReadbackComparison, Failure> {
+        self.sample(session)?.compare(self.reviewed, stage)
+    }
+
+    fn sample(&self, session: &mut ManagementSession<'_>) -> Result<Sample, Failure> {
         self.identity(session)?;
         for object in 1..=3 {
             self.ready()?;
@@ -179,8 +184,8 @@ impl Driver<'_> {
                 return Err(Failure::LoadState);
             }
         }
-        let mut data = Vec::with_capacity(SPANS.len());
-        for (base, len) in SPANS {
+        let mut data: [Vec<u8>; 5] = Default::default();
+        for (slot, (base, len)) in data.iter_mut().zip(SPANS) {
             let mut bytes = Vec::with_capacity(len);
             while bytes.len() < len {
                 self.ready()?;
@@ -198,20 +203,12 @@ impl Driver<'_> {
                 }
                 bytes.extend_from_slice(&value.data);
             }
-            data.push(bytes);
+            *slot = bytes;
         }
-        let spans: [_; 5] = std::array::from_fn(|i| ReadbackSpan {
-            address: SPANS[i].0,
-            data: &data[i],
-        });
-        let evidence = Readback {
+        Ok(Sample {
             target: self.target,
-            load_states: [ReadbackLoadState::Loaded; 3],
-            spans: &spans,
-        };
-        self.reviewed
-            .compare_readback(stage, &evidence)
-            .map_err(|_| Failure::Readback)
+            data,
+        })
     }
 
     fn descriptor(&self, session: &mut ManagementSession<'_>) -> Result<u16, Failure> {
@@ -439,13 +436,7 @@ impl StepJournal<'_> {
         key: AuthorizeRequest,
         report: &mut Report,
     ) -> Result<ReadbackOutcome, Failure> {
-        if tokio::runtime::Handle::try_current().is_ok() {
-            return Err(Failure::Runtime);
-        }
-        let rt = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .map_err(|_| Failure::Runtime)?;
+        let rt = runtime()?;
         let mut driver = Driver {
             rt,
             cancel,
@@ -456,74 +447,28 @@ impl StepJournal<'_> {
             last_time: self.last_time,
         };
         // Always retire the first tunnel before independent postconditions.
-        self.session(&mut driver, Some(key), report)?;
-        self.session(&mut driver, None, report)?;
+        with_session(
+            &mut driver,
+            self.gateway,
+            &mut report.sessions[0],
+            |driver, session, interface| {
+                let mut sequence = Sequence {
+                    interface,
+                    key: Some(key),
+                    writes: None,
+                    start_checked: false,
+                    verify_echo: false,
+                };
+                self.run_steps(driver, session, &mut sequence, &mut report.quarantine)
+            },
+        )?;
+        with_session(
+            &mut driver,
+            self.gateway,
+            &mut report.sessions[1],
+            |driver, session, _| self.after(driver, session),
+        )?;
         Ok(ReadbackOutcome::MatchingAfter)
-    }
-
-    fn session(
-        &mut self,
-        driver: &mut Driver<'_>,
-        key: Option<AuthorizeRequest>,
-        report: &mut Report,
-    ) -> Result<(), Failure> {
-        driver.ready()?;
-        let mut tunnel = Tunnel::new_udp(self.gateway.into());
-        let rt = &driver.rt;
-        let slot = usize::from(key.is_none());
-        report.sessions[slot].gateway_close = Some(false);
-        report.sessions[slot].device_close = None;
-        rt.block_on(async { tokio::time::timeout(RETIRE, tunnel.connect()).await })
-            .map_err(|_| Failure::Gateway)?
-            .map_err(|_| Failure::Gateway)?;
-        let mut query = TunnelMaxApduRead::new(tunnel);
-        let capacity = match rt.block_on(query.execute(LIMIT)) {
-            Ok(value) => value,
-            Err(_) => {
-                if let Some(mut close) = query.into_disconnect() {
-                    report.sessions[slot].gateway_close =
-                        Some(rt.block_on(close.execute(LIMIT)).is_ok());
-                }
-                return Err(Failure::Capacity);
-            }
-        };
-        let mut tunnel = query.take_confirmed_tunnel().ok_or(Failure::Capacity)?;
-        let result = match ManagementSession::new(
-            &mut tunnel,
-            IndividualAddress::from_raw(self.target.address),
-        ) {
-            Err(_) => Err(Failure::Session),
-            Ok(mut session) => {
-                let result = if let Some(key) = key {
-                    let mut sequence = Sequence {
-                        interface: CapacityObservation::Advertised(capacity),
-                        key: Some(key),
-                        writes: None,
-                        start_checked: false,
-                        verify_echo: false,
-                    };
-                    self.run_steps(driver, &mut session, &mut sequence, report)
-                } else {
-                    self.after(driver, &mut session)
-                };
-                report.sessions[slot].device_close = match session.status() {
-                    ManagementSessionStatus::Ready => None,
-                    ManagementSessionStatus::Closed => Some(true),
-                    _ => Some(driver.rt.block_on(session.close(RETIRE)).is_ok()),
-                };
-                result
-            }
-        };
-        let mut close = GatewayDisconnectAttempt::new(tunnel);
-        report.sessions[slot].gateway_close =
-            Some(driver.rt.block_on(close.execute(LIMIT)).is_ok());
-        result?;
-        if report.sessions[slot].device_close != Some(true)
-            || report.sessions[slot].gateway_close != Some(true)
-        {
-            return Err(Failure::Cleanup);
-        }
-        Ok(())
     }
 
     fn run_steps(
@@ -531,7 +476,7 @@ impl StepJournal<'_> {
         driver: &mut Driver<'_>,
         session: &mut ManagementSession<'_>,
         sequence: &mut Sequence,
-        report: &mut Report,
+        quarantine: &mut bool,
     ) -> Result<(), Failure> {
         // Keep blocking journal I/O outside the Tokio runtime. No detached
         // work or timeout can discard a response after possible dispatch.
@@ -552,7 +497,7 @@ impl StepJournal<'_> {
             let index = attempt.index;
             driver.last_time = self.last_time;
             if index >= 10 {
-                report.quarantine = true;
+                *quarantine = true;
             }
             let mut bytes = Vec::new();
             let observed = driver.exchange(session, sequence, attempt, &mut bytes);
@@ -608,4 +553,177 @@ impl StepJournal<'_> {
 
 fn loopback(address: SocketAddrV4) -> bool {
     *address.ip() == Ipv4Addr::LOCALHOST && address.port() != 0
+}
+
+fn runtime() -> Result<Runtime, Failure> {
+    if tokio::runtime::Handle::try_current().is_ok() {
+        return Err(Failure::Runtime);
+    }
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|_| Failure::Runtime)
+}
+
+fn with_session<T>(
+    driver: &mut Driver<'_>,
+    gateway: SocketAddrV4,
+    cleanup: &mut Cleanup,
+    run: impl FnOnce(
+        &mut Driver<'_>,
+        &mut ManagementSession<'_>,
+        CapacityObservation,
+    ) -> Result<T, Failure>,
+) -> Result<T, Failure> {
+    if !loopback(gateway) {
+        return Err(Failure::Route);
+    }
+    driver.ready()?;
+    let mut tunnel = Tunnel::new_udp(gateway.into());
+    let rt = &driver.rt;
+    cleanup.gateway_close = Some(false);
+    cleanup.device_close = None;
+    rt.block_on(async { tokio::time::timeout(RETIRE, tunnel.connect()).await })
+        .map_err(|_| Failure::Gateway)?
+        .map_err(|_| Failure::Gateway)?;
+    let mut query = TunnelMaxApduRead::new(tunnel);
+    let capacity = match rt.block_on(query.execute(LIMIT)) {
+        Ok(value) => value,
+        Err(_) => {
+            if let Some(mut close) = query.into_disconnect() {
+                cleanup.gateway_close = Some(rt.block_on(close.execute(LIMIT)).is_ok());
+            }
+            return Err(Failure::Capacity);
+        }
+    };
+    let mut tunnel = query.take_confirmed_tunnel().ok_or(Failure::Capacity)?;
+    let result = match ManagementSession::new(
+        &mut tunnel,
+        IndividualAddress::from_raw(driver.target.address),
+    ) {
+        Err(_) => Err(Failure::Session),
+        Ok(mut session) => {
+            let result = run(
+                driver,
+                &mut session,
+                CapacityObservation::Advertised(capacity),
+            );
+            cleanup.device_close = match session.status() {
+                ManagementSessionStatus::Ready => None,
+                ManagementSessionStatus::Closed => Some(true),
+                _ => Some(driver.rt.block_on(session.close(RETIRE)).is_ok()),
+            };
+            result
+        }
+    };
+    let mut close = GatewayDisconnectAttempt::new(tunnel);
+    cleanup.gateway_close = Some(driver.rt.block_on(close.execute(LIMIT)).is_ok());
+
+    let value = result?;
+    if cleanup.device_close != Some(true) || cleanup.gateway_close != Some(true) {
+        return Err(Failure::Cleanup);
+    }
+    Ok(value)
+}
+
+/// Five private owned spans returned only after complete checks and cleanup.
+pub(crate) struct Sample {
+    target: Target,
+    data: [Vec<u8>; 5],
+}
+
+impl Sample {
+    fn spans(&self) -> [ReadbackSpan<'_>; 5] {
+        std::array::from_fn(|i| ReadbackSpan {
+            address: SPANS[i].0,
+            data: &self.data[i],
+        })
+    }
+
+    pub(crate) fn with_readback<T>(&self, inspect: impl FnOnce(Readback<'_>) -> T) -> T {
+        let spans = self.spans();
+        inspect(Readback {
+            target: self.target,
+            load_states: [ReadbackLoadState::Loaded; 3],
+            spans: &spans,
+        })
+    }
+
+    fn compare(
+        &self,
+        reviewed: &Reviewed<'_>,
+        stage: ReadbackStage,
+    ) -> Result<ReadbackComparison, Failure> {
+        self.with_readback(|evidence| reviewed.compare_readback(stage, &evidence))
+            .map_err(|_| Failure::Readback)
+    }
+}
+
+impl RouteLease {
+    /// No key or write capability is required to prepare a review. On
+    /// error, consume the lease and expose no partial or unclosed sample.
+    pub(crate) fn sample_loopback(
+        self,
+        reviewed: &Reviewed<'_>,
+        target: Target,
+        cancel: &AtomicBool,
+        expires: u64,
+        cleanup: &mut Cleanup,
+    ) -> Result<(Self, Sample), Failure> {
+        *cleanup = Cleanup::default();
+        let (gateway, address) = self.route();
+        if !loopback(gateway)
+            || IndividualAddress::from_raw(target.address).to_string() != address
+            || reviewed.simulation_steps(target).is_err()
+        {
+            return Err(Failure::Route);
+        }
+        let mut driver = Driver {
+            rt: runtime()?,
+            cancel,
+            reviewed,
+            target,
+            expires,
+            deadline: Instant::now() + Duration::from_secs(90),
+            last_time: now(),
+        };
+        driver.ready()?;
+        self.reserve_sample()?;
+        let result = with_session(
+            &mut driver,
+            gateway,
+            cleanup,
+            |driver, session, interface| {
+                driver.ready()?;
+                driver
+                    .rt
+                    .block_on(session.connect(LIMIT))
+                    .map_err(|_| Failure::Session)?;
+                if driver.descriptor(session)? != target.mask
+                    || driver.property(session, 0, 14, 1)? != [0]
+                {
+                    return Err(Failure::Identity);
+                }
+                let device =
+                    CapacityObservation::from_be_bytes(&driver.property(session, 0, 56, 2)?)
+                        .map_err(|_| Failure::Capacity)?;
+                let path =
+                    ManagementPathCapacity::evaluate(interface, device, RouterPath::Complete(&[]))
+                        .map_err(|_| Failure::Capacity)?;
+                Selections::prepare(reviewed, target, path).map_err(|_| Failure::Capacity)?;
+                driver.sample(session)
+            },
+        );
+        if cleanup.gateway_close != Some(false) && cleanup.device_close != Some(false) {
+            self.release_closed_sample()?;
+        }
+        let sample = result?;
+        driver.ready()?;
+        if sample.compare(reviewed, ReadbackStage::Before)?.outcome
+            != ReadbackOutcome::DifferentBefore
+        {
+            return Err(Failure::Changed);
+        }
+        Ok((self, sample))
+    }
 }
