@@ -166,7 +166,8 @@ def run(connected=False, *, terminal_only=False):
         cargo("clippy", "--locked", "--offline", "--lib", "--tests", *clients, "--", "-D", "warnings")
         cargo("test", "--locked", "--offline", "--lib", "--", "--show-output", "root_passkey::tests::", "assertion_store::tests::",
               "root_passkey::replacement::step_journal::tests::",
-              "root_passkey::replacement::step_journal::connected::sampling_tests::")
+              "root_passkey::replacement::step_journal::connected::sampling_tests::",
+              "operator_connection::review_channel::device_before::device_review::tests::")
         cargo("test", "--locked", "--offline", "--lib", "operator_browser::review_browser::", "--", "--show-output")
         if connected:
             cargo("test", "--locked", "--offline", "--lib", verify_connected.INPUT_TESTS)

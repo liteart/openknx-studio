@@ -81,7 +81,8 @@ def stage_input(broker, *, terminal_only):
     channel = broker / "src/operator_connection/review_channel"
     channel.mkdir()
     if not terminal_only:
-        verify.copy_review_source("device_before.rs", channel / "device_before.rs")
+        for name in ("device_before.rs", "device_review.rs"):
+            verify.copy_review_source(name, channel / name)
     for name in ("device_input.rs", "device_input_tests.rs"):
         verify.copy_review_source(name, channel / name)
     with channel.with_suffix(".rs").open("a") as source:
@@ -180,10 +181,12 @@ impl Client {
         src.write("\npub(crate) mod connected;\n")
     shutil.copyfile(verify.HERE / "connected_tests.rs", journal / "connected_tests.rs")
     verify.copy_review_source("endpoint_tests.rs", journal / "endpoint_tests.rs")
-    verify.copy_review_source("device_before_tests.rs", journal / "device_before_tests.rs")
+    for name in ("device_before_tests.rs", "device_review_tests.rs"):
+        verify.copy_review_source(name, journal / name)
     with (journal.parent / "tests.rs").open("a") as src:
         src.write('\ninclude!("replacement/connected_tests.rs");\ninclude!("replacement/endpoint_tests.rs");\n')
         src.write('include!("replacement/device_before_tests.rs");\n')
+        src.write('include!("replacement/device_review_tests.rs");\n')
     return pinned / "Cargo.lock"
 
 

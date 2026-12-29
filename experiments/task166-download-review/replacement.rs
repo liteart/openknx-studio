@@ -82,6 +82,19 @@ impl RootPasskeyVerifier {
         })
     }
 
+    fn replacement_limits(&self) -> Result<(Instant, u64), Error> {
+        let pending = self.pending.as_ref().ok_or(Error::ChallengeUnavailable)?;
+        let seconds = pending
+            .expires
+            .checked_sub(pending.issued)
+            .ok_or(Error::Expired)?;
+        let deadline = pending
+            .started
+            .checked_add(Duration::from_secs(seconds))
+            .ok_or(Error::Expired)?;
+        Ok((deadline, pending.expires))
+    }
+
     fn store_replacement<'a, F>(
         &mut self,
         proposal: &'a DownloadProposal,
@@ -92,14 +105,13 @@ impl RootPasskeyVerifier {
     where
         F: FnOnce(&VerifiedAssertionRecord<'_>) -> Result<(), crate::assertion_store::Error>,
     {
-        let pending = self.pending.as_ref().ok_or(Error::ChallengeUnavailable)?;
-        let expires = pending.expires;
-        let deadline = pending
-            .started
-            .checked_add(Duration::from_secs(expires - pending.issued));
-        let Some(deadline) = deadline.filter(|limit| Instant::now() < *limit) else {
-            self.cancel();
-            return Err(Error::Expired);
+        let (deadline, expires) = match self.replacement_limits() {
+            Ok(limits) if Instant::now() < limits.0 => limits,
+            Ok(_) | Err(Error::Expired) => {
+                self.cancel();
+                return Err(Error::Expired);
+            }
+            Err(error) => return Err(error),
         };
         self.finish_subject_with_store(
             subject(proposal),

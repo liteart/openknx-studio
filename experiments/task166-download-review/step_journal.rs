@@ -28,6 +28,7 @@ pub(crate) enum JournalError {
     InvalidTime,
     Expired,
     UnsupportedPlan,
+    HandoffRefused,
 }
 impl JournalError {
     pub(crate) fn key(&self) -> &'static str {
@@ -42,6 +43,7 @@ impl JournalError {
             Self::InvalidTime => "download_journal.clock_rollback",
             Self::Expired => "download_journal.expired",
             Self::UnsupportedPlan => "download_journal.unsupported_plan",
+            Self::HandoffRefused => "download_journal.handoff_refused",
         }
     }
     pub(crate) fn english_fallback(&self) -> &'static str {
@@ -319,21 +321,45 @@ impl<'a> StepJournal<'a> {
         journal.persist(json!({"schema":schema,"kind":kind,
             "proposal_sha256":witness.proposal.digest(),"created_at_utc_seconds":now,
             "expires_at_utc_seconds":expires,"physical_success":false}))?;
-        if journal.device_replacement
-            && let Some(binding) = &journal.binding
-        {
-            binding.check_selection(now).map_err(JournalError::Review)?;
-            journal.check_records()?;
-            if Instant::now() >= journal.deadline {
-                return Err(JournalError::Expired);
-            }
-        }
+
+        journal.finish_device_header(now)?;
         Ok(journal)
+    }
+
+    // The receipt and header have both reached disk. A failed handoff
+    // must still leave a disposition if these destinations remain trusted.
+    pub(in crate::root_passkey) fn finish_device_header(
+        &mut self,
+        now: u64,
+    ) -> Result<(), JournalError> {
+        let Some(binding) = self.binding.as_ref().filter(|_| self.device_replacement) else {
+            return Ok(());
+        };
+        if self.index != 0 || self.state != State::Ready {
+            return Err(JournalError::InvalidOrder);
+        }
+        let selection = binding.check_selection(now);
+        if let Err(error) = self.check_records() {
+            self.state = State::Stopped;
+            return Err(error);
+        }
+        if let Err(error) = selection {
+            return Err(self.stop(JournalError::Review(error), now));
+        }
+        if Instant::now() >= self.deadline {
+            return Err(self.stop(JournalError::Expired, now));
+        }
+        Ok(())
     }
 
     #[cfg(test)]
     pub(crate) fn substitute_after_device_intent_for_fixture(&mut self) {
         self.substitute_intent = true;
+    }
+
+    #[cfg(test)]
+    pub(crate) fn review_digest_for_fixture(&self) -> &str {
+        &self.proposal_sha256
     }
 
     #[cfg(test)]
@@ -472,6 +498,38 @@ impl<'a> StepJournal<'a> {
         }
         error
     }
+    // The service connection may be older than the challenge. Its original
+    // deadline remains a hard upper bound after the last reply.
+    pub(crate) fn bind_device_review(
+        &mut self,
+        now: u64,
+        deadline: Instant,
+    ) -> Result<(), JournalError> {
+        if !self.device_replacement || self.index != 0 || self.state != State::Ready {
+            return Err(JournalError::InvalidOrder);
+        }
+        self.deadline = self.deadline.min(deadline);
+        self.check_binding(now)?;
+        if now < self.last_time {
+            return Err(JournalError::InvalidTime);
+        }
+        if now >= self.expires || Instant::now() >= self.deadline {
+            return Err(JournalError::Expired);
+        }
+        self.last_time = now;
+        Ok(())
+    }
+
+    pub(crate) fn refuse_device_review(mut self, now: u64) -> Result<(), JournalError> {
+        if !self.device_replacement || self.index != 0 || self.state != State::Ready {
+            return Err(JournalError::InvalidOrder);
+        }
+        match self.stop(JournalError::HandoffRefused, now) {
+            JournalError::HandoffRefused => Ok(()),
+            error => Err(error),
+        }
+    }
+
     fn check(&mut self, now: u64, cancelled: bool) -> Result<(), JournalError> {
         if self.state == State::Stopped {
             return Err(JournalError::Stopped);

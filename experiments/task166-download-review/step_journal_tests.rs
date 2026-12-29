@@ -309,8 +309,50 @@ fn journal_wrong_order_cancel_before_attempt_and_failed_outcome_persistence_stop
         JournalError::Cancelled,
         JournalError::InvalidTime,
         JournalError::Expired,
+        JournalError::HandoffRefused,
     ] {
         assert!(error.key().starts_with("download_journal."));
         assert!(!error.english_fallback().is_empty());
+    }
+}
+
+#[test]
+fn device_header_expiry_and_changed_selection_leave_a_durable_stop() {
+    for case in ["expired", "selection", "receipt"] {
+        with_execution_binding(true, |fixture, journal| {
+            let root = fixture.directory.path();
+            let directory = root.join("replacement-execution");
+            let path = match case {
+                "selection" => Some(root.join("replacement-selection.json")),
+                "receipt" => Some(directory.join("replacement-assertion.json")),
+                _ => None,
+            };
+            if let Some(path) = path {
+                let mut bytes = std::fs::read(&path).unwrap();
+                bytes.push(b'\n');
+                std::fs::write(path, bytes).unwrap();
+            } else {
+                journal.expire_monotonic();
+            }
+            let error = journal.finish_device_header(review_clock()).unwrap_err();
+            let records = journal_records(&directory);
+            if case == "receipt" {
+                assert!(matches!(error, JournalError::Review(_)));
+                assert_eq!(records.len(), 1);
+            } else {
+                assert!(matches!(
+                    (case, &error),
+                    ("expired", JournalError::Expired) | ("selection", JournalError::Review(_))
+                ));
+                assert_eq!(records.len(), 2);
+                assert_eq!(records[1]["kind"], "stopped");
+                assert_eq!(records[1]["reason"], error.key());
+                assert_eq!(records[1]["index"], 0);
+            }
+            assert!(matches!(
+                journal.next(review_clock(), false),
+                Err(JournalError::Stopped)
+            ));
+        });
     }
 }

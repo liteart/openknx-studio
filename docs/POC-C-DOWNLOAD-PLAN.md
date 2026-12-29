@@ -603,6 +603,41 @@ programming permission. Keep an abandoned socket and any associated
 records for reconciliation. Never select the property endpoint when
 the replacement endpoint is unavailable.
 
+### One protected device ceremony
+
+[Task-187](../tasks/Task-187.md) consumes the retained continuous
+observation. Only its first call can take the operator connection and
+lease. Before displaying the challenge the broker checks the original
+admission, selected host and material, exact physical proposal, effects,
+recovery and five spans again. A rehearsal connection cannot submit a
+physical proposal through the previous review method.
+
+The challenge, proposal and existing session all impose exclusive
+deadlines. Retain the earliest monotonic deadline and the latest
+observed wall time including fractional seconds. A backwards clock,
+expiry or latched cancellation blocks progression. During operator I/O
+the broker checks both clocks and cancellation around short socket
+waits, including partial frames and the final client half-close.
+Accept only one nonempty submission within the frame limit and require
+EOF before verifying it. Recheck the protected inputs under the same
+lock after the interaction.
+
+The exact signed review and first journal record must be durable
+before a receipt can be sent. Check the bound journal and deadlines
+before and after sending the receipt. Local send completion only
+indicates socket delivery to the operating system. It cannot establish
+that the browser displayed the receipt. A refusal after recording
+consumes the journal and appends a stopped record if the evidence
+files remain trusted. A partial or untrusted record stays blocked.
+Neither the receipt nor the in-memory handoff can be restored from
+disk to retry the session.
+
+The handoff retains the borrowed plan, checked device journal, original
+lock, cancellation and deadlines. It contains no device key. This
+library step ends before a key prompt or device dispatch. Only a
+disposable test endpoint, local peer and software authenticator were
+used to exercise it. The check-only executable remains unchanged.
+
 ### One foreground authorization input
 
 [Task-184](../tasks/Task-184.md) supplies a private input module for the

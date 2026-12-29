@@ -202,6 +202,10 @@ impl Operator {
         scope: ProposalScope,
         before: &Readback<'_>,
     ) -> Result<(StepJournal<'p>, Result<(), Error>), Error> {
+        // Device reviews must consume the original continuous observation.
+        if review.proposal().is_device_replacement() {
+            return Err(Error::VerificationFailed);
+        }
         remaining(self.deadline)?;
         let (pending, ready) = lease
             .present(review, reviewed, scope, before, now()?)

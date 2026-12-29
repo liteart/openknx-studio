@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 //! A read-only observation for one authenticated, already locked operator.
 //! Prepared proposals carry neither a credential nor permission to write.
-use super::{BeforeReport, Error, Handler, HandlerFailure, LinkFailure, remaining};
+#[path = "device_review.rs"]
+pub(crate) mod device_review;
+use super::{
+    BeforeReport, Cancellation, Error, Handler, HandlerFailure, LinkFailure, Operator, Prepared,
+    RouteLease, remaining,
+};
 use crate::root_passkey::replacement::step_journal::connected::{Sample, continuous_before};
 use knust::protocol::IndividualAddress;
 use knx_selected_product_parser::glass_lite_plan::{DownloadProposal, Reviewed, Target};
@@ -36,13 +41,27 @@ impl SelectedBefore<'_> {
 /// Keep the exact samples and qualified admission together for the eventual
 /// consuming challenge. Dropping the value abandons this operator connection.
 pub(crate) struct DeviceReview {
-    handler: Handler,
+    waiting: Option<Waiting>,
+    #[cfg(test)]
+    pub(crate) cancel_after_receipt: bool,
+    material: Prepared,
     before: Sample,
     proposal: DownloadProposal,
 }
 
+struct Waiting {
+    operator: Operator,
+    lease: RouteLease,
+    cancellation: Cancellation,
+    last_wall: Duration,
+}
+
 #[cfg(test)]
 impl DeviceReview {
+    pub(crate) fn expire_for_fixture(&mut self) {
+        self.waiting.as_mut().unwrap().operator.expire_for_fixture();
+    }
+
     pub(crate) fn proposal_sha256(&self) -> &str {
         self.proposal.digest()
     }
@@ -61,11 +80,17 @@ impl Handler {
             return Err(HandlerFailure::Deadline);
         }
         *observed = now;
+        self.operator.require_waiting()
+    }
+}
+
+impl Operator {
+    fn require_waiting(&self) -> Result<(), HandlerFailure> {
         // Before a challenge, the client must be waiting for a response.
         // Reject EOF, preloaded bytes, and errors without consuming a frame.
         if !matches!(
             recv(
-                self.operator.stream.as_raw_fd(),
+                self.stream.as_raw_fd(),
                 &mut [0],
                 MsgFlags::MSG_DONTWAIT | MsgFlags::MSG_PEEK
             ),
@@ -75,7 +100,9 @@ impl Handler {
         }
         Ok(())
     }
+}
 
+impl Handler {
     fn revalidate_device(&self, wall: &mut Duration) -> Result<(), HandlerFailure> {
         self.check_device_window(wall)?;
         self.lease
@@ -85,7 +112,7 @@ impl Handler {
     }
 
     pub(crate) fn prepare_device(
-        mut self,
+        self,
         #[cfg(test)] peer: SocketAddrV4,
         report: &mut BeforeReport,
     ) -> Result<DeviceReview, HandlerFailure> {
@@ -148,9 +175,16 @@ impl Handler {
             .with_readback(|image| self.material.proposal(&image, wall.as_secs()))
             .map_err(HandlerFailure::Material)?;
         self.check_device_window(&mut wall)?;
-        self.last_wall = wall;
         Ok(DeviceReview {
-            handler: self,
+            #[cfg(test)]
+            cancel_after_receipt: false,
+            waiting: Some(Waiting {
+                operator: self.operator,
+                lease: self.lease,
+                cancellation: self.cancellation,
+                last_wall: wall,
+            }),
+            material: self.material,
             before,
             proposal,
         })

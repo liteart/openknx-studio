@@ -79,6 +79,22 @@ impl RouteLease {
 }
 
 impl PendingPage<'_> {
+    pub(crate) fn limits(&self) -> Result<(std::time::Instant, u64), Error> {
+        self.0.verifier.replacement_limits()
+    }
+
+    pub(crate) fn check_device_page(
+        &self,
+        now: u64,
+        account: (u32, u32),
+        material: &super::material::Prepared,
+    ) -> Result<(), Error> {
+        if !self.0.review().proposal().is_device_replacement() {
+            return Err(Error::PlanMismatch);
+        }
+        self.0.lease.check_handler(now, account, material)
+    }
+
     /// Any submission consumes this session. A recorded assertion says
     /// nothing about dispatch, cleanup, readback or the functional effect.
     pub(crate) fn submit<'p>(
