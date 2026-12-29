@@ -95,7 +95,7 @@ features = ["rt", "net", "time"]
         target.write("\n#[allow(dead_code)]\npub(crate) mod review_channel;\n")
     verify.copy_review_source("review_endpoint.rs", broker / "src/macos_service/review_endpoint.rs")
     with (broker / "src/macos_service.rs").open("a") as target:
-        target.write("\n#[cfg(test)]\npub(crate) mod review_endpoint;\n")
+        target.write("\npub(crate) mod review_endpoint;\n")
     # Only the explicitly connected rehearsal includes tests that bind real
     # ephemeral loopback TCP or create UnixStream software pairs.
     browser = broker / "src/operator_browser"

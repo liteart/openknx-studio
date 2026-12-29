@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Installed-input diagnostics only. No listener, assertion or device session.
+//! Installed inputs shared by the check-only command and protected admission.
 use super::{
     Deserialize, Digest, Error, ExpectedOperator, OsString, Sha256, parse_manifest, unique_json,
     valid_code_pins,
@@ -146,9 +146,23 @@ impl Matched {
 }
 
 #[cfg(not(test))]
-fn installed_check() -> Result<(), Error> {
+pub(super) struct Startup {
+    pub(super) lease: RouteLease,
+    pub(super) material: crate::root_passkey::replacement::successor::material::Prepared,
+    pub(super) operator: ExpectedOperator,
+    pub(super) acl: String,
+}
+
+#[cfg(not(test))]
+pub(super) fn qualify(cancel: &std::sync::atomic::AtomicBool) -> Result<Startup, Error> {
     use super::{Path, STORE, Uid, User, macos_config, verify_running_image};
-    use std::{os::unix::fs::PermissionsExt, sync::atomic::AtomicBool};
+    use std::{os::unix::fs::PermissionsExt, sync::atomic::Ordering};
+    if super::geteuid().as_raw() != 0 || super::getegid().as_raw() != 0 {
+        return Err(Error::RootRequired);
+    }
+    if cancel.load(Ordering::Acquire) {
+        return Err(Error::PlanRejected);
+    }
     if std::env::current_exe().map_err(|_| Error::InstallationUnavailable)? != Path::new(EXECUTABLE)
         || std::fs::symlink_metadata(STORE)
             .map_err(|_| Error::InstallationUnavailable)?
@@ -175,8 +189,11 @@ fn installed_check() -> Result<(), Error> {
         return Err(Error::RunningImageRejected);
     }
     let started = clock()?;
-    let (mut lease, _material) =
-        RouteLease::acquire(started, &AtomicBool::new(false)).map_err(|_| Error::PlanRejected)?;
+    let (mut lease, material) =
+        RouteLease::acquire(started, cancel).map_err(|_| Error::PlanRejected)?;
+    lease
+        .check_store(&parent)
+        .map_err(|_| Error::InstallationUnavailable)?;
     let matched = match_inputs(&mut lease, clock()?)?;
     if matched.host_digest != <[u8; 32]>::from(Sha256::digest(host.as_bytes()))
         || matched.cdhash != pins.executable_cdhash
@@ -192,7 +209,16 @@ fn installed_check() -> Result<(), Error> {
     let token = matched.compare(current, prior, user.uid.as_raw(), user.gid.as_raw(), &acl)?;
     lease
         .bind_host(token, clock()?)
-        .map_err(|_| Error::PlanRejected)
+        .map_err(|_| Error::PlanRejected)?;
+    if cancel.load(Ordering::Acquire) {
+        return Err(Error::PlanRejected);
+    }
+    Ok(Startup {
+        lease,
+        material,
+        operator: matched.operator,
+        acl,
+    })
 }
 
 pub fn run(args: Vec<OsString>) -> Result<(), Error> {
@@ -204,7 +230,18 @@ pub fn run(args: Vec<OsString>) -> Result<(), Error> {
     }
     #[cfg(not(test))]
     {
-        installed_check()
+        let startup = qualify(&std::sync::atomic::AtomicBool::new(false))?;
+        if !super::socket_access::valid_acl_uuid(&startup.acl) {
+            return Err(Error::OperatorPolicyRejected);
+        }
+        startup
+            .lease
+            .check_handler(
+                clock()?,
+                (startup.operator.uid(), startup.operator.gid()),
+                &startup.material,
+            )
+            .map_err(|_| Error::PlanRejected)
     }
     #[cfg(test)]
     {

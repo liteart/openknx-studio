@@ -55,14 +55,7 @@ impl Operator {
     }
 
     fn admit(stream: UnixStream, policy: &ExpectedOperator) -> Result<Self, Error> {
-        Self::admit_until(
-            stream,
-            policy,
-            Instant::now()
-                .checked_add(SESSION_TIMEOUT)
-                .ok_or(Error::Timeout)?,
-            None,
-        )
+        Self::admit_until(stream, policy, Self::session_deadline()?, None)
     }
 
     #[cfg(test)]
@@ -75,8 +68,20 @@ impl Operator {
         Self::admit_until(stream, policy, deadline, Some(cancellation))
     }
 
-    #[cfg(test)]
-    pub(crate) fn fixture_deadline() -> Result<Instant, Error> {
+    #[cfg(not(test))]
+    pub(crate) fn accept_until(
+        stream: UnixStream,
+        policy: &ExpectedOperator,
+        deadline: Instant,
+        cancellation: &Cancellation,
+    ) -> Result<Self, Error> {
+        if geteuid().as_raw() != 0 || getegid().as_raw() != 0 {
+            return Err(Error::RootServiceRequired);
+        }
+        Self::admit_until(stream, policy, deadline, Some(cancellation))
+    }
+
+    pub(crate) fn session_deadline() -> Result<Instant, Error> {
         Instant::now()
             .checked_add(SESSION_TIMEOUT)
             .ok_or(Error::Timeout)
@@ -105,6 +110,10 @@ impl Operator {
             .map_err(|_| Error::InvalidRequest)?;
         if request != serde_json::json!({"schema": 1, "operation": "begin_replacement"}) {
             return Err(Error::InvalidRequest);
+        }
+        let peer = require_operator_peer(&session.stream, policy)?;
+        if (peer.uid(), peer.gid()) != session.account || !policy.permits_assertion(&peer) {
+            return Err(Error::OperatorPeerDenied);
         }
         Ok(session)
     }
@@ -229,6 +238,11 @@ impl Operator {
 pub(crate) struct Cancellation(Arc<AtomicBool>);
 
 impl Cancellation {
+    #[cfg(not(test))]
+    pub(crate) fn flag(&self) -> &AtomicBool {
+        &self.0
+    }
+
     pub(crate) fn cancel(&self) {
         self.0.store(true, Ordering::Release);
     }

@@ -848,7 +848,7 @@ fn replacement_handler_composes_review_and_preserves_terminal_on_cancel_or_lost_
         assert_eq!(*gateway.ip(), std::net::Ipv4Addr::LOCALHOST);
         assert!(parts.next().is_none());
         let (mut fixture, lease, material, policy) = handler_material(gateway);
-        let endpoint_directory = private_journal_directory();
+        let endpoint_directory = &fixture.directory;
         let decoy =
             std::os::unix::net::UnixListener::bind(endpoint_directory.path().join("operator.sock"))
                 .unwrap();

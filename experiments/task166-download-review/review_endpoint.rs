@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Connected test only. One private filesystem endpoint owns the selected
-//! lease through admission. No installed listener or activation entry exists.
-#![cfg(test)]
+//! Single admission on the locked store. Only the unprivileged proof
+//! can supply an arbitrary directory or a simulated operator identity.
 use super::socket_access::restrict_socket;
 use crate::{
     macos_config,
@@ -9,11 +8,8 @@ use crate::{
     operator_connection::review_channel::{Cancellation, Handler, Operator},
     root_passkey::replacement::successor::{RouteLease, material::Prepared},
 };
-use nix::{
-    fcntl::{OFlag, open},
-    sys::stat::Mode,
-    unistd::geteuid,
-};
+use exacl::{AclEntry, AclOption, Perm, getfacl};
+use nix::unistd::geteuid;
 use std::{
     fs::{self, File},
     os::unix::{
@@ -47,7 +43,11 @@ pub(crate) struct Endpoint {
     prepared: Prepared,
     policy: ExpectedOperator,
     cancellation: Cancellation,
+    acl: String,
+    #[cfg(test)]
     pub(crate) interrupt_receipt: bool,
+    #[cfg(test)]
+    pub(crate) before_frame: Option<std::sync::mpsc::SyncSender<()>>,
 }
 
 fn clock() -> Result<Duration, Error> {
@@ -58,7 +58,8 @@ fn clock() -> Result<Duration, Error> {
 
 fn directory_stamp(file: &File) -> Result<(u64, u64), Error> {
     let meta = file.metadata().map_err(|_| Error::Directory)?;
-    if !meta.is_dir() || meta.uid() != geteuid().as_raw() || meta.mode() & 0o7777 != 0o700 {
+    let mode = if cfg!(test) { 0o700 } else { 0o711 };
+    if !meta.is_dir() || meta.uid() != geteuid().as_raw() || meta.mode() & 0o7777 != mode {
         return Err(Error::Directory);
     }
     macos_config::no_granting_acl(file).map_err(|_| Error::Directory)?;
@@ -77,7 +78,63 @@ fn socket_stamp(path: &Path) -> Result<(u64, u64), Error> {
     Ok((meta.dev(), meta.ino()))
 }
 
+// Start both clocks before checking the installed image. A slow startup
+// must not buy additional time for the first command.
+struct Window {
+    started: Instant,
+    wall: Duration,
+    deadline: Instant,
+}
+impl Window {
+    fn new(original: Instant) -> Result<Self, Error> {
+        let started = Instant::now();
+        let wall = clock()?;
+        let deadline = original.min(Operator::session_deadline().map_err(Error::Admission)?);
+        Ok(Self {
+            started,
+            wall,
+            deadline,
+        })
+    }
+}
+
+// Called only from the dedicated connected host. The diagnostic checker
+// cannot name a listener, handler, lease, policy or alternative directory.
+#[cfg(not(test))]
+#[allow(dead_code)] // Connected library entry until the service binary is linked.
+pub(crate) fn admit_installed(
+    cancellation: Cancellation,
+    deadline: Instant,
+) -> Result<Handler, Error> {
+    let window = Window::new(deadline)?;
+    if geteuid().as_raw() != 0 || nix::unistd::getegid().as_raw() != 0 {
+        return Err(Error::Policy);
+    }
+    if cancellation.cancelled() {
+        return Err(Error::Cancelled);
+    }
+    if Instant::now() >= window.deadline {
+        return Err(Error::Expired);
+    }
+    let startup =
+        super::replacement_host::qualify(cancellation.flag()).map_err(|_| Error::Policy)?;
+    // This entry belongs to a dedicated one-use process. Keep the restrictive
+    // mask for the entire process, including the interval before the ACL.
+    nix::sys::stat::umask(nix::sys::stat::Mode::from_bits_truncate(0o077));
+    Endpoint::bind(
+        Path::new(super::STORE),
+        startup.lease,
+        startup.material,
+        startup.operator,
+        startup.acl,
+        cancellation,
+        window,
+    )?
+    .admit()
+}
+
 impl Endpoint {
+    #[cfg(test)]
     pub(crate) fn fixture(
         parent: &Path,
         lease: RouteLease,
@@ -89,24 +146,50 @@ impl Endpoint {
         if geteuid().as_raw() == 0 {
             return Err(Error::Directory);
         }
-        let started = Instant::now();
+        let window = Window::new(original_deadline)?;
+        let acl = crate::provisioning::native_operator_acl_uuid(policy.uid())
+            .map_err(|_| Error::Policy)?;
+        Self::bind(parent, lease, prepared, policy, acl, cancellation, window)
+    }
+
+    fn bind(
+        parent: &Path,
+        lease: RouteLease,
+        prepared: Prepared,
+        policy: ExpectedOperator,
+        acl: String,
+        cancellation: Cancellation,
+        window: Window,
+    ) -> Result<Self, Error> {
         let wall = clock()?;
-        let until = Duration::from_secs(prepared.scope().expires_at_utc_seconds)
-            .checked_sub(wall)
+        if wall < window.wall {
+            return Err(Error::Expired);
+        }
+        let expires = Duration::from_secs(prepared.scope().expires_at_utc_seconds);
+        let until = expires
+            .checked_sub(window.wall)
             .filter(|left| !left.is_zero())
             .ok_or(Error::Expired)?;
-        let deadline = original_deadline
-            .min(Operator::fixture_deadline().map_err(Error::Admission)?)
-            .min(started.checked_add(until).ok_or(Error::Expired)?);
+        let deadline = window
+            .deadline
+            .min(window.started.checked_add(until).ok_or(Error::Expired)?);
         if cancellation.cancelled() {
             return Err(Error::Cancelled);
         }
-        if Instant::now() >= deadline {
+        if Instant::now() >= deadline || wall >= expires {
             return Err(Error::Expired);
         }
         lease
             .check_handler(wall.as_secs(), (policy.uid(), policy.gid()), &prepared)
             .map_err(|_| Error::Policy)?;
+        #[cfg(not(test))]
+        let directory = macos_config::checked_directory(parent).map_err(|_| Error::Directory)?;
+        #[cfg(test)]
+        use nix::{
+            fcntl::{OFlag, open},
+            sys::stat::Mode,
+        };
+        #[cfg(test)]
         let directory = File::from(
             open(
                 parent,
@@ -115,6 +198,9 @@ impl Endpoint {
             )
             .map_err(|_| Error::Directory)?,
         );
+        lease
+            .check_store(&directory)
+            .map_err(|_| Error::Directory)?;
         let stamp = directory_stamp(&directory)?;
         let meta = fs::symlink_metadata(parent).map_err(|_| Error::Directory)?;
         if !meta.is_dir() || (meta.dev(), meta.ino()) != stamp {
@@ -125,16 +211,22 @@ impl Endpoint {
             .ok_or(Error::Endpoint)?;
         let path = parent.join(leaf);
         // No stale-file cleanup. bind is exclusive and any existing name blocks.
-        if fs::symlink_metadata(&path).is_ok() {
+        if !matches!(fs::symlink_metadata(&path), Err(e) if e.kind()==std::io::ErrorKind::NotFound)
+        {
             return Err(Error::Endpoint);
+        }
+        if cancellation.cancelled() {
+            return Err(Error::Cancelled);
+        }
+        let binding_wall = clock()?;
+        if Instant::now() >= deadline || binding_wall < wall || binding_wall >= expires {
+            return Err(Error::Expired);
         }
         let listener = UnixListener::bind(&path).map_err(|_| Error::Endpoint)?;
         fs::set_permissions(&path, fs::Permissions::from_mode(0o600))
             .map_err(|_| Error::Endpoint)?;
         let socket = socket_stamp(&path)?;
-        let uuid = crate::provisioning::native_operator_acl_uuid(policy.uid())
-            .map_err(|_| Error::Policy)?;
-        restrict_socket(&path, policy.uid(), &uuid).map_err(|_| Error::Endpoint)?;
+        restrict_socket(&path, policy.uid(), &acl).map_err(|_| Error::Endpoint)?;
         if socket_stamp(&path)? != socket {
             return Err(Error::Endpoint);
         }
@@ -149,12 +241,16 @@ impl Endpoint {
             directory_stamp: stamp,
             socket_stamp: socket,
             deadline,
-            last_wall: wall,
+            last_wall: binding_wall,
             lease,
             prepared,
             policy,
             cancellation,
+            acl,
+            #[cfg(test)]
             interrupt_receipt: false,
+            #[cfg(test)]
+            before_frame: None,
         })
     }
 
@@ -183,6 +279,29 @@ impl Endpoint {
         Ok(())
     }
 
+    fn check_selected(&mut self) -> Result<(), Error> {
+        self.gate()?;
+        let acl = getfacl(
+            &self.path,
+            Some(AclOption::SYMLINK_ACL | AclOption::NATIVE_ID),
+        )
+        .map_err(|_| Error::Endpoint)?;
+        if acl != [AclEntry::allow_user(&self.acl, Perm::WRITE, None)] {
+            return Err(Error::Endpoint);
+        }
+        self.lease
+            .check_store(&self.directory)
+            .map_err(|_| Error::Directory)?;
+        self.lease
+            .check_handler(
+                self.last_wall.as_secs(),
+                (self.policy.uid(), self.policy.gid()),
+                &self.prepared,
+            )
+            .map_err(|_| Error::Policy)?;
+        self.gate()
+    }
+
     pub(crate) fn admit(mut self) -> Result<Handler, Error> {
         let stream = loop {
             self.gate()?;
@@ -197,22 +316,28 @@ impl Endpoint {
         // Close before reading the first frame. No queued second peer can be
         // admitted or obtain a fresh lifetime, even if the first peer is invalid.
         drop(self.listener.take());
-        self.gate()?;
-        self.lease
-            .check_handler(
-                self.last_wall.as_secs(),
-                (self.policy.uid(), self.policy.gid()),
-                &self.prepared,
-            )
-            .map_err(|_| Error::Policy)?;
+        self.check_selected()?;
+        #[cfg(test)]
+        if let Some(signal) = self.before_frame.take() {
+            signal.try_send(()).map_err(|_| Error::Policy)?;
+        }
+        #[cfg(test)]
         let admitted =
             Operator::synthetic_until(stream, &self.policy, self.deadline, &self.cancellation);
+        #[cfg(not(test))]
+        let admitted =
+            Operator::accept_until(stream, &self.policy, self.deadline, &self.cancellation);
         if self.cancellation.cancelled() {
             return Err(Error::Cancelled);
         }
-        let mut operator = admitted.map_err(Error::Admission)?;
-        self.gate()?;
-        operator.interrupt_receipt = self.interrupt_receipt;
+        let operator = admitted.map_err(Error::Admission)?;
+        self.check_selected()?;
+        #[cfg(test)]
+        let operator = {
+            let mut operator = operator;
+            operator.interrupt_receipt = self.interrupt_receipt;
+            operator
+        };
         Ok(Handler::new(
             operator,
             self.lease,

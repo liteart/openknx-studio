@@ -518,6 +518,38 @@ prove access across different UIDs. The test directory and both
 listeners are confined to the synthetic proof. Nothing installs,
 starts or changes a service. The check-only helper has no listener.
 
+### Installed operator admission
+
+[Task-181](../tasks/Task-181.md) connects the installed host checks
+to one admission in the connected library. The check-only command
+continues to exit after verification. The dedicated host entry
+requires effective root and wheel, the fixed installed executable
+and a verified operator under the existing lock. There is no public
+choice of path, account, endpoint, plan or approval. The caller must
+run the entry in its own one-use process. It sets a restrictive
+process mask before creating the socket.
+
+The fixed store must be the same directory held by the lease, with
+mode 0711 and no granting ACL. The named socket must be new, mode 0600
+and have exactly the pinned user's native write grant. A stale name
+blocks admission. The host retains the original absolute deadline,
+the two-minute session cap and the earlier of the selected wall and
+monotonic deadlines, including time spent checking the installation.
+The listener closes on the first accepted socket. Both before and
+after receiving the first command, the handler checks the protected
+records, lock, prepared material, directory, socket identity and ACL.
+The peer must match the operator at both ends of the frame. Only
+`begin_replacement` in the existing schema can reach the handler.
+
+Only the test build permits a temporary owner-only store and a
+same-account service peer. The non-test entry returns the admitted
+connection and the original locked selection together. Admission
+alone neither issues a challenge nor starts a tunnel. This library
+change supplies no installed service, cross-account evidence, or
+programming permission. Keep an abandoned socket and any associated
+records for reconciliation. Never select the property endpoint when
+the replacement endpoint is unavailable.
+
 ### One-use replacement browser
 
 [Task-169](../tasks/Task-169.md) builds a separate macOS client inside

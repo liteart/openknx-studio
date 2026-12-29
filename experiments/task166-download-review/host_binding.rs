@@ -76,6 +76,17 @@ impl Binding {
 }
 
 impl RouteLease {
+    // Match the listener's directory to the actual locked store. A second
+    // protected directory with the same leaf names is not interchangeable.
+    pub(crate) fn check_store(&self, directory: &File) -> Result<(), Error> {
+        let store = self.parent.metadata().map_err(|_| REJECT)?;
+        let current = directory.metadata().map_err(|_| REJECT)?;
+        if !current.is_dir() || (store.dev(), store.ino()) != (current.dev(), current.ino()) {
+            return Err(REJECT);
+        }
+        Ok(())
+    }
+
     pub(crate) fn host_inputs(&self, now: u64) -> Result<HostInputs, Error> {
         if self.host.is_some() {
             return Err(REJECT);

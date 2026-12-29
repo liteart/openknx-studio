@@ -140,6 +140,13 @@ fn replacement_host_rechecks_lock_and_both_manifests_before_sampling() {
         stage_test_host(&fixture, replacement_scope().gateway, 501, 20);
         let acquire = || RouteLease::selected_fixture(&fixture.parent, 100);
         let mut lease = acquire().unwrap();
+        assert!(lease.check_store(&fixture.parent).is_ok());
+        let other = private_journal_directory();
+        assert!(
+            lease
+                .check_store(&std::fs::File::open(other.path()).unwrap())
+                .is_err()
+        );
         replacement_host::fixture(&mut lease, 101, 501, 20).unwrap();
         assert!(replacement_host::fixture(&mut lease, 101, 501, 20).is_err());
         let path = fixture.directory.path().join(name);
