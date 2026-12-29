@@ -813,3 +813,12 @@ processes only. DR-004 remains NOT ESTABLISHED and
 the earlier run left open direct vendor network behavior, a comprehensive ETS
 absence audit and the late missing-runtime-dependency negative. The
 automated interaction is evaluated in the December record above.
+
+### Updated Windows build ready · 2026-12-29
+
+The development guest became reachable again. Its compiler and two GAC
+files had changed and the previous build directory became unavailable.
+[Task-195](Task-195.md) at `81fdd4da412eacfccf5d773d88a5381d88be6dba` verified a fresh, pinned
+Windows build, input and output hashes, and the four owned
+containment cases. The updated guest profile requires a new original
+runtime observation. No original code or bus test ran in that task.
