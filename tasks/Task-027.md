@@ -986,3 +986,14 @@ The two negative transfers rejected an expired filing and an uncertain
 close. A rehearsal cannot be used as a receipt on the household route.
 A real run still needs a dedicated producer, a separately verified
 reference for its closed journal and the physical observations above.
+
+### Protected foreground dispatcher · 2026-12-29
+
+[Task-190](Task-190.md) at `d6f61c14dcb304392638931dbef241cca003cd5e` compiled the admission-to-dispatch
+path as a library and exercised it on local peers. A slow current
+Before raises the operating reserves. At the earlier 12.533-second
+duration at most 11.467 seconds would remain for all other pre-dispatch
+work, including review and input. The earlier submission deadline is
+enforced on the client and service. These are refusal limits only.
+An installed host, cross-account checks, current access and physical
+timing remain unqualified. No device credentials were supplied.
