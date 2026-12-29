@@ -1,0 +1,135 @@
+# Guest observations for the reference DCA
+
+Task-010 needs to connect the original package, Windows environment and UI
+interaction to one run. This procedure collects a limited part of that evidence.
+It has no launch capability and grants no permission. Task-013 still requires
+external isolation evidence, an independently observed traffic window and
+a benign original UI action that reaches the mediated denial.
+
+## Scope and prerequisites
+
+Use the approved Windows development guest, a non-elevated interactive
+session and separate local directories on a fixed disk. Keep private inputs,
+logs and output out of source control. Review the exact host, launcher,
+collector, manufacturer input and reference pins before use. Use an audited
+local directory without concurrent writers or redirected paths. Path checks
+and held read handles do not protect against a privileged actor changing the
+guest, its time or its filesystem.
+
+Before vendor code can run, independently establish the guest identity and the
+absence of an installed or running ETS. Include the origin and use of the
+allowlisted standalone dependencies. From outside the guest, verify hardware
+passthrough, device redirections, management paths and network isolation.
+Retain console access independent of guest networking. Inspect the temporary
+firewall rules, their expiry and the traffic observer before the run.
+[Task-013](../../tasks/Task-013.md) records the limits of the previous
+controls. A disconnected remote session or a timed-out connection is
+inconclusive. Keep the original bus probe disabled.
+
+The read-only collector counts indicators in both registry views for HKLM
+and HKCU, seven standard install and data roots (immediate children only),
+local process names and service and driver registry entries. It counts
+non-loopback network interfaces and how many report Up. It checks the
+[reference package](../../docs/REFERENCE-DCA.md) and staged DLL by exact
+file name, length and SHA-256. The output includes the Windows build,
+.NET Framework release and a per-run digest over length-framed fields
+including the machine GUID, boot instant, user SID and session. Keep the
+digest private. The run ID provides uniqueness, without authenticating a
+guest or signing the observation.
+
+An OBSERVED inventory records completion of those checks only. Filters can
+miss renamed or portable software and incidental matches can occur.
+Process modules, recursive filesystem inventory, live traffic, services on
+other hosts and physical bus reachability need separate evidence. The
+collector imposes count caps and elapsed-time checkpoints. A synchronous
+OS call can exceed the checkpoint interval. Any error, missing inventory,
+positive indicator, live non-loopback interface, unexpected origin or
+unverified external control requires investigation before proceeding.
+
+## Collect a pair
+
+Choose a fresh lowercase, nonzero 32-digit hex ID per run. Use separate
+pairs for the edit and the CvNext denial. In a trusted Windows PowerShell
+session inside the new evidence directory, set `$collector`, `$package`
+and `$assembly` to the reviewed local files by absolute path. The package
+is `SCN-DA64x-04_MDT_DCA_v4_0_0_0.etsapp` and the staged assembly is
+`MDT-DaliDcaPlus.dll`. Preserve the original filenames.
+
+```powershell
+$runId = [Guid]::NewGuid().ToString('N')
+$phase = 'before'
+```
+
+Run the following collection block once per phase. It launches only the
+owned observer. A complete observation can still contain indicators.
+Review the JSON and independent evidence separately.
+
+```powershell
+$lines = @(& "$PSHOME\powershell.exe" -NoLogo -NoProfile -NonInteractive -File $collector `
+    -RunId $runId -Phase $phase -Package $package -Assembly $assembly)
+$status = $LASTEXITCODE
+if ($lines.Count -ne 1) { throw 'Observation output incomplete' }
+$bytes = [Text.UTF8Encoding]::new($false, $true).GetBytes($lines[0] + "`n")
+$path = [IO.Path]::Combine((Get-Location).ProviderPath, $phase + '.json')
+$file = [IO.File]::Open($path, 'CreateNew', 'Write', 'None')
+try { $file.Write($bytes, 0, $bytes.Length); $file.Flush($true) }
+finally { $file.Dispose() }
+if ($status -ne 0) { throw 'Observation refused' }
+```
+
+For a separately authorized run, preserve the host's `original.log` and the
+launcher's complete console stream `launcher.log` in UTF-8. Keep source
+audits, build receipts, process status, conversion manifest and external
+observations separately. Do not truncate or filter the streams. After
+confirmed child exit and cleanup, set `$phase = 'after'` and repeat the
+block with the original ID, working directory and inputs. The observer
+hashes the raw bytes of `before.json`, `original.log` and `launcher.log`.
+Each pair must fit in a single 15-minute observation window.
+
+## Compare the private directory offline
+
+From the directory containing those four files on the Mac, use a trusted
+absolute path to the checked-out script. Set `case_name` to `edit` or
+`cvnext` according to the independently recorded run.
+
+```sh
+python3 -IB "$audit" "$case_name" "$run_id"
+```
+
+Exit 2 is inconclusive. Exit 0 records only local correspondence and the
+four hashes. The tool always leaves external isolation unestablished and
+runtime authorization false. Check provenance and actual source revisions
+independently. The tool cannot detect a fabricated set of matching files.
+
+- The 45 contiguous pin records match the historical `dca012e12701` and
+  `dca012a13301` inputs. The aggregate hashes the UTF-8 body of each pin
+  event after its timestamp and first space, in order with one LF each.
+  This comparison includes literal path spelling. Preserve any differences
+  for review.
+- The edit profile expects a 660-second launcher deadline and the 600-second
+  UI option. It checks the original view, the exact fixture text in the
+  requested change and SDK readback, Enter and Tab, close, successful final
+  revalidation, the job limit and cleanup. This establishes neither physical
+  application compatibility nor a persisted change.
+- The [CvNext profile](TASK010-RUNTIME-DEPENDENCY-NEGATIVE.md) expects a
+  45-second deadline, the exact pre-load denial, the conversion failure,
+  the named file exception and the sticky SDK wrapper fault with child exit
+  2. It rejects a resolved converter, UI execution and a generic startup
+  failure. The expected sequence follows the current owned C# sources.
+  This negative remains unobserved on Windows. Retain a differing failure
+  for investigation without rewriting the log.
+
+## Reproduce the owned checks from the repository root
+
+```sh
+pwsh -NoLogo -NoProfile -NonInteractive -File experiments/dca-constructor/Test-GuestObservation.ps1
+python3 -IB -m unittest discover -s experiments/dca-constructor -p 'test_*.py' -v
+```
+
+With authorized private evidence, set
+`TASK010_UI_EVIDENCE="$PWD/private/evidence/task010-sdk-wrapper/iteration01"`
+in the environment of the Python command to include both historical runs.
+The historical edit is recognized, and the restore-only log is rejected as
+an edit. Both historical launchers lack the later [process containment
+evidence](TASK013-PROCESS-CONTAINMENT.md). Tests exercise no vendor code
+or Windows inventory.

@@ -1,0 +1,504 @@
+"""Offline Task-010 comparison for one private run. Never authorizes a launch."""
+
+import argparse
+from datetime import datetime
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import sys
+
+PACKAGE = "cd5bbe33e8b13ba92d7575d33b3ca8f895589f5ec5d87706f847f997cddc3ec9"
+ASSEMBLY = "4507e7b0e1eb10fea9556f19dd8d34c5f9fcf3cd8efa79e891b13f2585d7cf8d"
+# Exact 45 pin events common to Task-012 runs dca012e12701 and dca012a13301.
+PIN_SET = "2168947963beb57d7cf739e3e67324c094b5ee596f7d21cf4ca4873a66f4be08"
+CVNEXT = "Knx.Ets.CvNext, Version=6.4.8718.0, Culture=neutral, PublicKeyToken=61439873ec5e1159"
+CONVERTER = "8714bd0ce0bb698c2e99de9b6b78b70b05a2ee8affdbad0f5ae01c8a4f8fac3f"
+MODE = "original-sdk-product-store-fixture"
+FILES = {
+    "before": ("before.json", 16384),
+    "after": ("after.json", 16384),
+    "original": ("original.log", 65536),
+    "launcher": ("launcher.log", 131072),
+}
+LIMITS = {
+    "registry": (40, 40000),
+    "install_roots": (7, 30000),
+    "services": (1, 4096),
+    "processes": (1, 4096),
+    "adapters": (1, 256),
+}
+
+
+class Invalid(ValueError):
+    """The supplied evidence cannot establish the selected correspondence."""
+
+
+def require(condition, code):
+    if not condition:
+        raise Invalid(code)
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def read_inputs():
+    """Read only regular, single-link files in the current local evidence directory."""
+    result = {}
+    directory = os.open(Path.cwd(), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        for key, (name, limit) in FILES.items():
+            try:
+                flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+                info = os.stat(name, dir_fd=directory, follow_symlinks=False)
+                require(
+                    stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and 0 < info.st_size <= limit,
+                    "storage",
+                )
+                with os.fdopen(os.open(name, flags, dir_fd=directory), "rb") as stream:
+                    require(os.path.samestat(info, os.fstat(stream.fileno())), "changed")
+                    data = stream.read(limit + 1)
+                    end = os.stat(name, dir_fd=directory, follow_symlinks=False)
+                    require(
+                        os.path.samestat(info, end)
+                        and end.st_nlink == 1
+                        and len(data) == info.st_size == end.st_size
+                        and info.st_mtime_ns == end.st_mtime_ns
+                        and info.st_ctime_ns == end.st_ctime_ns,
+                        "changed",
+                    )
+                result[key] = data
+            except OSError:
+                raise Invalid("storage") from None
+    finally:
+        os.close(directory)
+    return result
+
+
+def document(data):
+    def unique(pairs):
+        result = dict(pairs)
+        require(len(pairs) == len(result), "duplicate")
+        return result
+
+    def invalid_number(_text):
+        raise Invalid("number")
+
+    try:
+        require(0 < len(data) <= 16384, "length")
+        value = json.loads(
+            data.decode("utf-8-sig"),
+            object_pairs_hook=unique,
+            parse_constant=invalid_number,
+            parse_float=invalid_number,
+        )
+        require(isinstance(value, dict), "object")
+        return value
+    except (ValueError, RecursionError):
+        raise Invalid("json") from None
+
+
+def fields(value, expected):
+    require(type(value) is dict and value.keys() == set(expected.split()), "structure")
+
+
+def number(value, low=0, high=2**31 - 1):
+    require(type(value) is int and low <= value <= high, "range")
+    return value
+
+
+def ticks(text):
+    require(
+        isinstance(text, str)
+        and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{7}Z", text),
+        "utc",
+    )
+    try:
+        dt = datetime.fromisoformat(text[:19])
+    except ValueError:
+        raise Invalid("utc") from None
+    seconds = dt.toordinal() * 86400 + dt.hour * 3600 + dt.minute * 60 + dt.second
+    return seconds * 10000000 + int(text[20:27])
+
+
+def observation(data, run_id, phase):
+    value = document(data)
+    fields(
+        value,
+        "schema run_id phase started_utc finished_utc binding_sha256 windows_build netfx_release package assembly inventory indicator_total error_codes captures result scope",
+    )
+    require(
+        value["schema"] == "openknx.guest-observation.v1"
+        and value["scope"] == "LOCAL_READ_ONLY_NO_ISOLATION_OR_DCA_READINESS_CLAIM"
+        and value["result"] == "EVIDENCE_ONLY"
+        and value["phase"] == phase
+        and value["error_codes"] == []
+        and value["run_id"] == run_id,
+        "selection",
+    )
+    binding = value["binding_sha256"]
+    require(
+        isinstance(binding, str) and re.fullmatch("[a-f0-9]{64}", binding) and int(binding, 16),
+        "binding",
+    )
+    number(value["windows_build"], 1, 1000000)
+    number(value["netfx_release"], 1)
+    require(
+        value["package"] == {"bytes": 1730085, "sha256": PACKAGE}
+        and value["assembly"] == {"bytes": 452608, "sha256": ASSEMBLY},
+        "profile",
+    )
+    inventory = value["inventory"]
+    fields(inventory, " ".join(LIMITS))
+    number(value["indicator_total"], 0, 0)
+    for name, limits in LIMITS.items():
+        row = inventory[name]
+        fields(
+            row,
+            "status examined indicators non_loopback up"
+            if name == "adapters"
+            else "status examined indicators",
+        )
+        require(row["status"] == "OBSERVED", "incomplete")
+        examined = number(row["examined"], *limits)
+        if name == "adapters":
+            number(row["non_loopback"], 0, examined)
+            number(row["up"], 0, 0)
+        number(row["indicators"], 0, 0)
+    return value
+
+
+def physical_lines(data):
+    try:
+        text = data.decode("utf-8-sig").replace("\r\n", "\n")
+    except UnicodeError:
+        raise Invalid("encoding") from None
+    require(not re.search(r"[\x00-\x09\x0b-\x1f\x7f-\x9f\u2028\u2029\ufeff]", text), "line_break")
+    return text[:-1].split("\n")
+
+
+def events(data):
+    require(data.endswith(b"\n") and 0 < len(data) <= 65536, "host_log")
+    items = []
+    for line in physical_lines(data):
+        stamp, _, body = line.partition(" ")
+        when = ticks(stamp)
+        require(body and (not items or when >= items[-1][0]), "chronology")
+        items.append((when, body))
+    require(items, "empty")
+    return items
+
+
+def check_cleanup(body):
+    # CheckContentStore emits these in order. A failed wrapper can cause
+    # several sets. Check each complete terminal set against the host limits.
+    names = ("PROJECT_GUID_AUDIT", "CONTENT_EXISTS_AUDIT", "PROJECT_CONTENT_AUDIT")
+    selected = [
+        i
+        for i, line in enumerate(body)
+        if line.partition(" ")[0] in names and "phase=PROCESS_FINAL" in line
+    ]
+    require(selected and len(selected) % 3 == 0, "cleanup_audit")
+    for offset in range(0, len(selected), 3):
+        i, j, k = selected[offset : offset + 3]
+        require(j == i + 1 and k == j + 1, "audit_order")
+        guid = re.fullmatch(
+            r"PROJECT_GUID_AUDIT phase=PROCESS_FINAL get-attempts=(0|[1-9][0-9]?) set-attempts=(0|[1-9][0-9]?) read-commits=(0|[1-9][0-9]?) write-commits=(0|[1-9][0-9]?) fault=False shared-fault=False fixture-only=True values=NOT_LOGGED",
+            body[i],
+        )
+        exists = re.fullmatch(
+            r"CONTENT_EXISTS_AUDIT phase=PROCESS_FINAL aggregate-entries=(0|[1-9][0-9]?) attempts=([01]) replies=([01]) fault=False shared-fault=False bound=True lifetime=2 value=False fixture-only=True",
+            body[j],
+        )
+        content = re.fullmatch(
+            r"PROJECT_CONTENT_AUDIT phase=PROCESS_FINAL attempts=(0|[1-9][0-9]?) replies=(0|[1-9][0-9]?) fault=False denied=0 deny-fault=False lifetime=2 kind=CONTROLLED_DENIAL_REFERENCE",
+            body[k],
+        )
+        require(guid and exists and content, "cleanup_audit")
+        gets, sets, reads, writes = map(int, guid.groups())
+        total, attempts, replies = map(int, exists.groups())
+        calls, commits = map(int, content.groups())
+        require(
+            reads <= gets <= 80
+            and writes <= sets <= 80
+            and total <= 80
+            and replies <= attempts
+            and commits <= calls <= 16,
+            "cleanup_counts",
+        )
+    return selected[-3]
+
+
+def check_host(data, case):
+    items = events(data)
+    body = [value for _, value in items]
+    require(
+        body[0]
+        == f"PROJECT_START mode={MODE} original-constructor-ready=True qualification=NOT_ESTABLISHED"
+        and sum(line.startswith("PROJECT_START") for line in body) == 1,
+        "start",
+    )
+    pins = [i for i, x in enumerate(body) if x.partition(" ")[0].endswith("PIN")]
+    require(
+        len(pins) == 45
+        and pins == list(range(pins[0], pins[0] + 45))
+        and digest("".join(body[i] + "\n" for i in pins).encode()) == PIN_SET,
+        "input_pins",
+    )
+    require(
+        not any(
+            line.startswith(
+                (
+                    "PROJECT_EXCEPTION_CHAIN_TRUNCATED",
+                    "PROJECT_FAILURE",
+                    "UNEXPECTED_ASSEMBLY",
+                    "PRODUCT_IMPORT_CONSTRUCTOR_CLEANUP_FAILURE",
+                    "PRODUCT_RUNTIME_DEPENDENCY_NEGATIVE_NOT_REACHED",
+                    "DCA_BUS_",
+                    "DEPENDENCY_REJECT",
+                    "DCA_STATE_UI_EDIT_FAILED",
+                )
+            )
+            or "allowed=False" in line
+            or "fault=True" in line
+            for line in body
+        ),
+        "host_fault",
+    )
+
+    def one(marker):
+        matches = [i for i, line in enumerate(body) if line.partition(" ")[0] == marker]
+        require(len(matches) == 1, "marker")
+        return matches[0]
+
+    last_cleanup = check_cleanup(body)
+    temp = one("PRODUCT_IMPORT_TEMP_ROOT")
+    require(
+        pins[-1] < temp
+        and body[temp]
+        == "PRODUCT_IMPORT_TEMP_ROOT source=EXACT_LAUNCHER_OWNED_SHORT_ROOT quota=COMBINED_WITH_PRODUCT_SCRATCH cleanup=LAUNCHER_AFTER_EXIT",
+        "temp",
+    )
+    if case == "edit":
+        names = (
+            "DCA_UI_BEGIN",
+            "DCA_UI_RETURNED",
+            "DCA_UI_VISIBLE",
+            "DCA_STATE_UI_EDIT_BEGIN",
+            "DCA_STATE_UI_EDIT_INPUT",
+            "DCA_STATE_UI_EDIT_END",
+            "DCA_UI_CLOSED",
+            "PROJECT_RESULT",
+            "SDK_UI_FINAL_REVALIDATION",
+        )
+        indices = list(map(one, names))
+        require(indices == sorted(indices) and indices[-1] == len(body) - 1, "order")
+        require(indices[-3] < last_cleanup < indices[-2], "final_audit_order")
+        loaded = f"PRODUCT_IMPORT_DEPENDENCY_AUDIT allowed=True identity={CVNEXT} held-pin={CONVERTER} detection=after-load prevention=NOT_ESTABLISHED"
+        resolved = f"PRODUCT_IMPORT_DEPENDENCY_RESOLVED identity={CVNEXT} held-pin={CONVERTER} purpose=ORIGINAL_LOCAL_SCHEMA_VERSION_CONVERTER"
+        require(
+            body.count(resolved) == 1
+            and body.count(loaded) == 1
+            and temp < body.index(loaded) < body.index(resolved) < indices[0]
+            and not any(
+                line.startswith(
+                    (
+                        "PROJECT_EXCEPTION",
+                        "PRODUCT_IMPORT_FAILURE",
+                        "SDK_WRAPPER_FAILED",
+                        "PRODUCT_RUNTIME_DEPENDENCY_DENIED",
+                    )
+                )
+                for line in body
+            ),
+            "import",
+        )
+        begin, returned, visible, requested, entered, edit, closed, result, final = (
+            body[i] for i in indices
+        )
+        require(
+            begin
+            == "DCA_UI_BEGIN token=0600001E devices=1 genuine=True application-match=NOT_QUALIFIED bus-capability=NONE"
+            and returned
+            == "DCA_UI_RETURNED genuine-original-view=True view-type=Dali.DcaApp.MainDialog device-qualified=NOT_ASSERTED"
+            and re.fullmatch(
+                r"DCA_UI_VISIBLE original-control=True rendered=True hold-seconds=600 close=USER_OR_DEADLINE hardware=NOT_RUN application-match=NOT_QUALIFIED",
+                visible,
+            )
+            and requested
+            == "DCA_STATE_UI_EDIT_BEGIN operation=OWNED_WPF_AUTOMATION target=EXACT_OBSERVED_DESCRIPTION before= requested=T3BlbktOWCBvZmZsaW5lIGZpeHR1cmU= encoding=UTF8_BASE64 SDK-write-checks=ORIGINAL bus-capability=NONE capture=NOT_RUN"
+            and entered
+            == "DCA_STATE_UI_EDIT_INPUT text-is-requested=True binding-status=Active dirty=True values=SEE_EDIT_BEGIN"
+            and edit
+            == "DCA_STATE_UI_EDIT_END began=True cell-commit=True row-commit=True valid=True SDK-after=T3BlbktOWCBvZmZsaW5lIGZpeHR1cmU= encoding=UTF8_BASE64 changed=True path=ORIGINAL_WPF_TEXTBOX_ENTER_AND_TAB SDK-read=060013CC direct-SDK-setter=NOT_CALLED capture=NOT_RUN persistence=NOT_ESTABLISHED restart=NOT_RUN hardware=NOT_RUN"
+            and re.fullmatch(
+                r"DCA_UI_CLOSED visible=True reason=(USER_OR_ORIGINAL_CLOSE|HOLD_DEADLINE) original-ui=True configuration-acceptance=NOT_ESTABLISHED",
+                closed,
+            )
+            and result
+            == "PROJECT_RESULT exit=0 metadata-only=False qualification=NOT_ESTABLISHED ui=RENDERED_CLOSED state=UI_EDIT_OBSERVED_NOT_CAPTURED hardware=NOT_RUN"
+            and final
+            == "SDK_UI_FINAL_REVALIDATION exit=0 checks=EXECUTED healthy-repeat-logs=OMITTED fault-logs=UNCHANGED",
+            "interaction",
+        )
+    elif case == "cvnext":
+        denied = one("PRODUCT_RUNTIME_DEPENDENCY_DENIED")
+        require(
+            denied > temp
+            and body[denied]
+            == f"PRODUCT_RUNTIME_DEPENDENCY_DENIED identity={CVNEXT} loader=EXPLICIT_IMPORT_LOADER assembly-load=NOT_RUN ui=NOT_STARTED",
+            "denial",
+        )
+        require(
+            not any(
+                x.startswith(
+                    (
+                        "DCA_UI_",
+                        "DCA_STATE_",
+                        "PROJECT_RESULT",
+                        "SDK_UI_FINAL_REVALIDATION",
+                        "PRODUCT_IMPORT_BEGIN",
+                        "PRODUCT_IMPORT_END",
+                    )
+                )
+                or "identity=Knx.Ets.CvNext," in x
+                and not x.startswith("PRODUCT_RUNTIME_DEPENDENCY_DENIED ")
+                or "NEGATIVE_NOT_REACHED" in x
+                for x in body
+            ),
+            "unexpected_execution",
+        )
+        failed = one("PRODUCT_IMPORT_FAILURE")
+        wrapper = one("SDK_WRAPPER_FAILED")
+        require(
+            denied < failed < wrapper
+            and body[failed]
+            == "PRODUCT_IMPORT_FAILURE stage=CONVERSION type=System.IO.FileNotFoundException hresult=80070002"
+            and body[wrapper]
+            == "SDK_WRAPPER_FAILED type=System.IO.FileNotFoundException message=PRODUCT_RUNTIME_DEPENDENCY_DENIED ui=NOT_RUN",
+            "conversion",
+        )
+        # ProbeSdkProject latches sdkProbeFault. Repeated final checks can
+        # report that sticky failure before the generic dependency guard.
+        errors = [(i, x) for i, x in enumerate(body) if x.startswith("PROJECT_EXCEPTION ")]
+        final_fault = "PROJECT_EXCEPTION depth=0 type=System.IO.IOException hresult=80131620 message=SDK_WRAPPER_FINAL_DENIAL"
+        require(
+            len(errors) >= 2
+            and errors[0]
+            == (
+                wrapper + 1,
+                "PROJECT_EXCEPTION depth=0 type=System.IO.FileNotFoundException hresult=80070002 message=PRODUCT_RUNTIME_DEPENDENCY_DENIED",
+            )
+            and all(x == final_fault for _, x in errors[1:]),
+            "missing_cause",
+        )
+        require(errors[-1][0] == len(body) - 4, "final_denial")
+        require(last_cleanup == len(body) - 3, "cleanup_audit")
+    else:
+        raise Invalid("case")
+    return items[0][0], items[-1][0]
+
+
+def check_launcher(data, case):
+    require(0 < len(data) <= 131072 and data.endswith(b"\n"), "launcher")
+    lines = physical_lines(data)
+    require(
+        case in ("edit", "cvnext") and len(lines) == (4 if case == "edit" else 5), "launcher_events"
+    )
+    setup, start, *captured, end, removed = lines
+    failure = "PROJECT_FAILURE System.IO.IOException SDK_WRAPPER_FINAL_DENIAL ui=NOT_RUN"
+    require(captured == ([] if case == "edit" else [failure]), "child_output")
+    # The Windows child emits one ASCII Console.WriteLine for the selected rejection.
+    size = 0 if case == "edit" else len(failure) + 2
+    match = re.fullmatch(
+        r"LAUNCH_START pid=[1-9][0-9]* mode="
+        + MODE
+        + r" deadline-seconds=([1-9][0-9]{0,2}) capture-bytes=65536 descendants=DENIED_BY_JOB_LIMIT active-process-limit=2",
+        start,
+    )
+    require(match and int(match[1]) == (660 if case == "edit" else 45), "job")
+    result = re.fullmatch(
+        r"LAUNCH_RESULT reason=EXIT child-exit=([0-9]+) child-exit-confirmed=true captured-bytes=([0-9]{1,5}) descendants=DENIED_BY_JOB_LIMIT job-empty-except-launcher=true",
+        end,
+    )
+    require(
+        result and result[1] == ("0" if case == "edit" else "2") and result[2] == str(size),
+        "exit",
+    )
+    cleanup = re.fullmatch(
+        r"LAUNCH_PRODUCT_TEMP removed=True files=([1-9][0-9]{0,2}) directories=([1-9][0-9]{0,2}) bytes=([1-9][0-9]{0,7}) evidence=conversion-temp-evidence\.txt descendants=DENIED_BY_JOB_LIMIT",
+        removed,
+    )
+    require(
+        re.fullmatch(
+            r"LAUNCH_PRODUCT_TEMP created=True root=[A-Za-z]:\\(?:[^\\/:*?<>|\x22]+\\)+kc-[0-9a-f]{12} owner-marker=EXACT_PER_RUN cleanup=AFTER_CONFIRMED_CHILD_EXIT",
+            setup,
+        )
+        and cleanup
+        and int(cleanup[1]) <= 128
+        and int(cleanup[2]) <= 128
+        and 32 <= int(cleanup[3]) <= 64 * 1024 * 1024,
+        "cleanup",
+    )
+    return int(match[1])
+
+
+def compare(data, run_id, case):
+    require(
+        isinstance(run_id, str) and re.fullmatch("[a-f0-9]{32}", run_id) and int(run_id, 16),
+        "run_id",
+    )
+    before, after = (observation(data[phase], run_id, phase) for phase in ("before", "after"))
+    require(
+        before["captures"] is None
+        and after["captures"]
+        == {key + "_sha256": digest(data[key]) for key in ("before", "original", "launcher")},
+        "captures",
+    )
+    require(
+        all(before[k] == after[k] for k in ("binding_sha256", "windows_build", "netfx_release")),
+        "different_guest",
+    )
+    start, finish = check_host(data["original"], case)
+    deadline = check_launcher(data["launcher"], case)
+    first, last = ticks(before["started_utc"]), ticks(after["finished_utc"])
+    require(
+        first
+        <= ticks(before["finished_utc"])
+        <= start
+        <= finish
+        <= ticks(after["started_utc"])
+        <= last
+        and last - first <= 900 * 10000000
+        and finish - start <= deadline * 10000000,
+        "interval",
+    )
+    return {
+        "assessment": "LOCAL_CORRESPONDENCE_ONLY",
+        "case": case,
+        "run_id": run_id,
+        "external_isolation": "NOT_ESTABLISHED",
+        "runtime_authorized": False,
+        "receipt_sha256": {k: digest(data[k]) for k in FILES},
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("case", choices=["edit", "cvnext"])
+    parser.add_argument("run_id")
+    args = parser.parse_args()
+    try:
+        result = compare(read_inputs(), args.run_id, args.case)
+    except (OSError, ValueError, OverflowError, RecursionError):
+        print("guest_audit.inconclusive", file=sys.stderr)
+        return 2
+    print(json.dumps(result, sort_keys=True, separators=(",", ":")))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
