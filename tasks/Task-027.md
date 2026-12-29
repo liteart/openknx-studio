@@ -100,8 +100,9 @@ See [RISKS-AND-INPUTS.md](../docs/RISKS-AND-INPUTS.md). Do not guess missing app
 ### Current decision · 2026-12-29
 
 TEST-003 passed in simulation. TEST-001 and TEST-002 remain NOT RUN
-on hardware. The historical baseline and ETS firmware observation
-support preparation only. No replacement operation has been approved
+on hardware. A [single continuous hardware read](#continuous-before-on-hardware--2026-12-29)
+reproduced the earlier baseline in 12.533 seconds. The operator has
+authorized the selected target. No replacement has been approved
 by the backend or dispatched.
 
 1. Qualify the protected one-use execution host. The staged helper in
@@ -874,3 +875,43 @@ of a cross-account connection yet.
 read-only measurement of the continuous session with the expected
 historical Before digest. Simulated images and interruptions passed
 on loopback. This does not qualify device access or write timing.
+
+### Continuous Before on hardware · 2026-12-29
+
+PASS for one read-only measurement. The operator confirmed the direct
+line, exclusive commissioning and selected device. On macOS 27.2.1
+arm64 with Rust 1.99.1 and Python 3.14.6, the private wrapper checked
+the route, device profile, firmware observation, earlier sectional
+receipt and its 23 files, plan and [Task-182 reader](Task-182.md).
+Editor `c2ca15955d55c5c5ffaae03d80f5c9bcb0b363c8`, fork
+`a494c9e1d3c4fcf6ca27aa04cdf2f898380061f0` with only `dpt`.
+The product archive SHA-256 was
+`c8feaa000ca891df90b455a4ae27de9e1c0e3d3e5cf53e63cf944807f755c7e9`.
+
+From `private/evidence/task027-download-20261229/`, the historical
+invocations were `python3 -IB measure_window.py --offline` and once
+`python3 -IB measure_window.py --one-continuous-read a1dedb310dd842f2b974366e002877023cc7ed85ecd5137299e01df106b2f63f`.
+The selection has expired. Use only `python3 -IB check_one_continuous.py`
+to recheck this evidence offline. It passed the digest, chronology,
+scope, process outcome, comparison and terminal flag checks.
+
+The process ran from 14:53:35.478380 to 14:53:48.458128 UTC. In a
+single session the device returned all 76 memory reads across five
+spans of 1, 2, 3, 364 and 498 bytes. Memory reads started 2,600 ms
+after the reader started and finished at 12,491 ms. The slowest
+successful request was a property read at 186 ms. Device and gateway
+closure were confirmed at the end of the 12,533 ms measurement.
+The 868-byte sparse image matched the sectional Before digest and
+differed from the planned image. The reader made no authorization
+attempt and issued no write or restart. This observation cannot
+predict the duration of a future session or qualify the write budget.
+A fresh comparison under the execution lease remains mandatory.
+
+| Private evidence | SHA-256 |
+|---|---|
+| Wrapper | `e0985d2f4040016a55a051d04e2cf731c9b076ae0dc6ce964e964c4cc66bae54` |
+| Offline check | `8c87d28440029bd969941845596b5258a9ed0033e2f57e3deadfc406afb943ad` |
+| Reader | `47eaa31cd61f801a9541ccd2c214501a63cee47b7abe316c74cebdbe51ac02f7` |
+| `continuous-before-1/attempt.json` | `899153d1cba22e3e4710e1bfdde3a05c0d3df6797ee36dce6ebaf647334f4052` |
+| `continuous-before-1/switch-readback.jsonl` | `8e0025beb537d82eeb3ef3c094c9352c3b2ae56c7836af7497480779ad681601` |
+| `continuous-before-1/outcome.json` | `b177ce1aa49498db623ee99a24c36b32a5c0c52bc1dde4e73eefa1cb4c091183` |
