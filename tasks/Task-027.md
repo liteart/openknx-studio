@@ -759,3 +759,11 @@ plan digest are unchanged.
 offline and with a local peer at `4c2ace151572429bf589d0f1d4abef3728af6972`. Use the
 [functional procedure](../docs/POC-C-DOWNLOAD-PLAN.md#functional-switch-observation)
 for the comparison. No physical function was tested.
+
+### Time before a possible unload · 2026-12-29
+
+[Task-175](Task-175.md) passed simulated admission, loss of time during
+persistence, independent verification and expiry at terminal filing.
+The more-than-76-second minimum applies only to the local peer. Physical
+timing, access level and a current operator-approved operation remain
+unverified. The earlier sectional sample cannot establish these bounds.
