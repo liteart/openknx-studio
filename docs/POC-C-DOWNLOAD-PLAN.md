@@ -201,3 +201,17 @@ restoration or a physical effect. A surviving partial file blocks reuse.
 There is no resume path. Keep journal I/O off the async executor. A real
 dispatcher must still own the route, enforce trusted time, check cancellation
 and collect qualified evidence for the connection and each operation.
+
+## Preparing the selected writes
+
+The test adapter in `poc/product-download/plan-proof/selections.rs` takes the
+reviewed plan, supplied target and complete path capacity. It prepares 18
+load controls, one Device Control change and 20 memory writes before the
+peer can unload an object. Both request and Verify Mode response lengths
+must fit. An unexpected index invalidates the remaining sequence. The
+peer must exhaust it before basic restart.
+
+A separate check consumes each selection into the corresponding public
+knust connected attempt. Construction leaves every attempt undispatched.
+Approval, actual authorization, Verify Mode, session ownership and evidence
+of delivery must be enforced independently at execution time.

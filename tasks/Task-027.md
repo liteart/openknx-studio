@@ -258,3 +258,30 @@ closure. The run stopped before the fifth span. All 210 observed bytes
 matched their historical counterparts. This incomplete sample cannot be
 submitted to the full comparator. No write, authorization exchange, restart
 or automatic retry occurred. Physical TEST-001 and TEST-002 remain NOT RUN.
+
+### Preflight of typed write requests · 2026-12-29
+
+Editor `849184fb106100a2e6cfb62a55aab3e3323b853d`, same macOS, pinned
+Rust, local Task-165 fork and [reproduction commands](../docs/POC-C-DOWNLOAD-PLAN.md#reproduction).
+Formatting, Clippy, 87 product tests, four in-memory peer tests, the example
+preview comparison, scope and whitespace checks passed. A second private
+run with the selected inputs also passed four synthetic tests. See the
+`selections-` logs in the private Task-027 directory. Static review passed.
+
+All 39 write requests are constructed before simulated unload. The same
+selections are exercised against the independent peer and separately
+converted to typed connected attempts. Every attempt remained
+`NotDispatched`. A wrong target serial, insufficient or unknown path and
+out-of-order selection were rejected. No live credentials, application
+write, physical restart, installed service or second hardware sample were
+used. A connected dispatcher must still bind these selections to durable
+intent and actual route, time, session, authorization and mode evidence.
+
+The [MDT hardware history](https://www.mdt.de/download/MDT_CL_BE_01_Glas_Push_Button_II_Lite.pdf)
+dated 2020-12-03 identifies the housing label as a hardware revision source.
+Neither that label nor the five-byte application identifier establishes a
+current firmware version. The [technical manual v1.4](https://www.mdt.de/fileadmin/user_upload/user_upload/download/BE-GTLxxx-x1_MDT_TM_V14_DE.pdf)
+did not establish a separate firmware read for this proof. Avoid speculative
+property reads. The [KNX Association's BCU Key guidance](https://support.knx.org/hc/en-us/articles/360018474340-BCU-Key)
+describes device protection during programming. An archive password only
+opened an export. No current device access credential was established.
