@@ -47,6 +47,14 @@ pub(super) enum Rejection {
 }
 
 impl Selections {
+    // Preflight can validate the actual path without creating a write request.
+    pub(super) fn require_path(path: ManagementPathCapacity) -> Result<(), Rejection> {
+        if !path.supports_long_frames() || !path.allows_info_length(55) {
+            return Err(Rejection::Path);
+        }
+        Ok(())
+    }
+
     pub(super) fn prepare(
         reviewed: &Reviewed<'_>,
         observed: Target,
@@ -55,9 +63,7 @@ impl Selections {
         let steps = reviewed
             .simulation_steps(observed)
             .map_err(|_| Rejection::Identity)?;
-        if !path.supports_long_frames() || !path.allows_info_length(55) {
-            return Err(Rejection::Path);
-        }
+        Self::require_path(path)?;
         let target = IndividualAddress::from_raw(observed.address);
         let mut requests = VecDeque::new();
         let mut counts = [0usize; 3];

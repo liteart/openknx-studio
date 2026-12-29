@@ -152,7 +152,7 @@ def run(connected=False, *, terminal_only=False):
             raise ValueError(f"Unexpected combined lock digest {digest}")
         if connected:
             verify_connected.check_metadata(json.loads(result.stdout))
-            verify_connected.stage_input(broker)
+            verify_connected.stage_input(broker, terminal_only=terminal_only)
             if not terminal_only:
                 verify_connected.compile_peer(base)
         if terminal_only:

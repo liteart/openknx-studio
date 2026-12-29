@@ -20,6 +20,13 @@ pub const FORK_REVISION: &str = "a494c9e1d3c4fcf6ca27aa04cdf2f898380061f0";
 const APPLICATION: [u8; 5] = [0, 0x83, 0, 0x90, 0x13];
 const BLOCK: usize = 52;
 
+/// Exact device property observations for this registered profile only.
+/// The interface capacity is evaluated independently by the selected path.
+pub const PROFILE_DEVICE_CAPACITY: [u8; 2] = [0, 55];
+/// Compare the complete six bytes on each of the two Task-158 reads.
+/// The distinct ten-byte XML constant is validated by the procedure parser.
+pub const PROFILE_COMPARISON: [u8; 6] = [0, 0, 0, 0, 1, 0x2c];
+
 /// Expected offline peer. Never use a serial number as proof of a physical variant.
 #[derive(Clone, Copy, Eq, PartialEq)]
 pub struct Target {
@@ -314,14 +321,14 @@ fn assemble(
 ) -> Result<Vec<Step>, PlanError> {
     // Both PID78 observations must equal the six-byte Task-158 fixture. The XML
     // ten-byte constant is validated separately. No prefix comparison is inferred.
-    let compare = || read(0, 78, &[0, 0, 0, 0, 1, 0x2c]);
+    let compare = || read(0, 78, &PROFILE_COMPARISON);
     let mut steps = Vec::new();
     for control in CONTROLS {
         match control {
             Control::Connect => steps.extend([
                 Step::Connect,
                 Step::Descriptor(target.mask),
-                read(0, 56, &[0, 55]),
+                read(0, 56, &PROFILE_DEVICE_CAPACITY),
                 Step::AuthorizeOnce,
                 read(0, 11, &target.serial),
                 read(0, 12, &APPLICATION[..2]),

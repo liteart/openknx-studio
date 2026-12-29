@@ -217,19 +217,34 @@ fn private_directory(parent: &File, name: &str) -> Result<File, Error> {
     Ok(dir)
 }
 
-fn fresh(parent: &File) -> Result<File, Error> {
+fn execution_directory(parent: &File, names: &[&str]) -> Result<File, Error> {
     let dir = private_directory(parent, NEXT)?;
     let mut entries = rustix::fs::Dir::read_from(&dir).map_err(|_| REJECT)?;
+    let mut count = 0;
     while let Some(entry) = entries.read() {
-        if !matches!(
-            entry.map_err(|_| REJECT)?.file_name().to_bytes(),
-            b"." | b".."
-        ) {
+        let entry = entry.map_err(|_| REJECT)?;
+        let name = entry.file_name().to_bytes();
+        if matches!(name, b"." | b"..") {
+            continue;
+        }
+        if count >= names.len() || !names.iter().any(|wanted| wanted.as_bytes() == name) {
             return Err(REJECT);
         }
+        count += 1;
+    }
+    if count != names.len() {
+        return Err(REJECT);
     }
     Ok(dir)
 }
+
+fn fresh(parent: &File) -> Result<File, Error> {
+    execution_directory(parent, &[])
+}
+
+/// Holding the exclusive file through cleanup prevents an inode from being
+/// recycled and a different reservation being mistaken for our own.
+pub(crate) struct PendingSample(File);
 
 /// The predecessor identifies a single local commissioning path. Keep
 /// its shared store locked before opening even the first read session.
@@ -347,7 +362,7 @@ impl RouteLease {
         &self,
         now: u64,
         expires: u64,
-    ) -> Result<(), step_journal::JournalError> {
+    ) -> Result<PendingSample, step_journal::JournalError> {
         let limit = match self.source {
             Source::Protected { expires, .. } => expires,
             #[cfg(test)]
@@ -358,11 +373,46 @@ impl RouteLease {
         }
         self.recheck(now)
             .map_err(step_journal::JournalError::Review)?;
-        step_journal::reserve(&self.directory, SAMPLING).map(drop)
+        step_journal::reserve(&self.directory, SAMPLING).map(PendingSample)
     }
 
-    pub(crate) fn release_closed_sample(&self) -> Result<(), step_journal::JournalError> {
+    fn check_marker(&self, pending: &PendingSample) -> Result<(), Error> {
+        let file = File::from(
+            openat(
+                &self.directory,
+                SAMPLING,
+                OFlag::O_RDONLY | OFlag::O_NOFOLLOW | OFlag::O_NONBLOCK | OFlag::O_CLOEXEC,
+                Mode::empty(),
+            )
+            .map_err(|_| REJECT)?,
+        );
+        let held = pending.0.metadata().map_err(|_| REJECT)?;
+        let current = file.metadata().map_err(|_| REJECT)?;
+        if (current.dev(), current.ino()) != (held.dev(), held.ino())
+            || !current.is_file()
+            || current.nlink() != 1
+            || current.len() != 0
+            || current.uid() != nix::unistd::geteuid().as_raw()
+            || current.mode() & 0o7777 != 0o600
+        {
+            return Err(REJECT);
+        }
+        macos_config::no_granting_acl(&file).map_err(|_| REJECT)
+    }
+
+    pub(crate) fn check_sampling(&self, now: u64, pending: &PendingSample) -> Result<(), Error> {
+        self.recheck_for(now, &[SAMPLING])?;
+        self.check_marker(pending)
+    }
+
+    pub(crate) fn release_closed_sample(
+        &self,
+        pending: PendingSample,
+    ) -> Result<(), step_journal::JournalError> {
         use nix::unistd::{UnlinkatFlags, unlinkat};
+        self.check_directory(&[SAMPLING])
+            .and_then(|()| self.check_marker(&pending))
+            .map_err(step_journal::JournalError::Review)?;
         unlinkat(&self.directory, SAMPLING, UnlinkatFlags::NoRemoveDir)
             .map_err(|_| step_journal::JournalError::Persistence)?;
         self.directory
@@ -370,7 +420,21 @@ impl RouteLease {
             .map_err(|_| step_journal::JournalError::Persistence)
     }
 
+    fn check_directory(&self, names: &[&str]) -> Result<(), Error> {
+        let current = execution_directory(&self.parent, names)?;
+        let old = self.directory.metadata().map_err(|_| REJECT)?;
+        let new = current.metadata().map_err(|_| REJECT)?;
+        if (old.dev(), old.ino()) != (new.dev(), new.ino()) {
+            return Err(REJECT);
+        }
+        Ok(())
+    }
+
     fn recheck(&self, now: u64) -> Result<RootPasskeyVerifier, Error> {
+        self.recheck_for(now, &[])
+    }
+
+    fn recheck_for(&self, now: u64, names: &[&str]) -> Result<RootPasskeyVerifier, Error> {
         if now < self.acquired {
             return Err(Error::InvalidTime);
         }
@@ -380,10 +444,8 @@ impl RouteLease {
             bound.check(&self.parent)?;
         }
         let (verifier, history) = load(&self.parent, self.pins, now)?;
-        let current = fresh(&self.parent)?;
-        let old = self.directory.metadata().map_err(|_| REJECT)?;
-        let new = current.metadata().map_err(|_| REJECT)?;
-        if history != self.history || (old.dev(), old.ino()) != (new.dev(), new.ino()) {
+        self.check_directory(names)?;
+        if history != self.history {
             return Err(REJECT);
         }
         Ok(verifier)

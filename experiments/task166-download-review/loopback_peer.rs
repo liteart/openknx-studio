@@ -29,7 +29,7 @@ impl EventSink for QuietSink {
     fn emit(&self, _event: Event) {}
 }
 
-fn run(wrong_serial: bool, seed: bool) -> Result<(), &'static str> {
+fn run(wrong_serial: bool, wrong_profile: bool, seed: bool) -> Result<(), &'static str> {
     // The runner may terminate us sooner. This limit also bounds an idle
     // simulator or an abandoned runner; no device or cleanup action is implied.
     std::thread::spawn(|| {
@@ -74,6 +74,10 @@ fn run(wrong_serial: bool, seed: bool) -> Result<(), &'static str> {
     if wrong_serial {
         serial[5] ^= 1;
     }
+    let mut comparison = vec![0, 0, 0, 0, 1, 0x2c];
+    if wrong_profile {
+        comparison[5] ^= 1;
+    }
     let device = Device::from_product_with_overrides(
         TARGET,
         &product,
@@ -87,7 +91,7 @@ fn run(wrong_serial: bool, seed: bool) -> Result<(), &'static str> {
     .map_err(|_| "profile_rejected")?
     .with_property(0, 11, serial)
     .with_property(0, 56, vec![0, 55])
-    .with_property(0, 78, vec![0, 0, 0, 0, 1, 0x2c])
+    .with_property(0, 78, comparison)
     .with_property(3, 1, vec![0, 3])
     .with_property(3, 13, vec![0, 0x83, 0, 0x90, 0x13]);
     if !(1..=3).all(|object| device.load_state(object) == Some(LoadState::Loaded)) {
@@ -120,17 +124,18 @@ fn main() {
     };
     let option = args.next();
     let wrong_serial = option.as_deref() == Some(std::ffi::OsStr::new("--wrong-serial"));
+    let wrong_profile = option.as_deref() == Some(std::ffi::OsStr::new("--wrong-profile"));
     let seed = option.as_deref() == Some(std::ffi::OsStr::new("--seed-comparison"));
     if mode != "--synthetic"
-        || (option.is_some() && !wrong_serial && !seed)
+        || (option.is_some() && !wrong_serial && !wrong_profile && !seed)
         || args.next().is_some()
     {
         eprintln!(
-            "loopback_peer.arguments_rejected: Use --synthetic [--wrong-serial|--seed-comparison]."
+            "loopback_peer.arguments_rejected: Use --synthetic [--wrong-serial|--wrong-profile|--seed-comparison]."
         );
         std::process::exit(2);
     }
-    if let Err(key) = run(wrong_serial, seed) {
+    if let Err(key) = run(wrong_serial, wrong_profile, seed) {
         eprintln!("loopback_peer.{key}: The synthetic peer stopped.");
         std::process::exit(1);
     }

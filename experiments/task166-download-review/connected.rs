@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The temporary broker uses a single synchronous driver and a private,
-//! synthetic UDP route. No installed entry point or physical approval.
+//! The protected selection admits one read-only starting observation.
+//! Dispatch still accepts only synthetic journals on loopback.
+use crate::operator_connection::review_channel::device_before::SelectedBefore;
 mod selections;
 
 use super::super::successor::RouteLease;
@@ -22,8 +23,8 @@ use knust::{
     },
 };
 use knx_selected_product_parser::glass_lite_plan::{
-    Readback, ReadbackComparison, ReadbackLoadState, ReadbackOutcome, ReadbackSpan, ReadbackStage,
-    Reviewed, Step, Target,
+    PROFILE_COMPARISON, PROFILE_DEVICE_CAPACITY, Readback, ReadbackComparison, ReadbackLoadState,
+    ReadbackOutcome, ReadbackSpan, ReadbackStage, Reviewed, Step, Target,
 };
 use selections::{Connected, Selections};
 use std::{
@@ -338,8 +339,14 @@ impl Driver<'_> {
     }
 
     fn identity(&self, session: &mut ManagementSession<'_>) -> Result<(), Failure> {
-        if self.property(session, 0, 11, 6)? != self.target.serial
-            || self.property(session, 3, 1, 2)? != [0, 3]
+        if self.property(session, 0, 11, 6)? != self.target.serial {
+            return Err(Failure::Identity);
+        }
+        self.application(session)
+    }
+
+    fn application(&self, session: &mut ManagementSession<'_>) -> Result<(), Failure> {
+        if self.property(session, 3, 1, 2)? != [0, 3]
             || self.property(session, 3, 13, 5)? != self.target.application
         {
             return Err(Failure::Identity);
@@ -423,12 +430,12 @@ impl Driver<'_> {
         ))
     }
 
-    fn section(
+    fn start_read_only(
         &self,
         session: &mut ManagementSession<'_>,
         interface: CapacityObservation,
-        section: Section,
-    ) -> Result<Vec<u8>, Failure> {
+        exact_profile: bool,
+    ) -> Result<ManagementPathCapacity, Failure> {
         self.rt
             .block_on(session.connect(self.budget(LIMIT)?))
             .map_err(|_| Failure::Session)?;
@@ -436,10 +443,25 @@ impl Driver<'_> {
         {
             return Err(Failure::Identity);
         }
-        let device = CapacityObservation::from_be_bytes(&self.property(session, 0, 56, 2)?)
-            .map_err(|_| Failure::Capacity)?;
+        let capacity = self.property(session, 0, 56, 2)?;
+        if exact_profile && capacity != PROFILE_DEVICE_CAPACITY {
+            return Err(Failure::Capacity);
+        }
+        let device =
+            CapacityObservation::from_be_bytes(&capacity).map_err(|_| Failure::Capacity)?;
         let path = ManagementPathCapacity::evaluate(interface, device, RouterPath::Complete(&[]))
             .map_err(|_| Failure::Capacity)?;
+        Selections::require_path(path).map_err(|_| Failure::Capacity)?;
+        Ok(path)
+    }
+
+    fn section(
+        &self,
+        session: &mut ManagementSession<'_>,
+        interface: CapacityObservation,
+        section: Section,
+    ) -> Result<Vec<u8>, Failure> {
+        let path = self.start_read_only(session, interface, false)?;
         Selections::prepare(self.reviewed, self.target, path).map_err(|_| Failure::Capacity)?;
         self.identity(session)?;
         self.loaded(session)?;
@@ -731,7 +753,7 @@ impl StepJournal<'_> {
         // Always retire the first tunnel before independent postconditions.
         with_session(
             &mut driver,
-            self.gateway,
+            Peer::Loopback(self.gateway),
             &mut report.sessions[0],
             |driver, session, interface| {
                 let mut sequence = Sequence {
@@ -747,7 +769,7 @@ impl StepJournal<'_> {
         driver.begin_window(POSTCHECK, POST_TAIL)?;
         with_session(
             &mut driver,
-            self.gateway,
+            Peer::Loopback(self.gateway),
             &mut report.sessions[1],
             |driver, session, _| self.after(driver, session),
         )?;
@@ -897,9 +919,14 @@ fn runtime() -> Result<Runtime, Failure> {
         .map_err(|_| Failure::Runtime)
 }
 
+enum Peer<'a> {
+    Loopback(SocketAddrV4),
+    Before(&'a SelectedBefore<'a>),
+}
+
 fn with_session<T>(
     driver: &mut Driver<'_>,
-    gateway: SocketAddrV4,
+    route: Peer<'_>,
     cleanup: &mut Cleanup,
     run: impl FnOnce(
         &mut Driver<'_>,
@@ -907,16 +934,19 @@ fn with_session<T>(
         CapacityObservation,
     ) -> Result<T, Failure>,
 ) -> Result<T, Failure> {
-    if !loopback(gateway) {
-        return Err(Failure::Route);
-    }
+    let gateway = match route {
+        Peer::Loopback(gateway) if loopback(gateway) => gateway,
+        Peer::Before(selected) => selected.destination(driver.target)?,
+        _ => return Err(Failure::Route),
+    };
     let connect_limit = driver.budget(RETIRE)?;
-    let mut tunnel = Tunnel::new_udp(gateway.into());
+    let mut tunnel = Tunnel::new_udp_with_timeout(gateway.into(), connect_limit);
     let rt = &driver.rt;
     cleanup.gateway_close = Some(false);
     cleanup.device_close = None;
-    rt.block_on(async { tokio::time::timeout(connect_limit, tunnel.connect()).await })
-        .map_err(|_| Failure::Gateway)?
+    // Use the fork's bounded setup instead of dropping an in-flight
+    // connect future when an independent timeout wins a race.
+    rt.block_on(tunnel.connect())
         .map_err(|_| Failure::Gateway)?;
     // No new capacity request after a cancelled or expired preflight.
     // A session already opened still needs an independent close budget.
@@ -966,6 +996,55 @@ fn with_session<T>(
         return Err(Failure::Cleanup);
     }
     Ok(value)
+}
+
+/// The sealed selection comes from an admitted operator. This entry accepts
+/// no caller-supplied host, alternate plan, key or dispatch callback.
+pub(crate) fn continuous_before(
+    selected: &SelectedBefore<'_>,
+    last_wall: &mut Duration,
+    cleanup: &mut Cleanup,
+) -> Result<Sample, Failure> {
+    let mut driver = Driver {
+        work: None,
+        last_wall: Cell::new(*last_wall),
+        rt: runtime()?,
+        cancel: selected.cancel,
+        reviewed: &selected.reviewed,
+        target: selected.target,
+        expires: selected.expires,
+        deadline: selected.deadline,
+        last_time: last_wall.as_secs(),
+    };
+    let sample = with_session(
+        &mut driver,
+        Peer::Before(selected),
+        cleanup,
+        |driver, session, interface| {
+            driver.start_read_only(session, interface, true)?;
+            // The same accessible profile as the Task-182 measurement.
+            // No credential or executable step list is available in this path.
+            if driver.property(session, 0, 11, 6)? != driver.target.serial
+                || driver.property(session, 0, 12, 2)? != driver.target.application[..2]
+                || driver.property(session, 0, 78, 6)? != PROFILE_COMPARISON
+                || driver.property(session, 0, 78, 6)? != PROFILE_COMPARISON
+            {
+                return Err(Failure::Identity);
+            }
+            driver.application(session)?;
+            driver.sample(session)
+        },
+    )?;
+    driver.ready()?;
+    *last_wall = driver.last_wall.get();
+    if sample
+        .compare(driver.reviewed, ReadbackStage::Before)?
+        .outcome
+        != ReadbackOutcome::DifferentBefore
+    {
+        return Err(Failure::Changed);
+    }
+    Ok(sample)
 }
 
 /// Five private owned spans returned only after complete checks and cleanup.
@@ -1032,7 +1111,7 @@ impl RouteLease {
             last_time: now(),
         };
         driver.ready()?;
-        self.reserve_sample(now(), expires)?;
+        let pending = self.reserve_sample(now(), expires)?;
         let mut index = 0;
         let result = assemble_sections(target, |section| {
             let entry = report.sections.get_mut(index).ok_or(Failure::Selection)?;
@@ -1040,7 +1119,7 @@ impl RouteLease {
             entry.section = Some(section);
             let result = with_session(
                 &mut driver,
-                gateway,
+                Peer::Loopback(gateway),
                 &mut entry.cleanup,
                 |driver, session, interface| driver.section(session, interface, section),
             )
@@ -1052,7 +1131,7 @@ impl RouteLease {
             result
         });
         if report.closure_known() {
-            self.release_closed_sample()?;
+            self.release_closed_sample(pending)?;
         }
         let sample = result?;
         driver.ready()?;

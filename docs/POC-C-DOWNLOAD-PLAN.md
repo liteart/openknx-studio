@@ -943,6 +943,49 @@ result is a deployment receipt, write timing qualification or evidence
 of access level. A physical measurement and an owned peer result must
 be recorded separately.
 
+## Continuous observation under the operator lock
+
+[Task-185](../tasks/Task-185.md) adds a read-only preparation step to
+the temporary broker. The original one-use endpoint passes its accepted
+operator, route lease, prepared selection, cancellation flag and latest
+precise wall-clock reading together. Only the endpoint can construct
+this admission in a non-test build. The handler accepts no route or
+plan from the browser. It requires the physical purpose, the locked
+private IPv4 gateway at port 3671 and the same individual and direct
+line. The test build substitutes only a local IPv4 loopback peer.
+
+Before contact the operator must still be waiting for the first reply.
+An expired or cancelled request, backwards clock, EOF, unexpected
+input or changed protected material prevents preparation. Reserve and
+sync `sampling.pending` under the original lock. After both syncs
+repeat the protected input checks and require precisely the held
+marker in the same private directory before opening the tunnel.
+Check the file identity, link count, owner, permissions, ACL and
+empty contents again before removing it. A changed marker, unexpected
+entry or uncertain close stops normal cleanup of the fence. This
+assumes the exclusive lock is respected by other privileged processes.
+Record the elapsed milliseconds and both closure
+observations separately from the primary result. The read window is
+capped at 90 seconds under the earlier operator and selection limits.
+Cleanup retains its separate limits.
+
+The session checks the descriptor, Device Control, exact PID56 value
+and complete path capacity. It compares the serial, manufacturer,
+both PID78 values, object 3 type and application. Repeat the device
+and application identity and check all three load states immediately
+before the 76 memory reads. The compiler and the reader use the same
+profile constants. No authorization or write request is prepared.
+Only complete, different data with confirmed cleanup can proceed.
+Recheck the protected inputs and original clocks, reproduce the exact
+proposal and retain the lock, operator and five spans together.
+
+The returned value is an in-memory input for the later ceremony.
+Dropping it abandons the connection. The preparation itself issues no
+challenge and confers no execution permission. A later dispatcher must
+check the complete Before again in its own session before unloading.
+The local test uses a disposable socket and a simulated identity.
+No installed listener or hardware invocation is added here.
+
 ## Independent image readback
 
 [Task-180](../tasks/Task-180.md) covers one independent observation after

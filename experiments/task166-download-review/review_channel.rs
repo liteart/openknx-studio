@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! One private application review on an already accepted operator socket.
 //! No listener, plan selection, enrollment or installed execution path.
+pub(crate) mod device_before;
 use super::{
     Error, ExpectedOperator, MAX_FRAME, SESSION_TIMEOUT, getegid, geteuid, now, read_exact,
     remaining, require_operator_peer, unique_json, write_reply,
@@ -24,7 +25,7 @@ use std::{
         Arc,
         atomic::{AtomicBool, Ordering},
     },
-    time::{Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 pub(crate) struct Operator {
@@ -277,16 +278,35 @@ pub(crate) struct HandlerReport {
     pub(crate) dispatch: Option<DispatchReport>,
 }
 
-/// Already admitted operator, exact protected material and the held route
-/// lease. Consumed by one loopback-only rehearsal, with no reopening API.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct BeforeReport {
+    pub(crate) cleanup: crate::root_passkey::replacement::step_journal::connected::Cleanup,
+    pub(crate) elapsed_ms: Option<u64>,
+}
+
+/// The operator, qualified selection and original route lock move together.
+/// Only the endpoint can construct the production admission.
 pub(crate) struct Handler {
     operator: Operator,
     lease: RouteLease,
     material: Prepared,
     cancellation: Cancellation,
+    last_wall: Duration,
 }
 
 impl Handler {
+    pub(crate) fn admitted(admission: crate::macos_service::review_endpoint::Admission) -> Self {
+        let (operator, lease, material, cancellation, last_wall) = admission.into_parts();
+        Self {
+            operator,
+            lease,
+            material,
+            cancellation,
+            last_wall,
+        }
+    }
+
+    #[cfg(test)]
     pub(crate) fn new(
         operator: Operator,
         lease: RouteLease,
@@ -298,6 +318,7 @@ impl Handler {
             lease,
             material,
             cancellation,
+            last_wall: Duration::ZERO,
         }
     }
 
@@ -322,6 +343,7 @@ impl Handler {
             lease,
             material,
             cancellation,
+            last_wall: _,
         } = self;
         let deadline = operator.deadline;
         if cancellation.cancelled() {

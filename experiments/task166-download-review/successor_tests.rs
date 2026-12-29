@@ -525,8 +525,56 @@ fn abandoned_sample_blocks_successor_even_after_unlock() {
     fixture.unchanged();
 }
 
+#[test]
+fn sampling_rechecks_protected_material_after_sync_and_releases_only_its_own_marker() {
+    use super::replacement::successor::RouteLease;
+    use std::{fs, os::unix::fs::OpenOptionsExt};
+    for case in ["changed", "swapped", "extra", "nonempty", "linked"] {
+        let fixture = SuccessorFixture::new();
+        let selected = selected_input(&fixture, &replacement(3));
+        stage_selection(&fixture, &serde_json::to_vec(&selected).unwrap());
+        let lease = RouteLease::selected_fixture(&fixture.parent, 100).unwrap();
+        let pending = lease.reserve_sample(101, 150).unwrap();
+        lease.check_sampling(102, &pending).unwrap();
+        let parent = fixture.directory.path();
+        let directory = parent.join("replacement-execution");
+        let marker = directory.join("sampling.pending");
+        match case {
+            "changed" => fs::write(parent.join("replacement-material.json"), b"changed").unwrap(),
+            "swapped" => {
+                fs::rename(&marker, parent.join("retained-marker")).unwrap();
+                fs::OpenOptions::new()
+                    .create_new(true)
+                    .write(true)
+                    .mode(0o600)
+                    .open(&marker)
+                    .unwrap();
+            }
+            "extra" => fs::write(directory.join("extra"), b"").unwrap(),
+            "nonempty" => fs::write(&marker, b"unexpected").unwrap(),
+            "linked" => fs::hard_link(&marker, parent.join("link")).unwrap(),
+            _ => unreachable!(),
+        }
+        assert!(lease.check_sampling(102, &pending).is_err());
+        if case == "changed" {
+            lease.release_closed_sample(pending).unwrap();
+            assert!(!marker.exists());
+        } else {
+            assert!(lease.release_closed_sample(pending).is_err());
+            assert!(marker.exists());
+        }
+    }
+}
+
 fn selected_input(fixture: &SuccessorFixture, proposal: &DownloadProposal) -> serde_json::Value {
-    let material = input_bytes();
+    selected_input_with_material(fixture, proposal, input_bytes())
+}
+
+fn selected_input_with_material(
+    fixture: &SuccessorFixture,
+    proposal: &DownloadProposal,
+    material: Vec<u8>,
+) -> serde_json::Value {
     stage_material(fixture, &material);
     let raw = std::fs::read(fixture.directory.path().join("write-plan.json")).unwrap();
     serde_json::json!({
@@ -607,8 +655,9 @@ fn protected_selection_rejects_missing_malformed_mismatched_and_stale_inputs() {
     assert!(acquire(150).is_err());
     assert!(acquire(100).unwrap().reserve_sample(101, 151).is_err());
     let lease = acquire(100).unwrap();
-    lease.reserve_sample(101, 150).unwrap();
-    lease.release_closed_sample().unwrap();
+    let pending = lease.reserve_sample(101, 150).unwrap();
+    lease.check_sampling(101, &pending).unwrap();
+    lease.release_closed_sample(pending).unwrap();
     drop(lease);
     assert!(
         acquire(100)

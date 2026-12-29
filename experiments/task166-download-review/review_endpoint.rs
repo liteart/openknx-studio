@@ -30,6 +30,16 @@ pub(crate) enum Error {
     Admission(crate::operator_connection::Error),
 }
 
+/// Unforgeable outside this module. The final clock sample follows the
+/// second policy and socket check under the same lease.
+pub(crate) struct Admission(Operator, RouteLease, Prepared, Cancellation, Duration);
+
+impl Admission {
+    pub(crate) fn into_parts(self) -> (Operator, RouteLease, Prepared, Cancellation, Duration) {
+        (self.0, self.1, self.2, self.3, self.4)
+    }
+}
+
 pub(crate) struct Endpoint {
     listener: Option<UnixListener>,
     directory: File,
@@ -338,11 +348,12 @@ impl Endpoint {
             operator.interrupt_receipt = self.interrupt_receipt;
             operator
         };
-        Ok(Handler::new(
+        Ok(Handler::admitted(Admission(
             operator,
             self.lease,
             self.prepared,
             self.cancellation,
-        ))
+            self.last_wall,
+        )))
     }
 }
