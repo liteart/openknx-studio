@@ -139,3 +139,27 @@ The current synthetic plan has SHA-256
 Only the fork revision changed in the preview. The old digest fails review.
 The in-memory peer still exercises the codecs directly. The connected
 dispatch tests run separately in the fork with a synthetic UDP peer.
+
+## Review of a temporary replacement
+
+For an existing working switch, call `Reviewed::propose_replacement`
+with a `ProposalScope`, a complete `Readback` and the current UTC epoch
+second. The PoC accepts a direct line, an IPv4 gateway endpoint and a
+different starting image with all three objects Loaded. Initial commissioning
+of an unloaded device is outside this particular replacement workflow.
+
+The private record includes the exact preview and digest, gateway, route,
+physical and group addresses, model, operation ID, expiry, before and
+planned image digests, and hashes of the affected functions and recovery
+records. The caller must supply and verify those records and show their
+contents to the operator. A nonzero hash alone does not establish either
+record's validity. The temporary toggle replaces the existing bindings and
+receives no feedback. Manual ETS recovery is separate from execution.
+
+`DownloadProposal::recheck` reconstructs the record, rejects expiry and
+requires byte-for-byte equality. Use an independently trusted clock and
+new observations. The comparison cannot establish freshness or authenticate
+the operator. The proposal is private review material. It cannot initiate
+a session, approve a write, consume an assertion or replace a durable
+journal. The protected service still needs to enforce those operations
+and to qualify the actual route immediately before dispatch.

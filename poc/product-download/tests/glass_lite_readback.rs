@@ -112,6 +112,20 @@ fn registered_readback_requires_complete_exact_identity_states_and_sparse_spans(
         ReadbackOutcome::AlreadyMatchingBefore
     );
 
+    use knx_selected_product_parser::glass_lite_plan::{ProposalError, ProposalScope};
+    let scope = ProposalScope {
+        operation_id: [1; 16],
+        gateway: "192.0.2.10:3671".parse().unwrap(),
+        direct_line_confirmed: true,
+        effects_record_sha256: [2; 32],
+        recovery_record_sha256: [3; 32],
+        expires_at_utc_seconds: 200,
+    };
+    assert!(matches!(
+        reviewed.propose_replacement(scope, &observation, 100),
+        Err(ProposalError::AlreadyMatching)
+    ));
+
     for changed in [
         Target {
             address: 0x1102,

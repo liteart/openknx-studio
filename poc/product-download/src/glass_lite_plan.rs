@@ -1,4 +1,6 @@
 //! Pure, offline Glass Lite plan. No connection, credential or execution capability.
+mod proposal;
+pub use proposal::{DownloadProposal, ProposalError, ProposalScope};
 mod readback;
 pub use readback::{
     Readback, ReadbackComparison, ReadbackError, ReadbackLoadState, ReadbackMismatch,
@@ -154,6 +156,7 @@ pub enum Step {
 
 pub struct Plan {
     target: Target,
+    group: knust::protocol::GroupAddress,
     steps: Vec<Step>,
     preview: String,
     digest: String,
@@ -241,6 +244,7 @@ pub fn build(
     check(cancel)?;
     Ok(Plan {
         target,
+        group: binding.group_address,
         steps,
         preview,
         digest,

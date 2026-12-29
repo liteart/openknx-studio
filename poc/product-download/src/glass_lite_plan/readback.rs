@@ -271,6 +271,7 @@ mod tests {
         }
         let plan = super::super::Plan {
             target,
+            group: knust::protocol::GroupAddress::try_new(1, 2, 3).unwrap(),
             steps,
             preview: String::new(),
             digest: "synthetic".into(),
