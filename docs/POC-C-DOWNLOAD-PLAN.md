@@ -503,6 +503,35 @@ Only a complete different starting image with confirmed cleanup can return
 to the caller for review. The store lock continues through the challenge,
 dispatch and final cleanup. Separate tools on the bus remain independent.
 
+[Task-171](../tasks/Task-171.md) divides the five spans into 1, 1, 1,
+4 and 6 sections respectively. Each section is at most 96 bytes and
+uses a separate tunnel and management session. Each repeats descriptor,
+path capacity, clear Device Control, serial, application and loaded-state
+checks. Only the expected address and length may advance a section.
+Every attempted section retains its primary failure and both closure
+observations in a fixed in-memory report. The fence covers the whole
+sequence. There is no saved cursor or retry.
+
+One 90-second monotonic limit and the earlier selection expiry constrain
+the preflight. Gateway setup, capacity and device requests share this
+budget. Cleanup remains separately bounded after cancellation or expiry.
+The physical observation used the same span boundaries with different
+checks and pacing. It measured neither this implementation's timing nor
+the reliability of the longer in-session comparison. The result is
+sequential and cannot establish atomicity.
+
+### Independent peer baseline
+
+The registered product application member has no `CompareMem` element.
+For this mask the pinned peer seeds System 7 memory from those comparisons
+(`src/device/build.rs`, `build_system7`). Unwritten cells read as zero
+(`src/device/memory.rs`, `Memory::read`). The mapped load-state status
+area is outside the five spans. The complete rehearsal therefore pins
+868 zero bytes before opening the first tunnel. A successful comparison
+with this synthetic baseline is not evidence about a physical device.
+
+### Dispatch and independent check
+
 During dispatch the driver checks identity before a single synthetic authorization, reads
 all five spans and compares the starting digest before unload. A separate
 PID14 read must confirm Verify Mode before the first memory write. After

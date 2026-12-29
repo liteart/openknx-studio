@@ -142,7 +142,8 @@ def run(connected=False):
         cargo("build", "--locked", "--offline", "--lib", "--bin", "task169-replacement-review")
         cargo("clippy", "--locked", "--offline", "--lib", "--tests", "--bin", "task169-replacement-review", "--", "-D", "warnings")
         cargo("test", "--locked", "--offline", "--lib", "--", "--show-output", "root_passkey::tests::", "assertion_store::tests::",
-              "root_passkey::replacement::step_journal::tests::")
+              "root_passkey::replacement::step_journal::tests::",
+              "root_passkey::replacement::step_journal::connected::sampling_tests::")
         cargo("test", "--locked", "--offline", "--lib", "operator_browser::review_browser::", "--", "--show-output")
 
 

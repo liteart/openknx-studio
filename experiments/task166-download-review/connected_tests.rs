@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Only in the isolated development build. The peer is a separate executable.
 use super::replacement::{
-    step_journal::connected::{Cleanup as LinkCleanup, Failure as LinkFailure},
+    step_journal::connected::{Failure as LinkFailure, SamplingReport},
     successor::RouteLease,
 };
 use std::io::{BufRead as _, Read as _};
@@ -65,16 +65,56 @@ fn connected_peer_runs_only_on_loopback() {
                 .as_secs()
         };
         let mut fixture = SuccessorFixture::on_route(scope.gateway);
-        let lease = RouteLease::synthetic(&fixture.parent, fixture.pins, clock()).unwrap();
-        assert!(crate::enrollment_store::exclusive_store_lock(&fixture.parent).is_err());
         scope.expires_at_utc_seconds = clock() + 90;
-        let mut approve = |lease: RouteLease, before: Readback<'_>| {
+        let (lease, material) = if mode == "complete" {
+            // The independently inspected peer starts every selected cell at
+            // zero. Pin this known synthetic baseline before taking a sample.
+            let mut spans = replacement_start().spans.to_vec();
+            spans[0].data = &[0];
+            let expected = Readback {
+                spans: &spans,
+                ..replacement_start()
+            };
             let proposal = reviewed
-                .propose_replacement(scope, &before, clock())
+                .propose_replacement(scope, &expected, clock())
                 .unwrap();
+            let selection = selected_input(&fixture, &proposal);
+            stage_selection(&fixture, &serde_json::to_vec(&selection).unwrap());
+            let (lease, material) =
+                RouteLease::prepared_fixture(&fixture.parent, clock(), &AtomicBool::new(false))
+                    .unwrap();
+            (lease, Some(material))
+        } else {
+            (
+                RouteLease::synthetic(&fixture.parent, fixture.pins, clock()).unwrap(),
+                None,
+            )
+        };
+        let reviewed = material.as_ref().map_or_else(
+            || plan.review(plan.digest()).unwrap(),
+            |material| material.reviewed().unwrap(),
+        );
+        let scope = material.as_ref().map_or(scope, |material| material.scope());
+        let target = material
+            .as_ref()
+            .map_or(REPLACEMENT_TARGET, |material| material.target());
+        assert!(crate::enrollment_store::exclusive_store_lock(&fixture.parent).is_err());
+        let mut approve = |lease: RouteLease, before: Readback<'_>| {
+            let proposal = material.as_ref().map_or_else(
+                || {
+                    reviewed
+                        .propose_replacement(scope, &before, clock())
+                        .unwrap()
+                },
+                |material| material.proposal(&before, clock()).unwrap(),
+            );
+            let review = material.as_ref().map_or_else(
+                || test_review(&proposal),
+                |material| material.review(&proposal).unwrap(),
+            );
             let journal = channel_review(
                 lease,
-                &proposal,
+                review,
                 &reviewed,
                 scope,
                 &before,
@@ -87,16 +127,16 @@ fn connected_peer_runs_only_on_loopback() {
             // separate serial check directly before authorization.
             approve(lease, replacement_start())
         } else {
-            let mut cleanup = LinkCleanup::default();
+            let mut report = SamplingReport::default();
             let sampled = lease.sample_loopback(
                 &reviewed,
-                REPLACEMENT_TARGET,
+                target,
                 &AtomicBool::new(false),
                 scope.expires_at_utc_seconds,
-                &mut cleanup,
+                &mut report,
             );
-            assert_eq!(cleanup.device_close, Some(true));
-            assert_eq!(cleanup.gateway_close, Some(true));
+            assert_eq!(report.sections[0].cleanup.device_close, Some(true));
+            assert_eq!(report.sections[0].cleanup.gateway_close, Some(true));
             if mode == "wrong_preflight" {
                 assert!(matches!(sampled, Err(LinkFailure::Identity)));
                 assert_eq!(
@@ -113,8 +153,25 @@ fn connected_peer_runs_only_on_loopback() {
                 continue;
             }
             let (lease, sample) = sampled.unwrap();
+            assert!(
+                report
+                    .sections
+                    .iter()
+                    .all(|section| section.section.is_some()
+                        && section.failure.is_none()
+                        && section.cleanup.device_close == Some(true)
+                        && section.cleanup.gateway_close == Some(true))
+            );
             assert!(crate::enrollment_store::exclusive_store_lock(&fixture.parent).is_err());
             sample.with_readback(|before| {
+                if mode == "complete" {
+                    assert!(
+                        before
+                            .spans
+                            .iter()
+                            .all(|span| span.data.iter().all(|byte| *byte == 0))
+                    );
+                }
                 if mode == "changed_before" {
                     // Alter only the last reviewed byte as a negative test.
                     let mut spans = before.spans.to_vec();
@@ -256,7 +313,7 @@ fn connected_sample_refuses_bad_route_cancel_and_expiry_before_connecting() {
         };
         let fixture = SuccessorFixture::on_route(gateway);
         let lease = RouteLease::synthetic(&fixture.parent, fixture.pins, 100).unwrap();
-        let mut cleanup = LinkCleanup::default();
+        let mut report = SamplingReport::default();
         let mut target = REPLACEMENT_TARGET;
         if case == "address" {
             target.address ^= 1;
@@ -266,10 +323,10 @@ fn connected_sample_refuses_bad_route_cancel_and_expiry_before_connecting() {
             target,
             &std::sync::atomic::AtomicBool::new(case == "cancel"),
             if case == "expired" { 1 } else { u64::MAX },
-            &mut cleanup,
+            &mut report,
         );
         assert_eq!(result.err(), Some(expected));
-        assert_eq!(cleanup, LinkCleanup::default());
+        assert_eq!(report, SamplingReport::default());
         assert!(crate::enrollment_store::exclusive_store_lock(&fixture.parent).is_ok());
         fixture.unchanged();
     }
@@ -285,19 +342,25 @@ fn lost_gateway_reply_blocks_reacquisition_after_sample() {
     let acquire = || RouteLease::synthetic(&fixture.parent, fixture.pins, 100);
     let plan = replacement_plan(3);
     let reviewed = plan.review(plan.digest()).unwrap();
-    let mut cleanup = LinkCleanup::default();
+    let mut report = SamplingReport::default();
     let result = acquire().unwrap().sample_loopback(
         &reviewed,
         REPLACEMENT_TARGET,
         &std::sync::atomic::AtomicBool::new(false),
         u64::MAX,
-        &mut cleanup,
+        &mut report,
     );
     assert_eq!(result.err(), Some(LinkFailure::Gateway));
     sink.set_nonblocking(true).unwrap();
     assert!(sink.recv(&mut [0; 128]).unwrap() > 0);
-    assert_eq!(cleanup.gateway_close, Some(false));
-    assert_eq!(cleanup.device_close, None);
+    assert_eq!(report.sections[0].cleanup.gateway_close, Some(false));
+    assert_eq!(report.sections[0].cleanup.device_close, None);
+    assert_eq!(report.sections[0].failure, Some("download_link.gateway"));
+    assert!(
+        report.sections[1..]
+            .iter()
+            .all(|section| section.section.is_none())
+    );
     assert!(crate::enrollment_store::exclusive_store_lock(&fixture.parent).is_ok());
     assert!(acquire().is_err());
     let next = fixture.directory.path().join("replacement-execution");
@@ -372,7 +435,7 @@ fn replacement_channel_refuses_ordinary_service_wrong_peer_and_bad_begin() {
 
 fn channel_review<'p>(
     lease: RouteLease,
-    proposal: &DownloadProposal,
+    review: knx_selected_product_parser::glass_lite_plan::OperatorReview<'_>,
     reviewed: &knx_selected_product_parser::glass_lite_plan::Reviewed<'p>,
     scope: ProposalScope,
     before: &Readback<'_>,
@@ -391,7 +454,7 @@ fn channel_review<'p>(
         });
         let operator = Operator::synthetic(server, &review_policy()).unwrap();
         let journal = operator
-            .review(lease, test_review(proposal), reviewed, scope, before)
+            .review(lease, review, reviewed, scope, before)
             .unwrap();
         page.join().unwrap();
         journal
@@ -474,4 +537,37 @@ fn replacement_channel_consumes_lost_receipt_and_rejects_trailing_submission() {
         }
         fixture.unchanged();
     }
+}
+
+#[test]
+fn sampling_deadline_also_bounds_gateway_setup_and_keeps_uncertain_route_fenced() {
+    use std::sync::atomic::AtomicBool;
+    let plan = replacement_plan(3);
+    let reviewed = plan.review(plan.digest()).unwrap();
+    // A local sink observes the attempt but cannot confirm a gateway close.
+    let sink = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    let std::net::SocketAddr::V4(gateway) = sink.local_addr().unwrap() else {
+        unreachable!()
+    };
+    let fixture = SuccessorFixture::on_route(gateway);
+    let acquire = || RouteLease::synthetic(&fixture.parent, fixture.pins, 100);
+    let lease = acquire().unwrap();
+    let mut report = SamplingReport::default();
+    let started = Instant::now();
+    let result = lease.sample_loopback(
+        &reviewed,
+        REPLACEMENT_TARGET,
+        &AtomicBool::new(false),
+        review_clock() + 2,
+        &mut report,
+    );
+    assert!(matches!(result, Err(LinkFailure::Gateway)));
+    assert!(started.elapsed() < Duration::from_secs(6));
+    assert!(report.sections[1..].iter().all(|s| s.section.is_none()));
+    assert_eq!(report.sections[0].cleanup.gateway_close, Some(false));
+    assert_eq!(report.sections[0].failure, Some("download_link.gateway"));
+    sink.set_nonblocking(true).unwrap();
+    assert!(sink.recv(&mut [0; 128]).unwrap() > 0);
+    assert!(acquire().is_err());
+    fixture.unchanged();
 }

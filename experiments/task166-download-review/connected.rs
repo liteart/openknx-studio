@@ -43,6 +43,95 @@ const SPANS: [(u16, usize); 5] = [
     (0x4400, 364),
     (0x456c, 498),
 ];
+const SECTION_COUNT: usize = 13;
+const SECTION_BYTES: usize = 96;
+
+#[derive(Clone, Copy)]
+enum Phase {
+    Dispatch,
+    Sampling,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Section {
+    pub(crate) span: usize,
+    pub(crate) address: u16,
+    pub(crate) length: usize,
+}
+
+fn section_schedule() -> Result<[Section; SECTION_COUNT], Failure> {
+    let mut sections = [Section::default(); SECTION_COUNT];
+    let mut index = 0;
+    for (span, (base, length)) in SPANS.into_iter().enumerate() {
+        let mut offset = 0;
+        while offset < length {
+            let slot = sections.get_mut(index).ok_or(Failure::Selection)?;
+            let size = (length - offset).min(SECTION_BYTES);
+            *slot = Section {
+                span,
+                address: base.checked_add(offset as u16).ok_or(Failure::Selection)?,
+                length: size,
+            };
+            offset += size;
+            index += 1;
+        }
+    }
+    if index != SECTION_COUNT {
+        return Err(Failure::Selection);
+    }
+    Ok(sections)
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct SectionReport {
+    pub(crate) section: Option<Section>,
+    pub(crate) cleanup: Cleanup,
+    pub(crate) failure: Option<&'static str>,
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct SamplingReport {
+    pub(crate) sections: [SectionReport; SECTION_COUNT],
+}
+
+impl SamplingReport {
+    fn closure_known(&self) -> bool {
+        self.sections.iter().all(|section| {
+            section.cleanup.device_close != Some(false)
+                && section.cleanup.gateway_close != Some(false)
+        })
+    }
+}
+
+// Accept exactly the next scheduled section. Neither partial vectors nor a
+// resumable cursor escape this function on any error.
+fn assemble_sections(
+    target: Target,
+    mut read: impl FnMut(Section) -> Result<(Section, Vec<u8>), Failure>,
+) -> Result<Sample, Failure> {
+    let mut data: [Vec<u8>; 5] = Default::default();
+    for expected in section_schedule()? {
+        let (observed, bytes) = read(expected)?;
+        if observed != expected
+            || bytes.len() != expected.length
+            || SPANS[expected.span]
+                .0
+                .checked_add(data[expected.span].len() as u16)
+                != Some(expected.address)
+        {
+            return Err(Failure::Readback);
+        }
+        data[expected.span].extend_from_slice(&bytes);
+    }
+    if data
+        .iter()
+        .zip(SPANS)
+        .any(|(bytes, (_, length))| bytes.len() != length)
+    {
+        return Err(Failure::Readback);
+    }
+    Ok(Sample { target, data })
+}
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Failure {
@@ -115,6 +204,7 @@ fn now() -> u64 {
 }
 
 struct Driver<'a> {
+    phase: Phase,
     rt: Runtime,
     cancel: &'a AtomicBool,
     reviewed: &'a Reviewed<'a>,
@@ -136,6 +226,29 @@ impl Driver<'_> {
         Ok(())
     }
 
+    fn budget(&self, limit: Duration) -> Result<Duration, Failure> {
+        self.ready()?;
+        if matches!(self.phase, Phase::Dispatch) {
+            return Ok(limit);
+        }
+        let wall = Duration::from_secs(self.expires)
+            .checked_sub(
+                SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .map_err(|_| Failure::Expired)?,
+            )
+            .ok_or(Failure::Expired)?;
+        let monotonic = self
+            .deadline
+            .checked_duration_since(Instant::now())
+            .ok_or(Failure::Expired)?;
+        let budget = limit.min(wall).min(monotonic);
+        if budget.is_zero() {
+            return Err(Failure::Expired);
+        }
+        Ok(budget)
+    }
+
     fn property(
         &self,
         session: &mut ManagementSession<'_>,
@@ -143,12 +256,12 @@ impl Driver<'_> {
         pid: u8,
         size: u16,
     ) -> Result<Vec<u8>, Failure> {
-        self.ready()?;
+        let limit = self.budget(LIMIT)?;
         let request =
             PropertyValueRead::new(object, pid, 1, 1, size).map_err(|_| Failure::Selection)?;
         self.rt
-            .block_on(session.read_property(request, LIMIT))
-            .map(|v| v.data)
+            .block_on(session.read_property(request, limit))
+            .map(|value| value.data)
             .map_err(|_| Failure::Exchange)
     }
 
@@ -162,6 +275,48 @@ impl Driver<'_> {
         Ok(())
     }
 
+    fn loaded(&self, session: &mut ManagementSession<'_>) -> Result<(), Failure> {
+        for object in 1..=3 {
+            let limit = self.budget(LIMIT)?;
+            let request = LoadStateRead::new(object).map_err(|_| Failure::Selection)?;
+            if self
+                .rt
+                .block_on(session.read_load_state(request, limit))
+                .map_err(|_| Failure::LoadState)?
+                != LoadState::Loaded
+            {
+                return Err(Failure::LoadState);
+            }
+        }
+        Ok(())
+    }
+
+    fn memory(
+        &self,
+        session: &mut ManagementSession<'_>,
+        base: u16,
+        length: usize,
+    ) -> Result<Vec<u8>, Failure> {
+        let mut bytes = Vec::with_capacity(length);
+        while bytes.len() < length {
+            let limit = self.budget(LIMIT)?;
+            let address = base
+                .checked_add(bytes.len() as u16)
+                .ok_or(Failure::Selection)?;
+            let count = (length - bytes.len()).min(12);
+            let request = MemoryRead::new(address, count as u8).map_err(|_| Failure::Selection)?;
+            let value = self
+                .rt
+                .block_on(session.read_memory(request, limit))
+                .map_err(|_| Failure::Readback)?;
+            if value.address != address || value.data.len() != count {
+                return Err(Failure::Readback);
+            }
+            bytes.extend_from_slice(&value.data);
+        }
+        Ok(bytes)
+    }
+
     fn snapshot(
         &self,
         session: &mut ManagementSession<'_>,
@@ -172,38 +327,10 @@ impl Driver<'_> {
 
     fn sample(&self, session: &mut ManagementSession<'_>) -> Result<Sample, Failure> {
         self.identity(session)?;
-        for object in 1..=3 {
-            self.ready()?;
-            let request = LoadStateRead::new(object).map_err(|_| Failure::Selection)?;
-            if self
-                .rt
-                .block_on(session.read_load_state(request, LIMIT))
-                .map_err(|_| Failure::LoadState)?
-                != LoadState::Loaded
-            {
-                return Err(Failure::LoadState);
-            }
-        }
+        self.loaded(session)?;
         let mut data: [Vec<u8>; 5] = Default::default();
-        for (slot, (base, len)) in data.iter_mut().zip(SPANS) {
-            let mut bytes = Vec::with_capacity(len);
-            while bytes.len() < len {
-                self.ready()?;
-                let address = base
-                    .checked_add(bytes.len() as u16)
-                    .ok_or(Failure::Selection)?;
-                let length = (len - bytes.len()).min(12);
-                let req = MemoryRead::new(address, length as u8).map_err(|_| Failure::Selection)?;
-                let value = self
-                    .rt
-                    .block_on(session.read_memory(req, LIMIT))
-                    .map_err(|_| Failure::Readback)?;
-                if value.address != address || value.data.len() != length {
-                    return Err(Failure::Readback);
-                }
-                bytes.extend_from_slice(&value.data);
-            }
-            *slot = bytes;
+        for (slot, (base, length)) in data.iter_mut().zip(SPANS) {
+            *slot = self.memory(session, base, length)?;
         }
         Ok(Sample {
             target: self.target,
@@ -212,10 +339,9 @@ impl Driver<'_> {
     }
 
     fn descriptor(&self, session: &mut ManagementSession<'_>) -> Result<u16, Failure> {
-        self.ready()?;
         let value = self
             .rt
-            .block_on(session.read_descriptor(LIMIT))
+            .block_on(session.read_descriptor(self.budget(LIMIT)?))
             .map_err(|_| Failure::Identity)?;
         if value.descriptor != 0 {
             return Err(Failure::Identity);
@@ -223,6 +349,29 @@ impl Driver<'_> {
         Ok(u16::from_be_bytes(
             value.data.try_into().map_err(|_| Failure::Identity)?,
         ))
+    }
+
+    fn section(
+        &self,
+        session: &mut ManagementSession<'_>,
+        interface: CapacityObservation,
+        section: Section,
+    ) -> Result<Vec<u8>, Failure> {
+        self.rt
+            .block_on(session.connect(self.budget(LIMIT)?))
+            .map_err(|_| Failure::Session)?;
+        if self.descriptor(session)? != self.target.mask || self.property(session, 0, 14, 1)? != [0]
+        {
+            return Err(Failure::Identity);
+        }
+        let device = CapacityObservation::from_be_bytes(&self.property(session, 0, 56, 2)?)
+            .map_err(|_| Failure::Capacity)?;
+        let path = ManagementPathCapacity::evaluate(interface, device, RouterPath::Complete(&[]))
+            .map_err(|_| Failure::Capacity)?;
+        Selections::prepare(self.reviewed, self.target, path).map_err(|_| Failure::Capacity)?;
+        self.identity(session)?;
+        self.loaded(session)?;
+        self.memory(session, section.address, section.length)
     }
 
     fn exchange<'b>(
@@ -438,6 +587,7 @@ impl StepJournal<'_> {
     ) -> Result<ReadbackOutcome, Failure> {
         let rt = runtime()?;
         let mut driver = Driver {
+            phase: Phase::Dispatch,
             rt,
             cancel,
             reviewed,
@@ -578,16 +728,26 @@ fn with_session<T>(
     if !loopback(gateway) {
         return Err(Failure::Route);
     }
-    driver.ready()?;
+    let connect_limit = driver.budget(RETIRE)?;
     let mut tunnel = Tunnel::new_udp(gateway.into());
     let rt = &driver.rt;
     cleanup.gateway_close = Some(false);
     cleanup.device_close = None;
-    rt.block_on(async { tokio::time::timeout(RETIRE, tunnel.connect()).await })
+    rt.block_on(async { tokio::time::timeout(connect_limit, tunnel.connect()).await })
         .map_err(|_| Failure::Gateway)?
         .map_err(|_| Failure::Gateway)?;
+    // No new capacity request after a cancelled or expired preflight.
+    // A session already opened still needs an independent close budget.
+    let capacity_limit = match driver.budget(LIMIT) {
+        Ok(limit) => limit,
+        Err(reason) => {
+            let mut close = GatewayDisconnectAttempt::new(tunnel);
+            cleanup.gateway_close = Some(rt.block_on(close.execute(LIMIT)).is_ok());
+            return Err(reason);
+        }
+    };
     let mut query = TunnelMaxApduRead::new(tunnel);
-    let capacity = match rt.block_on(query.execute(LIMIT)) {
+    let capacity = match rt.block_on(query.execute(capacity_limit)) {
         Ok(value) => value,
         Err(_) => {
             if let Some(mut close) = query.into_disconnect() {
@@ -668,9 +828,9 @@ impl RouteLease {
         target: Target,
         cancel: &AtomicBool,
         expires: u64,
-        cleanup: &mut Cleanup,
+        report: &mut SamplingReport,
     ) -> Result<(Self, Sample), Failure> {
-        *cleanup = Cleanup::default();
+        *report = SamplingReport::default();
         let (gateway, address) = self.route();
         if !loopback(gateway)
             || IndividualAddress::from_raw(target.address).to_string() != address
@@ -679,6 +839,7 @@ impl RouteLease {
             return Err(Failure::Route);
         }
         let mut driver = Driver {
+            phase: Phase::Sampling,
             rt: runtime()?,
             cancel,
             reviewed,
@@ -689,32 +850,25 @@ impl RouteLease {
         };
         driver.ready()?;
         self.reserve_sample(now(), expires)?;
-        let result = with_session(
-            &mut driver,
-            gateway,
-            cleanup,
-            |driver, session, interface| {
+        let mut index = 0;
+        let result = assemble_sections(target, |section| {
+            let entry = report.sections.get_mut(index).ok_or(Failure::Selection)?;
+            index += 1;
+            entry.section = Some(section);
+            let result = with_session(
+                &mut driver,
+                gateway,
+                &mut entry.cleanup,
+                |driver, session, interface| driver.section(session, interface, section),
+            )
+            .and_then(|bytes| {
                 driver.ready()?;
-                driver
-                    .rt
-                    .block_on(session.connect(LIMIT))
-                    .map_err(|_| Failure::Session)?;
-                if driver.descriptor(session)? != target.mask
-                    || driver.property(session, 0, 14, 1)? != [0]
-                {
-                    return Err(Failure::Identity);
-                }
-                let device =
-                    CapacityObservation::from_be_bytes(&driver.property(session, 0, 56, 2)?)
-                        .map_err(|_| Failure::Capacity)?;
-                let path =
-                    ManagementPathCapacity::evaluate(interface, device, RouterPath::Complete(&[]))
-                        .map_err(|_| Failure::Capacity)?;
-                Selections::prepare(reviewed, target, path).map_err(|_| Failure::Capacity)?;
-                driver.sample(session)
-            },
-        );
-        if cleanup.gateway_close != Some(false) && cleanup.device_close != Some(false) {
+                Ok((section, bytes))
+            });
+            entry.failure = result.as_ref().err().map(Failure::key);
+            result
+        });
+        if report.closure_known() {
             self.release_closed_sample()?;
         }
         let sample = result?;
@@ -725,5 +879,133 @@ impl RouteLease {
             return Err(Failure::Changed);
         }
         Ok((self, sample))
+    }
+}
+
+#[cfg(test)]
+mod sampling_tests {
+    use super::*;
+
+    fn target() -> Target {
+        Target {
+            address: 0x1101,
+            mask: 0x0705,
+            serial: [0, 0x83, 1, 2, 3, 4],
+            application: [0, 0x83, 0, 0x90, 0x13],
+            secure_required: false,
+        }
+    }
+
+    #[test]
+    fn section_schedule_covers_exactly_five_spans_without_gaps() {
+        let schedule = section_schedule().unwrap();
+        assert_eq!(
+            schedule.map(|section| (section.address, section.length)),
+            [
+                (0x4000, 1),
+                (0x4003, 2),
+                (0x4201, 3),
+                (0x4400, 96),
+                (0x4460, 96),
+                (0x44c0, 96),
+                (0x4520, 76),
+                (0x456c, 96),
+                (0x45cc, 96),
+                (0x462c, 96),
+                (0x468c, 96),
+                (0x46ec, 96),
+                (0x474c, 18),
+            ]
+        );
+        assert_eq!(
+            schedule.map(|section| section.span),
+            [0, 1, 2, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4]
+        );
+        let sample = assemble_sections(target(), |section| {
+            Ok((section, vec![section.span as u8; section.length]))
+        })
+        .unwrap();
+        assert_eq!(sample.data.each_ref().map(Vec::len), [1, 2, 3, 364, 498]);
+        assert_eq!(sample.data.iter().map(Vec::len).sum::<usize>(), 868);
+        for (span, bytes) in sample.data.iter().enumerate() {
+            assert!(bytes.iter().all(|byte| *byte == span as u8));
+        }
+    }
+
+    #[test]
+    fn sections_reject_short_missing_changed_duplicate_or_reordered_data() {
+        for case in ["short", "missing", "address", "span", "length", "reordered"] {
+            let mut calls = 0;
+            let result = assemble_sections(target(), |mut section| {
+                calls += 1;
+                if calls == 5 {
+                    match case {
+                        "short" => return Ok((section, vec![0; section.length - 1])),
+                        "missing" => return Err(Failure::Readback),
+                        "address" => section.address -= 1,
+                        "span" => section.span = 4,
+                        "length" => section.length -= 1,
+                        "reordered" => section = section_schedule().unwrap()[3],
+                        _ => unreachable!(),
+                    }
+                }
+                Ok((section, vec![0; section.length]))
+            });
+            assert!(matches!(result, Err(Failure::Readback)));
+            assert_eq!(calls, 5);
+        }
+    }
+
+    #[test]
+    fn sections_stop_without_partial_output_on_identity_state_cancel_or_expiry() {
+        for failure in [
+            Failure::Identity,
+            Failure::LoadState,
+            Failure::Cancelled,
+            Failure::Expired,
+        ] {
+            let expected = failure.key();
+            let mut failure = Some(failure);
+            let mut calls = 0;
+            let result = assemble_sections(target(), |section| {
+                calls += 1;
+                if calls == 2 {
+                    return Err(failure.take().unwrap());
+                }
+                Ok((section, vec![0; section.length]))
+            });
+            assert_eq!(result.err().unwrap().key(), expected);
+            assert_eq!(calls, 2);
+        }
+    }
+
+    #[test]
+    fn section_cleanup_retains_earlier_evidence_and_blocks_uncertain_closure() {
+        let mut report = SamplingReport::default();
+        assert!(report.closure_known());
+        report.sections[0].section = Some(section_schedule().unwrap()[0]);
+        report.sections[0].cleanup = Cleanup {
+            device_close: Some(true),
+            gateway_close: Some(true),
+        };
+        report.sections[1].section = Some(section_schedule().unwrap()[1]);
+        report.sections[1].failure = Some(Failure::Identity.key());
+        report.sections[1].cleanup = Cleanup {
+            device_close: Some(false),
+            gateway_close: Some(true),
+        };
+        assert!(!report.closure_known());
+        assert_eq!(report.sections[0].cleanup.device_close, Some(true));
+        assert_eq!(report.sections[1].failure, Some("download_link.identity"));
+        report.sections[1].cleanup = Cleanup {
+            device_close: Some(true),
+            gateway_close: Some(false),
+        };
+        assert!(!report.closure_known());
+        assert!(
+            report.sections[2..]
+                .iter()
+                .all(|entry| entry.section.is_none())
+        );
     }
 }
