@@ -1,0 +1,502 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Internal synchronous intent journal. No dispatch, reopening, recovery,
+//! permission issuer, IPC or hardware completion result exists here.
+use super::{Error, PersistedReplacement};
+use knx_selected_product_parser::glass_lite_plan::{
+    Event, ProposalScope, Readback, ReadbackLoadState, Reviewed, Step,
+};
+use knx_selected_product_parser::sha256;
+use nix::fcntl::{OFlag, openat};
+use nix::sys::stat::{Mode, fchmod};
+use serde_json::{Value, json};
+use std::{fs::File, io::Write, os::unix::fs::MetadataExt, path::Path, time::Instant};
+
+const DIRECTORY: &str = "/private/var/db/org.openknxstudio.operator/execution";
+const RECORD: &str = "download-steps.jsonl";
+const MAX_RECORD: usize = 2048;
+const MAX_TOTAL: usize = 64 * 1024;
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum JournalError {
+    Review(Error),
+    Unavailable,
+    Persistence,
+    Stopped,
+    InvalidOrder,
+    InvalidOutcome,
+    Cancelled,
+    InvalidTime,
+    Expired,
+    UnsupportedPlan,
+}
+impl JournalError {
+    pub(crate) fn key(&self) -> &'static str {
+        match self {
+            Self::Review(_) => "download_journal.review_rejected",
+            Self::Unavailable => "download_journal.unavailable",
+            Self::Persistence => "download_journal.persistence_failed",
+            Self::Stopped => "download_journal.stopped",
+            Self::InvalidOrder => "download_journal.invalid_order",
+            Self::InvalidOutcome => "download_journal.invalid_outcome",
+            Self::Cancelled => "download_journal.cancelled",
+            Self::InvalidTime => "download_journal.clock_rollback",
+            Self::Expired => "download_journal.expired",
+            Self::UnsupportedPlan => "download_journal.unsupported_plan",
+        }
+    }
+    pub(crate) fn english_fallback(&self) -> &'static str {
+        "The one-shot download journal cannot advance. Independent inspection is required after any possible device operation."
+    }
+}
+
+/// Supplied by a future internal adapter. These values never constitute proof
+/// of physical origin. Bytes have no Debug or serialization implementation.
+pub(crate) enum StepOutcome<'a> {
+    Connected,
+    Descriptor(u16),
+    Property(&'a [u8]),
+    AuthorizationLevel(u8),
+    LoadState(ReadbackLoadState),
+    VerifyMode(&'a [u8]),
+    Memory {
+        address: u16,
+        data: &'a [u8],
+    },
+    RestartRetired {
+        acknowledged: bool,
+        disconnected: bool,
+        seconds: u64,
+    },
+    Unknown,
+    Failed,
+}
+
+pub(crate) struct Attempt<'a> {
+    pub(crate) index: usize,
+    pub(crate) step: &'a Step,
+}
+
+#[derive(PartialEq, Eq)]
+enum State {
+    Ready,
+    Awaiting,
+    Stopped,
+    PostconditionsPending,
+}
+
+pub(crate) struct StepJournal<'a> {
+    steps: &'a [Step],
+    parent: File,
+    file: File,
+    index: usize,
+    state: State,
+    last_time: u64,
+    expires: u64,
+    deadline: Instant,
+    bytes: usize,
+    #[cfg(test)]
+    fail_at: Option<usize>,
+    #[cfg(test)]
+    boundaries: usize,
+    #[cfg(test)]
+    expire_at_boundary: Option<usize>,
+}
+
+impl PersistedReplacement<'_> {
+    /// Consumes the durable witness even when recheck or reservation fails.
+    /// Caller must own the selected route lock; this creates no real adapter.
+    pub(crate) fn journal<'a>(
+        self,
+        reviewed: &Reviewed<'a>,
+        scope: ProposalScope,
+        before: &Readback<'_>,
+        now: u64,
+    ) -> Result<StepJournal<'a>, JournalError> {
+        self.recheck(reviewed, scope, before, now)
+            .map_err(JournalError::Review)?;
+        let parent = crate::macos_config::checked_fresh_execution_journal(Path::new(DIRECTORY))
+            .map_err(|_| JournalError::Unavailable)?;
+        StepJournal::create(self, reviewed, before, now, parent, None)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn synthetic_journal<'a>(
+        self,
+        reviewed: &Reviewed<'a>,
+        scope: ProposalScope,
+        before: &Readback<'_>,
+        now: u64,
+        parent: &File,
+        fail_at: Option<usize>,
+    ) -> Result<StepJournal<'a>, JournalError> {
+        self.recheck(reviewed, scope, before, now)
+            .map_err(JournalError::Review)?;
+        let metadata = parent.metadata().map_err(|_| JournalError::Unavailable)?;
+        if !metadata.is_dir()
+            || metadata.uid() != nix::unistd::geteuid().as_raw()
+            || metadata.mode() & 0o777 != 0o700
+        {
+            return Err(JournalError::Unavailable);
+        }
+        StepJournal::create(
+            self,
+            reviewed,
+            before,
+            now,
+            parent.try_clone().map_err(|_| JournalError::Unavailable)?,
+            fail_at,
+        )
+    }
+}
+
+impl<'a> StepJournal<'a> {
+    fn create(
+        witness: PersistedReplacement<'_>,
+        reviewed: &Reviewed<'a>,
+        before: &Readback<'_>,
+        now: u64,
+        parent: File,
+        _fail_at: Option<usize>,
+    ) -> Result<Self, JournalError> {
+        let steps = reviewed
+            .simulation_steps(before.target)
+            .map_err(|_| JournalError::UnsupportedPlan)?;
+        if steps.len() != 54
+            || !matches!(
+                steps[50..],
+                [
+                    Step::Restart,
+                    Step::Disconnect,
+                    Step::Retire,
+                    Step::CheckPostconditions
+                ]
+            )
+        {
+            return Err(JournalError::UnsupportedPlan);
+        }
+        let file = openat(
+            &parent,
+            RECORD,
+            OFlag::O_WRONLY | OFlag::O_CREAT | OFlag::O_EXCL | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC,
+            Mode::S_IRUSR | Mode::S_IWUSR,
+        )
+        .map(File::from)
+        .map_err(|_| JournalError::Unavailable)?;
+        fchmod(&file, Mode::S_IRUSR | Mode::S_IWUSR).map_err(|_| JournalError::Unavailable)?;
+        let meta = file.metadata().map_err(|_| JournalError::Unavailable)?;
+        if !meta.is_file()
+            || meta.uid() != nix::unistd::geteuid().as_raw()
+            || meta.mode() & 0o7777 != 0o600
+            || meta.nlink() != 1
+        {
+            return Err(JournalError::Unavailable);
+        }
+        crate::macos_config::no_granting_acl(&file).map_err(|_| JournalError::Unavailable)?;
+        // An empty/partial reservation must block all future creation attempts.
+        file.sync_all()
+            .and_then(|_| parent.sync_all())
+            .map_err(|_| JournalError::Persistence)?;
+        let expires = witness
+            .expires
+            .min(witness.proposal.expires_at_utc_seconds());
+        let mut journal = Self {
+            steps,
+            parent,
+            file,
+            index: 0,
+            state: State::Ready,
+            last_time: now,
+            expires,
+            deadline: witness.deadline,
+            bytes: 0,
+            #[cfg(test)]
+            fail_at: _fail_at,
+            #[cfg(test)]
+            boundaries: 0,
+            #[cfg(test)]
+            expire_at_boundary: None,
+        };
+        journal.persist(json!({"schema":1,"kind":"download_step_journal.v1",
+            "proposal_sha256":witness.proposal.digest(),"created_at_utc_seconds":now,
+            "expires_at_utc_seconds":expires,"physical_success":false}))?;
+        Ok(journal)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn fault_after(&mut self, offset: usize) {
+        self.fail_at = Some(self.boundaries + offset);
+    }
+    #[cfg(test)]
+    pub(crate) fn expire_monotonic(&mut self) {
+        self.deadline = Instant::now();
+    }
+    #[cfg(test)]
+    pub(crate) fn expire_during_next_persist(&mut self) {
+        self.expire_at_boundary = Some(self.boundaries + 2);
+    }
+    fn boundary(&mut self) -> Result<(), JournalError> {
+        #[cfg(test)]
+        {
+            let current = self.boundaries;
+            self.boundaries += 1;
+            if self.expire_at_boundary == Some(current) {
+                self.deadline = Instant::now();
+            }
+            if self.fail_at == Some(current) {
+                return Err(JournalError::Persistence);
+            }
+        }
+        Ok(())
+    }
+    fn persist(&mut self, record: Value) -> Result<(), JournalError> {
+        // Stop first. No I/O error can leave a journal eligible to advance.
+        let previous = std::mem::replace(&mut self.state, State::Stopped);
+        let mut bytes = serde_json::to_vec(&record).map_err(|_| JournalError::Persistence)?;
+        bytes.push(b'\n');
+        if bytes.len() > MAX_RECORD || self.bytes + bytes.len() > MAX_TOTAL {
+            return Err(JournalError::Persistence);
+        }
+        self.boundary()?;
+        self.file
+            .write_all(&bytes)
+            .map_err(|_| JournalError::Persistence)?;
+        self.boundary()?;
+        self.file
+            .sync_all()
+            .map_err(|_| JournalError::Persistence)?;
+        self.boundary()?;
+        self.parent
+            .sync_all()
+            .map_err(|_| JournalError::Persistence)?;
+        self.bytes += bytes.len();
+        self.state = previous;
+        Ok(())
+    }
+    fn stop(&mut self, error: JournalError, now: u64) -> JournalError {
+        self.state = State::Stopped;
+        if self
+            .persist(json!({"kind":"stopped","index":self.index,
+            "reason":error.key(),"observed_at_utc_seconds":now}))
+            .is_err()
+        {
+            return JournalError::Persistence;
+        }
+        error
+    }
+    fn check(&mut self, now: u64, cancelled: bool) -> Result<(), JournalError> {
+        if self.state == State::Stopped {
+            return Err(JournalError::Stopped);
+        }
+        let error = if cancelled {
+            Some(JournalError::Cancelled)
+        } else if now < self.last_time {
+            Some(JournalError::InvalidTime)
+        } else if now >= self.expires || Instant::now() >= self.deadline {
+            Some(JournalError::Expired)
+        } else {
+            None
+        };
+        if let Some(error) = error {
+            return Err(self.stop(error, now));
+        }
+        self.last_time = now;
+        Ok(())
+    }
+    /// None means only that independent postconditions are still required.
+    /// A returned intent may be used once; a missing outcome prevents progress.
+    pub(crate) fn next(
+        &mut self,
+        now: u64,
+        cancelled: bool,
+    ) -> Result<Option<Attempt<'a>>, JournalError> {
+        self.check(now, cancelled)?;
+        if self.state == State::PostconditionsPending {
+            return Ok(None);
+        }
+        if self.state != State::Ready {
+            return Err(self.stop(JournalError::InvalidOrder, now));
+        }
+        self.persist(json!({"kind":"attempted","index":self.index,
+            "through_index":if self.index == 50 {52} else {self.index},"at_utc_seconds":now}))?;
+        // Persistence may itself cross the monotonic deadline.
+        self.check(now, cancelled)?;
+        self.state = State::Awaiting;
+        Ok(Some(Attempt {
+            index: self.index,
+            step: &self.steps[self.index],
+        }))
+    }
+    pub(crate) fn record(
+        &mut self,
+        index: usize,
+        outcome: StepOutcome<'_>,
+        now: u64,
+        cancelled: bool,
+    ) -> Result<(), JournalError> {
+        if self.state == State::Stopped {
+            return Err(JournalError::Stopped);
+        }
+        if self.state != State::Awaiting || index != self.index {
+            return Err(self.stop(JournalError::InvalidOrder, now));
+        }
+        let (matches, evidence) = outcome.compare(&self.steps[index]);
+        self.persist(json!({"kind":"outcome","index":index,"at_utc_seconds":now,
+            "through_index":if index == 50 {52} else {index},
+            "matches":matches,"evidence":evidence}))?;
+        // A response obtained during dispatch must survive cancellation,
+        // expiry or clock rollback. Record it first, then stop without advancing.
+        self.check(now, cancelled)?;
+        if !matches {
+            return Err(self.stop(JournalError::InvalidOutcome, now));
+        }
+        self.index += 1;
+        self.state = State::Ready;
+        if index == 50 {
+            // The fork's restart service includes disconnect and retirement.
+            // Preserve all approved intents without dispatching cleanup twice.
+            self.persist(json!({"kind":"cleanup_accounted","indices":[51,52],
+                "evidence":"included_in_restart_retirement","at_utc_seconds":now}))?;
+            self.index = 53;
+            self.persist(
+                json!({"kind":"independent_postconditions_pending","index":53,
+                "physical_success":false,"at_utc_seconds":now}),
+            )?;
+            self.state = State::PostconditionsPending;
+        }
+        Ok(())
+    }
+}
+
+impl StepOutcome<'_> {
+    fn compare(&self, step: &Step) -> (bool, Value) {
+        let matches = match (step, self) {
+            (Step::Connect, Self::Connected) => true,
+            (Step::Descriptor(a), Self::Descriptor(b)) => a == b,
+            (Step::Property { expected, .. }, Self::Property(bytes)) => expected == bytes,
+            // Selected simulation predicate only; a level grants no permission.
+            (Step::AuthorizeOnce, Self::AuthorizationLevel(0)) => true,
+            (Step::Load { event, .. }, Self::LoadState(state)) => {
+                *state
+                    == match event {
+                        Event::Unload => ReadbackLoadState::Unloaded,
+                        Event::Start => ReadbackLoadState::Loading,
+                        Event::Complete => ReadbackLoadState::Loaded,
+                    }
+            }
+            (
+                Step::Allocate { .. } | Step::Task { .. },
+                Self::LoadState(ReadbackLoadState::Loading),
+            ) => true,
+            (Step::EnableVerifyMode, Self::VerifyMode(bytes)) => *bytes == [4],
+            (
+                Step::Memory { address, data },
+                Self::Memory {
+                    address: observed,
+                    data: bytes,
+                },
+            ) => address == observed && data == bytes,
+            (
+                Step::Restart,
+                Self::RestartRetired {
+                    acknowledged: true,
+                    disconnected: true,
+                    seconds,
+                },
+            ) => *seconds >= 6,
+            _ => false,
+        };
+        // Bound diagnostics before hashing any caller-owned slice. Raw bytes
+        // never reach the journal, including rejected or unknown responses.
+        let blob = |kind, bytes: &[u8]| {
+            if bytes.len() > 52 {
+                json!({"type":kind,"oversized":true})
+            } else {
+                json!({"type":kind,"length":bytes.len(),"sha256":sha256(bytes)})
+            }
+        };
+        let evidence = match self {
+            Self::Connected => json!({"type":"connected"}),
+            Self::Descriptor(value) => json!({"type":"descriptor","value":value}),
+            Self::Property(bytes) => blob("property", bytes),
+            Self::AuthorizationLevel(level) => json!({"type":"authorization_level","value":level}),
+            Self::LoadState(state) => json!({"type":"load_state","value":match state {
+                ReadbackLoadState::Loaded => "loaded", ReadbackLoadState::Unloaded => "unloaded",
+                ReadbackLoadState::Loading => "loading", ReadbackLoadState::Unknown => "unknown",
+            }}),
+            Self::VerifyMode(bytes) => blob("verify_mode", bytes),
+            Self::Memory { address, data } => {
+                json!({"type":"memory","address":address,"data":blob("bytes",data)})
+            }
+            Self::RestartRetired {
+                acknowledged,
+                disconnected,
+                seconds,
+            } => json!({"type":"restart_retired",
+                "acknowledged":acknowledged,"disconnected":disconnected,"seconds":seconds}),
+            Self::Unknown => json!({"type":"unknown"}),
+            Self::Failed => json!({"type":"failed"}),
+        };
+        (matches, evidence)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn later_memory_and_restart_require_exact_bytes_and_complete_retirement() {
+        let step = Step::Memory {
+            address: 0x456c,
+            data: vec![0xa5; 52],
+        };
+        assert!(
+            StepOutcome::Memory {
+                address: 0x456c,
+                data: &[0xa5; 52]
+            }
+            .compare(&step)
+            .0
+        );
+        for outcome in [
+            StepOutcome::Memory {
+                address: 0x456d,
+                data: &[0xa5; 52],
+            },
+            StepOutcome::Memory {
+                address: 0x456c,
+                data: &[0xa5; 51],
+            },
+            StepOutcome::Memory {
+                address: 0x456c,
+                data: &[0x5a; 52],
+            },
+            StepOutcome::Unknown,
+        ] {
+            assert!(!outcome.compare(&step).0);
+        }
+        for (acknowledged, disconnected, seconds) in
+            [(false, true, 6), (true, false, 6), (true, true, 5)]
+        {
+            assert!(
+                !StepOutcome::RestartRetired {
+                    acknowledged,
+                    disconnected,
+                    seconds
+                }
+                .compare(&Step::Restart)
+                .0
+            );
+        }
+        assert!(!StepOutcome::Unknown.compare(&Step::Restart).0);
+        assert!(
+            StepOutcome::RestartRetired {
+                acknowledged: true,
+                disconnected: true,
+                seconds: 6
+            }
+            .compare(&Step::Restart)
+            .0
+        );
+    }
+}

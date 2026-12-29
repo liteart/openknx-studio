@@ -171,7 +171,7 @@ fn same_digest_different_operation_is_not_interchangeable() {
 fn replacement_reservation_survives_reopen_and_interruption() {
     let proposal = replacement(3);
     for interrupt in [true, false] {
-        let directory = tempfile::tempdir_in("/private/tmp").unwrap();
+        let directory = private_journal_directory();
         let path = directory.path().join("verified-assertion.json");
         let (mut verifier, mut authenticator) = verifier_fixture();
         let response = sign(
@@ -249,7 +249,7 @@ fn persisted_replacement_rechecks_current_plan_scope_state_and_both_deadlines() 
             &mut authenticator,
             verifier.begin_replacement(&proposal, 100).unwrap(),
         );
-        let directory = tempfile::tempdir_in("/private/tmp").unwrap();
+        let directory = private_journal_directory();
         let parent = std::fs::File::open(directory.path()).unwrap();
         let witness = verifier
             .synthetic_replacement(&proposal, &response, 101, &parent, false)
@@ -271,18 +271,19 @@ fn persisted_replacement_rechecks_current_plan_scope_state_and_both_deadlines() 
             6 => 220,
             _ => 102,
         };
-        let result = witness.consume(
+        let result = witness.synthetic_journal(
             if case == 3 { &changed } else { &reviewed },
             scope,
             &before,
             now,
-            |checked| {
-                assert_eq!(case, 0);
-                assert!(std::ptr::eq(checked, &reviewed));
-            },
+            &parent,
+            None,
         );
         assert_eq!(
-            result,
+            result.map(|_| ()).map_err(|e| match e {
+                super::replacement::step_journal::JournalError::Review(e) => e,
+                _ => panic!("unexpected journal failure"),
+            }),
             match case {
                 0 => Ok(()),
                 4 => Err(Error::InvalidTime),
@@ -307,7 +308,7 @@ fn replacement_rejects_monotonic_expiry_or_cancel_before_reservation() {
         } else {
             verifier.pending.as_mut().unwrap().started -= Duration::from_secs(51);
         }
-        let directory = tempfile::tempdir_in("/private/tmp").unwrap();
+        let directory = private_journal_directory();
         let parent = std::fs::File::open(directory.path()).unwrap();
         let result = verifier.synthetic_replacement(&proposal, &response, 101, &parent, false);
         assert_eq!(

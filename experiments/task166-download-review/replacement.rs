@@ -9,6 +9,8 @@ use knx_selected_product_parser::glass_lite_plan::{
 use sha2::{Digest, Sha256};
 use std::time::{Duration, Instant};
 
+pub(crate) mod step_journal;
+
 fn subject(proposal: &DownloadProposal) -> CeremonySubject {
     CeremonySubject {
         kind: "glass_lite_replacement.v1",
@@ -111,16 +113,15 @@ impl RootPasskeyVerifier {
 }
 
 impl PersistedReplacement<'_> {
-    /// Consume even on mismatch. Only pass the same freshly checked plan on
-    /// to the internal continuation. The caller owns the route lock and I/O.
-    pub(crate) fn consume<T>(
-        self,
+    // Private recheck only: the sole continuation is the consuming journal
+    // constructor in the child module. No caller-selected callback or effect.
+    fn recheck(
+        &self,
         reviewed: &Reviewed<'_>,
         scope: ProposalScope,
         before: &Readback<'_>,
         now: u64,
-        proceed: impl FnOnce(&Reviewed<'_>) -> T,
-    ) -> Result<T, Error> {
+    ) -> Result<(), Error> {
         if now < self.verified_at {
             return Err(Error::InvalidTime);
         }
@@ -133,6 +134,6 @@ impl PersistedReplacement<'_> {
         if Instant::now() >= self.deadline {
             return Err(Error::Expired);
         }
-        Ok(proceed(reviewed))
+        Ok(())
     }
 }

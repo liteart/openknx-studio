@@ -59,10 +59,14 @@ def run():
         verifier = broker / "src/root_passkey"
         for source in ("replacement.rs", "replacement_tests.rs"):
             shutil.copyfile(HERE / source, verifier / source)
+        journal = verifier / "replacement"
+        journal.mkdir()
+        for source in ("step_journal.rs", "step_journal_tests.rs"):
+            shutil.copyfile(HERE / source, journal / source)
         with (broker / "src/root_passkey.rs").open("a") as source:
             source.write("\n#[allow(dead_code)]\npub(crate) mod replacement;\n")
         with (verifier / "tests.rs").open("a") as source:
-            source.write('\ninclude!("replacement_tests.rs");\n')
+            source.write('\ninclude!("replacement_tests.rs");\ninclude!("replacement/step_journal_tests.rs");\n')
 
         def cargo(*args):
             subprocess.run(["cargo", *args], cwd=broker, check=True, timeout=360)
@@ -79,7 +83,8 @@ def run():
             raise ValueError(f"Unexpected combined lock digest {digest}")
         cargo("build", "--locked", "--offline", "--lib")
         cargo("clippy", "--locked", "--offline", "--lib", "--tests", "--", "-D", "warnings")
-        cargo("test", "--locked", "--offline", "--lib", "--", "root_passkey::tests::", "assertion_store::tests::")
+        cargo("test", "--locked", "--offline", "--lib", "--", "root_passkey::tests::", "assertion_store::tests::",
+              "root_passkey::replacement::step_journal::tests::")
 
 
 if __name__ == "__main__":
