@@ -167,8 +167,9 @@ and to qualify the actual route immediately before dispatch.
 ## Durable review in the offline broker proof
 
 The [Task-027 proof](../tasks/Task-027.md) compiles the replacement adapter
-into a temporary broker copy. A verified assertion must reserve the same
-single-use file as the property operation. Schema 2 includes the exact private
+into a temporary broker copy. For a first operation a verified assertion
+reserves the same single-use file as the property operation.
+Schema 2 includes the exact private
 review text, operation kind, digest, updated public credential, assertion and
 enrollment hashes, verification time and effective deadline. Keep this file
 private. The earlier property record has schema 1 and blocks reuse.
@@ -180,6 +181,28 @@ rollback or expiry, including monotonic expiration since challenge issuance,
 blocks the continuation. An observation or stored JSON cannot reconstruct
 the witness. This proof does not establish a live route lock, trusted display,
 device access or the origin and freshness of the measurements.
+
+## One replacement after the property operation
+
+[Task-167](../tasks/Task-167.md) handles exactly one successor in the
+temporary broker. An internal caller supplies the previously reviewed
+property plan digest and the digest of the complete spent schema 1
+assertion. These pins must come from a trusted source. Before any live
+use, separately establish the previous operation's final state and
+recovery evidence. An assertion alone cannot prove either.
+
+The successor holds the existing enrollment lock, verifies the enrolled
+credential against the spent record and carries forward its updated
+public state. A fresh challenge binds the replacement proposal.
+Before reserving the successor, it rechecks the original files,
+activation fence and identity of the empty private directory
+`replacement-execution`. The new file `replacement-assertion.json`
+contains the predecessor digest and the complete schema 2 assertion.
+Only a durable write can lead to the step journal in that directory.
+Dropping the journal releases the lock. An existing or partial entry
+blocks another review. Keep the original property journal and its
+assertion intact. The lock coordinates writers using this store.
+It cannot exclude other commissioning tools on the line.
 
 ## Step journal
 

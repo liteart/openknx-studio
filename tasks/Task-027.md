@@ -329,3 +329,12 @@ The simulated long-frame failure does not explain the earlier short-read
 disconnect on the installation. No installed dispatcher, live operator
 assertion, physical download or observed group effect was exercised.
 TEST-001 and TEST-002 remain NOT RUN. Task-028 remains closed.
+
+### Successor review · 2026-12-29
+
+[Task-167](Task-167.md) passed for one spent property operation followed
+by a fresh synthetic replacement review. The five connected cases now
+exercise this path. The installed property service remains unchanged.
+Before a live review, verify the protected predecessor evidence, current
+target and route, recovery source and operator-visible effects. A new
+qualified service and the real exact-plan ceremony are still required.
