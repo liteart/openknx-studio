@@ -32,7 +32,20 @@ const TARGET: Target = Target {
 };
 const REVIEW: &str = "4aa5efcbc7d3faaa9ad30b04b0c3d6d9855a3b44f8ec90678edcb442a17a61a2";
 
+#[derive(Debug, PartialEq)]
+struct Failure {
+    step: usize,
+    quarantine: bool,
+}
+
 struct Peer {
+    step: usize,
+    drop_at: Option<usize>,
+    disconnects: usize,
+    restarted: bool,
+    retired: bool,
+    checked: bool,
+    expected_group: u16,
     bus: knx_sim::bus::Bus,
     writes: usize,
     exchange: u8,
@@ -62,6 +75,13 @@ impl Peer {
         bus.add_device(device);
         Self {
             bus,
+            step: 0,
+            drop_at: None,
+            disconnects: 0,
+            restarted: false,
+            retired: false,
+            checked: false,
+            expected_group: 0x0a03,
             writes: 0,
             exchange: 0,
         }
@@ -85,52 +105,71 @@ impl Peer {
             });
         }
         let frame = CemiLData::decode(&request.serialize()).unwrap();
-        self.bus.deliver_from_tool(&frame)
+        let replies = self.bus.deliver_from_tool(&frame);
+        if self.drop_at == Some(self.step) && !replies.is_empty() {
+            self.drop_at = None;
+            return Vec::new();
+        }
+        replies
     }
     fn control(&mut self, frame: TpciFrame) {
+        if matches!(frame, TpciFrame::Disconnect) {
+            self.disconnects += 1;
+        }
         assert!(self.input(vec![frame.encode()]).is_empty());
     }
-    fn exchange(&mut self, request: &[u8]) -> Vec<u8> {
+    fn exchange(&mut self, request: &[u8]) -> Result<Vec<u8>, usize> {
         let seq = self.exchange % 16;
         self.exchange += 1;
         let q = Apdu::parse(request).unwrap();
         let responses = self.input(Apdu::encode_connected(seq, q.apci_raw, &q.data));
-        assert_eq!(responses.len(), 2, "exchange {}", self.exchange);
-        assert_eq!(Tpci::from_byte(responses[0].tpdu[0]), Tpci::Ack(seq));
-        let reply = &responses[1].tpdu;
-        assert_eq!(Tpci::from_byte(reply[0]), Tpci::DataConnected(seq));
-        let answer = Apdu::parse(reply).unwrap();
-        self.control(TpciFrame::Ack { sequence: seq });
-        [answer.apci_raw.to_be_bytes().as_slice(), &answer.data].concat()
-    }
-
-    fn additional(&mut self, request: AdditionalLoadControlWrite) {
-        self.writes += 1;
-        let response = self.exchange(&request.encode());
-        assert_eq!(
-            request.decode_response(&response).unwrap(),
-            LoadState::Loading
-        );
-    }
-
-    fn run(&mut self, reviewed: &Reviewed<'_>, route: RouterPath<'_>) -> Result<(), usize> {
-        let steps = reviewed.simulation_steps(TARGET).unwrap();
-        let result = self.process(steps, route);
-        if result.is_err() {
-            self.control(TpciFrame::Disconnect);
+        let [ack, data] = responses.as_slice() else {
+            return Err(self.step);
+        };
+        if ack.tpdu.first().copied().map(Tpci::from_byte) != Some(Tpci::Ack(seq))
+            || data.tpdu.first().copied().map(Tpci::from_byte) != Some(Tpci::DataConnected(seq))
+        {
+            return Err(self.step);
         }
-        result
+        let answer = Apdu::parse(&data.tpdu).ok_or(self.step)?;
+        self.control(TpciFrame::Ack { sequence: seq });
+        Ok([answer.apci_raw.to_be_bytes().as_slice(), &answer.data].concat())
+    }
+
+    fn additional(&mut self, request: AdditionalLoadControlWrite) -> Result<(), usize> {
+        self.writes += 1;
+        let response = self.exchange(&request.encode())?;
+        if request.decode_response(&response).map_err(|_| self.step)? != LoadState::Loading {
+            return Err(self.step);
+        }
+        Ok(())
+    }
+
+    fn run(&mut self, reviewed: &Reviewed<'_>, route: RouterPath<'_>) -> Result<(), Failure> {
+        let steps = reviewed.simulation_steps(TARGET).unwrap();
+        self.process(steps, route).map_err(|step| {
+            if self.disconnects == 0 {
+                self.control(TpciFrame::Disconnect);
+            }
+            // Model retirement after any possible restart, including lost ACK.
+            self.retired |= self.restarted;
+            Failure {
+                step,
+                quarantine: self.writes > 0,
+            }
+        })
     }
 
     fn process(&mut self, steps: &[Step], route: RouterPath<'_>) -> Result<(), usize> {
         for (i, step) in steps.iter().enumerate() {
+            self.step = i;
             match step {
                 Step::Connect => self.control(TpciFrame::Connect),
                 Step::Descriptor(mask) => {
                     let request = DeviceDescriptorRead { descriptor: 0 };
                     let response =
-                        DeviceDescriptorResponse::decode(&self.exchange(&request.encode()))
-                            .unwrap();
+                        DeviceDescriptorResponse::decode(&self.exchange(&request.encode())?)
+                            .map_err(|_| i)?;
                     if response.descriptor != 0 || response.data != mask.to_be_bytes() {
                         return Err(i);
                     }
@@ -143,7 +182,7 @@ impl Peer {
                     let request =
                         PropertyValueRead::new(*object, *pid, 1, 1, expected.len() as u16).unwrap();
                     let response = request
-                        .decode_response(&self.exchange(&request.encode()))
+                        .decode_response(&self.exchange(&request.encode())?)
                         .map_err(|_| i)?;
                     if &response.data != expected {
                         return Err(i);
@@ -161,8 +200,8 @@ impl Peer {
                 Step::AuthorizeOnce => {
                     let request = AuthorizeRequest::new(0x1234_abcd); // synthetic free-access peer
                     if request
-                        .decode_response(&self.exchange(&request.encode()))
-                        .unwrap()
+                        .decode_response(&self.exchange(&request.encode())?)
+                        .map_err(|_| i)?
                         .raw()
                         != 0
                     {
@@ -177,8 +216,10 @@ impl Peer {
                     };
                     let request = LoadControlWrite::new(*object, event).unwrap();
                     self.writes += 1;
-                    let response = self.exchange(&request.encode());
-                    assert_eq!(request.decode_response(&response).unwrap(), expected);
+                    let response = self.exchange(&request.encode())?;
+                    if request.decode_response(&response).map_err(|_| i)? != expected {
+                        return Err(i);
+                    }
                 }
                 Step::Allocate {
                     object,
@@ -205,7 +246,7 @@ impl Peer {
                         request.with_eeprom_checksum().unwrap()
                     } else {
                         request
-                    });
+                    })?;
                 }
                 Step::Task {
                     object,
@@ -225,49 +266,65 @@ impl Peer {
                             AdditionalLoadControl::AbsoluteTask(task),
                         )
                         .unwrap(),
-                    );
+                    )?;
                 }
                 Step::EnableVerifyMode => {
                     let request = PropertyValueWrite::new(0, 14, 1, 1, 1, vec![4]).unwrap();
                     self.writes += 1;
                     request
-                        .decode_response(&self.exchange(&request.encode()))
-                        .unwrap();
+                        .decode_response(&self.exchange(&request.encode())?)
+                        .map_err(|_| i)?;
                 }
                 Step::Memory { address, data } => {
                     let request = ClassicMemoryWrite::new(*address, data.clone()).unwrap();
                     assert!(request.cemi_length() <= 55);
                     self.writes += 1;
                     request
-                        .decode_verify_response(&self.exchange(&request.encode()))
-                        .unwrap();
+                        .decode_verify_response(&self.exchange(&request.encode())?)
+                        .map_err(|_| i)?;
                 }
                 Step::Restart => {
+                    self.restarted = true;
                     let seq = self.exchange % 16;
                     let restart = Apdu::parse(&BasicRestart.encode()).unwrap();
                     let responses =
                         self.input(Apdu::encode_connected(seq, restart.apci_raw, &restart.data));
-                    assert_eq!(Tpci::from_byte(responses[0].tpdu[0]), Tpci::Ack(seq));
+                    if responses
+                        .first()
+                        .and_then(|ack| ack.tpdu.first())
+                        .copied()
+                        .map(Tpci::from_byte)
+                        != Some(Tpci::Ack(seq))
+                    {
+                        return Err(i);
+                    }
                 }
                 Step::Disconnect => self.control(TpciFrame::Disconnect),
-                Step::Retire => assert_eq!(i, 52), // no physical session to retire
+                Step::Retire => {
+                    assert_eq!(i, 52);
+                    self.retired = true;
+                } // no physical session to retire
                 Step::CheckPostconditions => {
-                    let device = self.bus.device(IndividualAddress(TARGET.address)).unwrap();
-                    for object in 1..=3 {
-                        assert_eq!(device.load_state(object), Some(PeerState::Loaded));
-                    }
+                    self.checked = true;
+                    let device = self
+                        .bus
+                        .device(IndividualAddress(TARGET.address))
+                        .ok_or(i)?;
                     let mem = device.memory();
-                    assert_eq!(
-                        sha256(&mem.read(0x456c, 498)),
-                        "9cb2c9c45555239ad7459d7254895493d8cebedf8c7c85f49ff0d77cd1c20719"
-                    );
-                    assert_eq!(
-                        sha256(&mem.read(0x4400, 364)),
-                        "0b8debfa3af16af280c80a99db6dca226aff62b780714820a8d83b04cfdfef81"
-                    );
+                    if !(1..=3).all(|object| device.load_state(object) == Some(PeerState::Loaded))
+                        || sha256(&mem.read(0x456c, 498))
+                            != "9cb2c9c45555239ad7459d7254895493d8cebedf8c7c85f49ff0d77cd1c20719"
+                        || sha256(&mem.read(0x4400, 364))
+                            != "0b8debfa3af16af280c80a99db6dca226aff62b780714820a8d83b04cfdfef81"
+                    {
+                        return Err(i);
+                    }
                     let groups = Sys7GroupComm::from_tables(mem, 0x4000, 0x4201, 0x4400);
-                    assert_eq!(groups.objects().len(), 1);
-                    assert_eq!(groups.send_ga(0).unwrap().0, 0x0a03);
+                    if groups.objects().len() != 1
+                        || groups.send_ga(0).map(|ga| ga.0) != Some(self.expected_group)
+                    {
+                        return Err(i);
+                    }
                 }
             }
         }
@@ -275,8 +332,7 @@ impl Peer {
     }
 }
 
-#[test]
-fn selected_peer_checks_every_exchange_and_fails_before_writes_on_mismatch() {
+fn fixture() -> (Vec<u8>, glass_lite_plan::Plan) {
     use knust_types::protocol::{GroupAddress, dpt::DptType};
     assert_eq!(glass_lite_plan::FORK_REVISION, env!("PLAN_FORK_REVISION"));
     use std::io::Read;
@@ -295,10 +351,17 @@ fn selected_peer_checks_every_exchange_and_fails_before_writes_on_mismatch() {
     };
     let plan =
         glass_lite_plan::build(&archive, TARGET, 3, &binding, &AtomicBool::new(false)).unwrap();
+    (archive, plan)
+}
+
+#[test]
+fn selected_peer_checks_every_exchange_and_fails_before_writes_on_mismatch() {
+    let (archive, plan) = fixture();
     let reviewed = plan.review(REVIEW).unwrap();
     let mut peer = Peer::new(&archive, "0705", TARGET.application);
     assert_eq!(peer.run(&reviewed, RouterPath::Complete(&[])), Ok(()));
     assert_eq!((peer.exchange, peer.writes), (49, 39));
+    assert!(peer.checked && peer.restarted && peer.retired && peer.disconnects == 1);
     for (mask, app, route, failed_at) in [
         ("0701", TARGET.application, RouterPath::Complete(&[]), 1),
         (
@@ -310,7 +373,67 @@ fn selected_peer_checks_every_exchange_and_fails_before_writes_on_mismatch() {
         ("0705", TARGET.application, RouterPath::Unknown, 2),
     ] {
         let mut peer = Peer::new(&archive, mask, app);
-        assert_eq!(peer.run(&reviewed, route), Err(failed_at));
+        assert_eq!(
+            peer.run(&reviewed, route),
+            Err(Failure {
+                step: failed_at,
+                quarantine: false
+            })
+        );
         assert_eq!(peer.writes, 0);
     }
+}
+
+#[test]
+fn missing_reply_stops_the_plan_even_if_the_peer_applied_the_write() {
+    let (archive, plan) = fixture();
+    let reviewed = plan.review(REVIEW).unwrap();
+    for step in 1..=50 {
+        let mut peer = Peer::new(&archive, "0705", TARGET.application);
+        peer.drop_at = Some(step);
+        assert_eq!(
+            peer.run(&reviewed, RouterPath::Complete(&[])),
+            Err(Failure {
+                step,
+                quarantine: step >= 10
+            })
+        );
+        assert_eq!(peer.drop_at, None);
+        assert_eq!(peer.disconnects, 1);
+        assert_eq!(peer.restarted, step == 50);
+        assert_eq!(peer.retired, step == 50);
+        assert!(!peer.checked);
+        assert_eq!(peer.exchange as usize, step.min(49));
+        assert_eq!(
+            peer.writes,
+            step.min(49).saturating_sub(9) - usize::from(step >= 15)
+        );
+        if step == 30 {
+            let device = peer.bus.device(IndividualAddress(TARGET.address)).unwrap();
+            assert_eq!(device.load_state(3), Some(PeerState::Loading));
+            let Step::Memory { address, data } = &reviewed.simulation_steps(TARGET).unwrap()[step]
+            else {
+                panic!("first long block")
+            };
+            assert!(data.iter().any(|&byte| byte != 0));
+            assert!(device.memory().read(u32::from(*address), 52) == *data);
+        }
+    }
+}
+
+#[test]
+fn loaded_objects_and_restart_ack_cannot_mask_a_wrong_binding() {
+    let (archive, plan) = fixture();
+    let reviewed = plan.review(REVIEW).unwrap();
+    let mut peer = Peer::new(&archive, "0705", TARGET.application);
+    peer.expected_group ^= 1;
+    assert_eq!(
+        peer.run(&reviewed, RouterPath::Complete(&[])),
+        Err(Failure {
+            step: 53,
+            quarantine: true
+        })
+    );
+    assert_eq!((peer.exchange, peer.writes, peer.disconnects), (49, 39, 1));
+    assert!(peer.restarted && peer.retired && peer.checked);
 }
