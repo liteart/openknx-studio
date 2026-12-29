@@ -867,3 +867,10 @@ checks to the one-use operator endpoint in the non-test library.
 The command that checks the inputs cannot activate it. Owned socket
 tests passed. There is no installed replacement listener or evidence
 of a cross-account connection yet.
+
+### Continuous measurement command · 2026-12-29
+
+[Task-182](Task-182.md) at `c2ca15955d55c5c5ffaae03d80f5c9bcb0b363c8` provides an independent,
+read-only measurement of the continuous session with the expected
+historical Before digest. Simulated images and interruptions passed
+on loopback. This does not qualify device access or write timing.
