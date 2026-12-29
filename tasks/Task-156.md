@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Task ID | Task-156 |
-| Status | In review |
+| Status | Done |
 | Stage | PoC platform qualification |
 | Component | knx-editor / guarded operation persistence |
 | Dependencies | Task-003, Task-151; Task020 guard model as a test contract |
@@ -47,6 +47,34 @@ invariants. Work is offline and simulator-only; it grants no device authority.
   independent review checks the real implementation and evidence before Done.
 
 ## Completion record
+
+### Technical acceptance — 2026-12-29
+
+The reviewed persistence boundary meets the simulator, platform and
+recovery criteria. All four saved Windows hashes below match. The
+`task152-156-native-20261109-01/result.json` inventory has 15 distinct
+passes with exit zero. Eleven cover Task156, including process death with
+persistent route quarantine, failed cleanup and single-winner contention.
+The four receipt tests belong to Task152. Changes to this experiment since
+`91bea8c` through `4f9a68241262e95d6e8bf1280e2fe33df4370387` are documentation only.
+
+At that editor revision on macOS arm64, the following checks passed under
+`experiments/task156-operation-journal` with 69 tests and one doctest.
+See `private/evidence/open-tasks-20261229/156.log`.
+
+```sh
+cargo fmt --all -- --check
+cargo test --locked --offline
+cargo clippy --locked --offline --all-targets -- -D warnings
+cargo check --locked --offline --target x86_64-pc-windows-gnu --all-targets
+cargo clippy --locked --offline --target x86_64-pc-windows-gnu --all-targets --features experimental-windows-storage -- -D warnings
+```
+
+Native Windows and Linux results come from the November runs below.
+The adapter remains opt-in. Process termination does not establish
+power-loss durability or protection from arbitrary same-account access.
+
+### Earlier evidence
 
 The first increment implements a portable policy and owned crash/fault
 simulator, not a Windows backend or a Task020 integration. Independent review
@@ -186,5 +214,5 @@ Linux container suite only. They do not establish power-loss behavior,
 arbitrary same-account security, a passkey provider, protected-service or
 production integration, or hardware behavior. Windows storage remains
 non-default and no KNX operation occurred. Historical NOT RUN entries above
-describe their earlier checkpoints. Task156 is In review pending acceptance;
+describe their earlier checkpoints. The technical review is complete and
 no maintainer acceptance or phase-gate result is recorded.

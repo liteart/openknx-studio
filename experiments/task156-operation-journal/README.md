@@ -125,4 +125,5 @@ same-account security, passkey-provider behavior, protected-service or
 production integration, and physical device qualification remain NOT RUN.
 The Windows adapter remains behind its non-default experimental feature; the
 policy is not activated in the physical service and does not replace Task020
-or Task153 safety boundaries. Task156 is In review; no gate is advanced.
+or Task153 safety boundaries. The [Task156 acceptance](../../tasks/Task-156.md)
+covers synthetic operation persistence only and advances no phase gate.

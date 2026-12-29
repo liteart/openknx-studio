@@ -107,5 +107,6 @@ the volumes were removed after the runs.
 PASS applies only to these bounded synthetic Windows tests and Linux container
 suite. Power-loss behavior, arbitrary same-account security, passkey-provider
 behavior, protected-service or production integration, and physical device
-qualification remain NOT RUN. Task156 remains In review; these experiments do
+qualification remain NOT RUN. The [Task156 record](../../tasks/Task-156.md)
+documents the technical acceptance. These experiments do
 not constitute maintainer acceptance or advance a phase gate.
