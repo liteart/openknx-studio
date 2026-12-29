@@ -93,6 +93,103 @@ device connection or hardware test is claimed. See the latest checkpoint below.
 
 ## Completion Record
 
+### Interactive inventory with one measured historical artifact · 2026-12-29
+
+Revision `5eb216ce9043fe27d89e70258ede76403236269b` implements
+[paired v2 observations](../experiments/dca-constructor/TASK010-GUEST-OBSERVATION.md#historical-cleanup-artifact).
+The original collector found a positive installation root on the restarted
+development guest. A read-only inspection identified one 282-byte cleanup
+script for an earlier firewall experiment. Its SHA-256 was
+`5afb2a11ede0bbded19fa1687888af193eec5d853c2260e1ac38a04f2b1fe37a`.
+We reviewed its text and syntax tree and left it untouched. The administrative
+query found zero matching tasks in 251 and zero corresponding active rules.
+No directory name alone accounts for an indicator.
+
+The non-elevated Windows PowerShell 5.1 session on build 26300.10251,
+Framework release 534296, completed the second inventory from 19:42:23
+to 19:42:27 UTC. It recorded 125 registry checks, 70 root checks,
+142 processes and 739 service or driver entries. Both raw counts still
+include the one measured file. The file had one data stream and the
+cleanup task was absent from the 187 tasks visible to this account.
+The single non-loopback interface was **up**. This record is ineligible
+as an isolated run. It cannot be paired with a later test.
+
+An additional administrative survey at 19:44 UTC covered 27,651 entries
+under the two Program Files directories, both Windows assembly roots and
+ProgramData. It found no matching ETS, KNX, EIBA or Falcon component
+names. Six links were skipped and no traversed directory returned an
+access error. The optional per-user Programs directory was not observed.
+The name and available path checks on 144 processes, 271 services,
+398 drivers, 251 tasks and 112 devices also found zero matches. Windows
+omitted 18 process paths. Renamed software, unexamined locations, loaded
+modules and inaccessible objects remain outside this survey.
+
+Staging verified 42 standalone DLLs, the product archive and the DCA
+package against the private manifest (SHA-256
+`acb27092ff23deaed14a7d8fb2c2328ea0c410008f9f77c1f6c69a8172543cfd`).
+The two GAC libraries are checked separately under [Task-195](Task-195.md).
+The build and input checks have no authority to start the DCA.
+
+The new positive pair originally failed with `selection`. All 12 Python
+tests including the historical evidence now pass. PowerShell 7.6.7 on
+macOS arm64 passed 293 owned checks. PowerShell 5.1 on Windows passed
+291, excluding the two non-Windows checks. The root Rust suite passed
+58 tests, plus the separately selected archived consistency check. The
+two script suites passed 34 and 5 tests. Formatting, Clippy, Ruff, scope
+and whitespace checks passed. Windows used process-local RemoteSigned.
+
+```sh
+D=experiments/dca-constructor
+pwsh -NoLogo -NoProfile -NonInteractive -File "$D/Test-GuestObservation.ps1"
+export TASK010_UI_EVIDENCE="$PWD/private/evidence/task010-sdk-wrapper/iteration01"
+python3 -IB -m unittest discover -s "$D" -p 'test_*.py' -v
+ruff check "$D"/{audit_guest_run,test_guest_run}.py
+ruff format --line-length 100 --check "$D"/{audit_guest_run,test_guest_run}.py
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked --offline -- -D warnings
+cargo test --workspace --locked --offline
+cargo test --locked --offline --test task020-guard archived_owner_transcript_matches_the_validated_plan -- --ignored
+python3 -B -m unittest discover -s scripts
+python3 -B experiments/task166-download-review/test_checker_candidate.py
+python3 -B scripts/check_project_scope.py
+git diff --check
+```
+
+On the private Windows stage, the two `readiness02` observer scripts
+matched the source revision. The private wrappers have SHA-256
+`921ba1a125a91c2dbd8117187dda268489123a39e64568ec840054b04a837256`
+and `3fed90b8a97060b518ed273dbe2cd9c6eb8e59a504b6b3ccf639565c9eb1ec8f`
+for `Check.ps1` and `Inventory.ps1`, respectively.
+
+```powershell
+powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "$root\readiness02\Test-GuestObservation.ps1"
+powershell.exe -NoLogo -NoProfile -ExecutionPolicy RemoteSigned -File "$root\readiness02\Check.ps1"
+powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "$root\inspection01\Inventory.ps1"
+```
+
+Private logs under `private/evidence/task010-guest-20261229/`
+
+| File | SHA-256 |
+|---|---|
+| `010-interactive-before.log` | `469e86515c0177718c2131f974d796d2b25059d3e8f4c38e60998a373932610d` |
+| `010-old-ast.log` | `0f6bbfe4c92fd563e915f2aaa6ed2dcc566e67b9ee79e996255a43faf6a91108` |
+| `010-old-isolation.log` | `febd904e9a29d137ee027b92d4fb19314a2f80393e1945af4c29e0aec4b66ee2` |
+| `010-old-text.log` | `54bced552a3735527fde875b363335961722f1e4fedf8b29fd6a8a897eedb836` |
+| `010-historical-task-and-rules.log` | `bc44a133058f59b5e880b74a5a95191ab5a96745670aea94373ae8e4719b64f8` |
+| `010-disposition-red.log` | `3c96613334a0e4ff0b52b89b00e64e62f2e06704b0988908c860d66c891f922d` |
+| `010-disposition-mac.log` | `0fde979c6cdf174806d4d5dbd365dc72dd9a888ba05eed47f64ed157cd3b89ca` |
+| `010-disposition-win.log` | `bb968cb678d7f3385271cb4506718bf07a57c7e34d0a14d1c15598ebf743affa` |
+| `010-disposition-green.log` | `8289aeb939f38f155b7e27c0a822d632593284de86c74a8a1132717deac183e0` |
+| `010-disposition-root.log` | `7b1367e3a1da6d72796f514592e4807b488c854e23dd3530dfd0c146a93cf36f` |
+| `010-disposition-archived.log` | `b16f64daea5fea8b69a59495f4612aab189f2a06f4639f819aa50d575af9ba53` |
+| `010-interactive-v2.log` | `04870ebd1842db9cc3c605ec77623b4b931eb594b2a7102702eb4af18d529225` |
+| `010-interactive-v2-access.log` | `dc81bdf79c3445cf257588b16d219e16aea2c69ad58127e5f2359a6f9680c915` |
+| `010-installed-extended.log` | `5a99b80698e026fc4a6f0abd3c895a853608479845ce0fe7c6743e06023d2482` |
+| `010-reference-match.log` | `c3d2eaa4ac605b9d6e9ba77f9eee89200b6c87f2ae53d6c7dec3f90a59d5fe2c` |
+
+The original runtime, independent traffic window, guest network changes
+and hardware were NOT RUN in this increment. AC-002 remains open.
+
 ### Guest observation and offline comparison · 2026-12-29
 
 Revision `2cd233974681e4c91901e0bd7e1cc9ea552d64de` adds a
