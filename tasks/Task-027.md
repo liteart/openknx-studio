@@ -95,6 +95,29 @@ Requires actual hardware, exact product input, protocol evidence and explicit wr
 
 See [RISKS-AND-INPUTS.md](../docs/RISKS-AND-INPUTS.md). Do not guess missing application IDs, protocol layouts, device properties, credentials, SDK rights or hardware outcomes.
 
+### Current decision · 2026-12-29
+
+TEST-003 passed in simulation. TEST-001 and TEST-002 remain NOT RUN
+on hardware. The historical baseline and ETS firmware observation
+support preparation only. No replacement operation has been approved
+by the backend or dispatched.
+
+1. Qualify the protected one-use execution host. The staged helper in
+   [Task-177](Task-177.md) only checks its inputs. The listener in
+   [Task-178](Task-178.md) has only run under one synthetic account.
+   The property service and spent assertion cannot be reused.
+2. Confirm actual device access and acceptable session timing. Refresh
+   the direct route, identity and differing starting image under one
+   lease. Check the recovery plan and obtain a new human passkey
+   assertion bound to the exact replacement. A blank ETS key field
+   and the loopback timing limits cannot establish device admission.
+3. After an authorized download and confirmed writer retirement,
+   perform the [independent image readback](../docs/POC-C-DOWNLOAD-PLAN.md#independent-image-readback).
+   Verify the current command and feedback sources, record both
+   physical transitions with the [passive observer](Task-179.md)
+   and document recovery and final device state separately.
+   Any uncertain result requires a stop and independent reconciliation.
+
 ## Completion Record
 
 ### 2026-12-29 · TEST-003 PASS in simulation
@@ -826,3 +849,10 @@ demonstrates interruption, missing feedback and uncertain closure
 through the command. Evidence from the household still requires the
 approved download, fresh readback and verified route, actual button
 presses and independent physical load observations.
+
+### Independent image readback · 2026-12-29
+
+[Task-180](Task-180.md) at `ba9bfd2e5dbda83283a1acf3fcaa0aee0983db72` compared a matching synthetic
+image and a one-byte difference. The selected historical plan also
+passed offline reconstruction. Neither exercise is an observation
+after a physical operation. TEST-001 and TEST-002 remain NOT RUN.
