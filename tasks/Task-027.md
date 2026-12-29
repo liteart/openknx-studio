@@ -47,6 +47,7 @@ Prove the end-to-end KNXPROD-to-device chain on the approved reference device, w
 - [Task-026](Task-026.md): Assemble the minimum complete reference download plan. Required predecessor behavior/evidence must be accepted.
 - [Task-004](Task-004.md): Register reference artifacts and the test environment. Required predecessor behavior/evidence must be accepted.
 - [Task-165](Task-165.md) is required for the hardware path. The separate offline failure proof uses the accepted Task-026 simulator.
+- [Task-166](Task-166.md) qualifies separate passkey verification for the replacement.
 
 **Required phase gate:** None; execute only satisfied prerequisites and approved lab actions.
 
@@ -162,3 +163,18 @@ passed 30 synthetic tests on loopback.
 Physical TEST-001 and TEST-002 remain NOT RUN. An authenticated download
 executor, fresh before-state, operation-specific approval, controlled
 recovery and actual functional observations are still required.
+
+### Bound replacement proposal
+
+Editor `d311e357c051b509b365fb5ce806d93d4dfc3cfc` adds
+[offline operator review](../docs/POC-C-DOWNLOAD-PLAN.md#review-of-a-temporary-replacement).
+On the same macOS/Rust environment the reproduction commands passed
+87 product tests and three peer tests, formatting, Clippy, scope and
+whitespace checks. A redundant assignment initially failed Clippy and
+was removed before the passing rerun. Logs use the `proposal-` prefix
+in the private Task-027 directory. Independent static review passed.
+
+A changed route, operation ID, binding, expiry, before-image or recovery
+or effects record invalidates the comparison. A loaded matching image and
+an unstable start are both rejected. The review material conveys no authority.
+The Task-153 property verifier must remain unable to authorize a replacement.
