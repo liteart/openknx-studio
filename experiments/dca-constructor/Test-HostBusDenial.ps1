@@ -75,8 +75,58 @@ public static class BusDenialProof {
 '@
  Add-Type -TypeDefinition ('using System;'+$source.Substring($a,$b-$a)+$proof) -Language CSharp
  [BusDenialProof]::Run()
+ $identityBegin=$source.IndexOf('internal sealed class OfflineBusDenialIdentity')
+ $identityEnd=$source.IndexOf('// Accounting for an always-denied interface',$identityBegin)
+ if($identityBegin -lt 0 -or $identityEnd -le $identityBegin){throw 'BUS_DENIAL_IDENTITY_SOURCE'}
+ $identityProof=@'
+public sealed class IdentityModel {}
+public interface IdentityHost { bool IsConnectionAvailable(IdentityModel model); object Other(IdentityModel model); }
+public interface IdentityForeign { bool IsConnectionAvailable(IdentityModel model); }
+public sealed class IdentityHostileException : NotSupportedException {
+ public int Reads;public override string Message{get{Reads++;throw new Exception("UNTRUSTED_MESSAGE_READ");}}
+}
+public static class BusIdentityProof {
+ static void Require(bool b,string name){if(!b)throw new Exception(name);}
+ static bool Invalid(Action action){try{action();return false;}catch(InvalidOperationException){return true;}}
+ public static void Run(){
+  var owner=typeof(IdentityHost);var method=owner.GetMethod("IsConnectionAvailable");
+  var proof=new OfflineBusDenialIdentity(owner,method,typeof(IdentityModel));
+  var denial=new NotSupportedException("DCA_BUS_OFFLINE_UNSUPPORTED");
+  Require(!proof.Matches(denial),"UNCAPTURED_DENIAL");proof.Capture(method,denial);
+  Require(proof.Matches(denial),"EXACT_EXCEPTION");
+  Require(!proof.Matches(new NotSupportedException("DCA_BUS_OFFLINE_UNSUPPORTED")),"MATCHING_TEXT_NOT_IDENTITY");
+  var hostile=new IdentityHostileException();Require(!proof.Matches(hostile)&&hostile.Reads==0,"NO_UNTRUSTED_EXCEPTION_READ");
+  var wrong=new OfflineBusDenialIdentity(owner,method,typeof(IdentityModel));wrong.Capture(owner.GetMethod("Other"),denial);
+  Require(!wrong.Matches(denial),"WRONG_TYPED_MEMBER");
+  var foreign=new OfflineBusDenialIdentity(owner,method,typeof(IdentityModel));foreign.Capture(typeof(IdentityForeign).GetMethod("IsConnectionAvailable"),denial);
+  Require(!foreign.Matches(denial),"SAME_NAME_FOREIGN_OWNER");
+  Require(Invalid(delegate{new OfflineBusDenialIdentity(owner,method,typeof(object));}),"EXACT_PARAMETER_ABI");
+  Require(Invalid(delegate{new OfflineBusDenialIdentity(typeof(IdentityForeign),method,typeof(IdentityModel));}),"EXACT_DECLARING_OWNER");
+  var state=new OfflineBusDenialState();state.Begin();bool inspect;bool tracked=state.Deny(out inspect);state.Exit(tracked);
+  Require(state.SingleSettledDenial&&proof.Matches(denial),"SINGLE_SETTLED_MATCH");
+  tracked=state.Deny(out inspect);state.Exit(tracked);Require(!state.SingleSettledDenial,"DUPLICATE_CANNOT_BORROW");state.Close();
+  var late=new OfflineBusDenialState();late.Begin();tracked=late.Deny(out inspect);late.Exit(tracked);late.Close();
+  Require(late.SingleSettledDenial,"CLOSED_SINGLE_MATCH");tracked=late.Deny(out inspect);late.Exit(tracked);
+  Require(!late.SingleSettledDenial&&late.Broken,"LATE_CANNOT_BORROW");
+  proof.Capture(method,denial);Require(!proof.Matches(denial),"CAPTURE_CANNOT_RESET");
+ }
+}
+'@
+ # Compile unchanged owned state and identity sources in an isolated test namespace. No Remoting or WPF is used.
+ Add-Type -TypeDefinition ('using System;using System.Reflection;namespace OwnedIdentityModelProof {'+
+  $source.Substring($a,$b-$a)+$source.Substring($identityBegin,$identityEnd-$identityBegin)+$identityProof+'}') -Language CSharp
+ [OwnedIdentityModelProof.BusIdentityProof]::Run()
+ Write-Output 'HOST_BUS_DENIAL_IDENTITY PASS exact-member=True exact-exception=True matching-text=NOT_CREDITED duplicate-and-late=REJECTED proof=OWNED_MODEL typed-Net48=NOT_RUN'
  $a=$source.IndexOf('internal sealed class OfflineHostContextProxy');$b=$source.IndexOf('internal sealed class SdkWriteContextProxy',$a);$proxy=$source.Substring($a,$b-$a)
- if($proxy.IndexOf('State.Deny(out inspect)') -ge $proxy.IndexOf('ContentMessageDescriptor(') -or $proxy.Contains('.Args') -or $proxy.Contains('.MethodName') -or $proxy.Contains('new ReturnMessage') -or -not $proxy.Contains('throw new NotSupportedException("DCA_BUS_OFFLINE_UNSUPPORTED")') -or -not $proxy.Contains('catch{State.Break();throw;}') -or -not $proxy.Contains('finally{State.Exit(tracked);}')){throw 'BUS_DENIAL_PROXY_ZERO_RETURN_AND_ARGUMENT_READ'}
+ if($proxy.IndexOf('State.Deny(out inspect)') -ge $proxy.IndexOf('ContentMessageDescriptor(') -or $proxy.Contains('.Args') -or $proxy.Contains('.MethodName') -or $proxy.Contains('new ReturnMessage') -or -not $proxy.Contains('var denial=new NotSupportedException("DCA_BUS_OFFLINE_UNSUPPORTED")') -or -not $proxy.Contains('throw denial;') -or -not $proxy.Contains('catch{State.Break();throw;}') -or -not $proxy.Contains('finally{State.Exit(tracked);}')){throw 'BUS_DENIAL_PROXY_ZERO_RETURN_AND_ARGUMENT_READ'}
+ if($proxy.IndexOf('try{var denial=') -lt $proxy.IndexOf('State.Deny(out inspect)') -or
+    -not $proxy.Contains('!Object.ReferenceEquals(method,null)&&!System.Runtime.Remoting.RemotingServices.IsTransparentProxy(method)') -or
+    -not $proxy.Contains('identity.Capture(') -or -not $proxy.Contains('identity.Matches(candidate)&&State.SingleSettledDenial')){throw 'BUS_DENIAL_IDENTITY_BOUNDARY'}
+ $probeBegin=$source.IndexOf('    static void ProbeOriginalOfflineBus(');$probeEnd=$source.IndexOf('    static void CheckOfflineBusDenial(',$probeBegin)
+ $probe=$source.Substring($probeBegin,$probeEnd-$probeBegin)
+ if(-not $probe.Contains('sdkOfflineHost.MatchesDenial(error.InnerException)') -or $probe.Contains('.Message') -or
+    -not $source.Contains('modelContract.Module==project.GetType().Module') -or
+    -not $source.Contains('availability.GetParameters()[0].ParameterType==modelContract')){throw 'BUS_DENIAL_ORIGINAL_IDENTITY_CORRELATION'}
  foreach($pin in @('0x0200001c','0x06000178','0x0600017f','0x06000180','0x06000181','0x06000182','constructor.MetadataToken==0x06000013','Object.ReferenceEquals(host.Invoke(execution,new object[0]),reference)')){if(-not $source.Contains($pin)){throw ('BUS_DENIAL_ORIGINAL_ABI_PIN '+$pin)}}
  if(-not $source.Contains('if(sdkOfflineHost!=null)sdkOfflineHost.State.Close();') -or -not $source.Contains('ProbeFiles.Require(denied,"BUS_DENIAL_NO_SUCCESS_RETURN")') -or -not $source.Contains('original-DCA-UI-trigger=NOT_RUN network-observation=NOT_PROVIDED')){throw 'BUS_DENIAL_LIFETIME_AND_CLAIM'}
  Write-Output 'HOST_BUS_DENIAL_POLICY PASS latch-before-metadata=True first-only=True cap16-saturated17=True late-unbegun-recorder-inflight=FAIL_CLOSED worker-denial=True arguments-read=0 success-return=NONE driver=NOT_CREATED proof=OWNED_STATE_AND_SOURCE typed-Net48=NOT_RUN vendor-and-network-isolation=NOT_RUN'

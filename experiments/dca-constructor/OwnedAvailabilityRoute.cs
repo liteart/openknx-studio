@@ -24,13 +24,54 @@ internal static class OwnedAvailabilityRoute
         if (!condition) throw new Failure(code);
     }
 
-    enum Behavior { Availability, UnexpectedMember, MultipleCalls }
+    enum Behavior { Availability, UnexpectedMember, MultipleCalls, SubstituteDenial, SwallowDenial, WrongTypedMember }
+
+    sealed class OwnedSdkDevice
+    {
+        internal readonly HostDeviceFixture Model = new HostDeviceFixture();
+    }
+
+    // A deliberately owned wrapper hop. It has no SDK dependency and cannot supply a connection.
+    sealed class OwnedSdkRoot
+    {
+        readonly IHostBusContextFixture host;
+        readonly OwnedSdkDevice expected;
+        readonly Behavior behavior;
+        internal int Calls, Conversions;
+        internal NotSupportedException FirstCaught;
+        internal OwnedSdkRoot(IHostBusContextFixture context, OwnedSdkDevice device, Behavior selected)
+        { host = context; expected = device; behavior = selected; }
+        internal bool IsConnectionAvailable(OwnedSdkDevice device)
+        {
+            Require(++Calls <= 2 && Object.ReferenceEquals(device, expected), "WRAPPER_DEVICE");
+            HostDeviceFixture model = device.Model;
+            Conversions++;
+            try
+            {
+                if (behavior == Behavior.WrongTypedMember)
+                {
+                    host.QueryFalconConnection(model);
+                    throw new Failure("WRAPPER_UNEXPECTED_RETURN");
+                }
+                return host.IsConnectionAvailable(model);
+            }
+            catch (NotSupportedException error)
+            {
+                if (FirstCaught == null) FirstCaught = error;
+                if (behavior == Behavior.SubstituteDenial)
+                    throw new NotSupportedException("DCA_BUS_OFFLINE_UNSUPPORTED");
+                if (behavior == Behavior.SwallowDenial) return false;
+                throw;
+            }
+        }
+    }
 
     // All references and counters come from the same in-memory query. This is not an authorization token.
     sealed class Observation
     {
         internal readonly object Target, Parameter;
         internal readonly int Preview, ChildPreview, ChildBubble, Handlers, Executed, Records;
+        internal readonly int WrapperHops, Conversions;
         internal readonly bool Denied, QueryReturned, ValueReturned, Broken, Closed;
         internal readonly string Route;
         internal Observation(Harness h, bool alter)
@@ -43,6 +84,8 @@ internal static class OwnedAvailabilityRoute
             Handlers = alter ? 0 : h.handlers;
             Executed = h.executed;
             Records = h.records;
+            WrapperHops = h.sdk.Calls;
+            Conversions = h.sdk.Conversions;
             Denied = h.denied;
             QueryReturned = h.queryReturned;
             ValueReturned = h.valueReturned;
@@ -64,12 +107,15 @@ internal static class OwnedAvailabilityRoute
         readonly Dispatcher dispatcher = Dispatcher.CurrentDispatcher;
         readonly OfflineHostContextProxy proxy;
         readonly IHostBusContextFixture context;
+        internal readonly OwnedSdkRoot sdk;
+        readonly OwnedSdkDevice sdkDevice = new OwnedSdkDevice();
         readonly string expectedDescriptor;
         readonly Behavior behavior;
         readonly bool busy, cached, absent;
         internal int parentPreview, childPreview, childBubble, handlers, executed, records;
         internal bool denied, queryReturned, valueReturned, broken, closed;
         internal object observedTarget, observedParameter;
+        Exception observedDenial;
         bool queryActive, insideHandler, queried;
 
         internal Harness(bool isBusy, bool isCached, bool isAbsent, Behavior selected)
@@ -86,8 +132,9 @@ internal static class OwnedAvailabilityRoute
                 + contract.FullName + " token=" + method.MetadataToken.ToString("X8")
                 + " name=" + method.Name
                 + " value=NOT_PROVIDED arguments=NOT_INSPECTED driver=NOT_CREATED";
-            proxy = new OfflineHostContextProxy(contract, OnDenial);
+            proxy = new OfflineHostContextProxy(contract, method, typeof(HostDeviceFixture), OnDenial);
             context = (IHostBusContextFixture)proxy.GetTransparentProxy();
+            sdk = new OwnedSdkRoot(context, sdkDevice, selected);
             proxy.State.Begin();
 
             parent.Children.Add(child);
@@ -179,9 +226,9 @@ internal static class OwnedAvailabilityRoute
                 }
                 if (behavior == Behavior.MultipleCalls)
                 {
-                    ExpectUnsupported(delegate { context.IsConnectionAvailable(null); });
+                    ExpectProxyDenial(delegate { sdk.IsConnectionAvailable(sdkDevice); });
                 }
-                bool result = context.IsConnectionAvailable(null);
+                bool result = sdk.IsConnectionAvailable(sdkDevice);
                 valueReturned = true;
                 // Any Boolean result is forbidden. The value itself has no interpretation here.
                 GC.KeepAlive(result);
@@ -205,6 +252,14 @@ internal static class OwnedAvailabilityRoute
             {
                 broken = true;
                 throw new Failure("OUTSIDE_HANDLER");
+            }
+            // Let a wrong typed callback reach its genuine proxy exception in this negative fixture only.
+            // The query must reject it through member and exception identity, regardless of message text.
+            if (behavior == Behavior.WrongTypedMember)
+            {
+                Require(records == 1 && proxy.State.Entries == 1 && proxy.State.Inflight == 1,
+                    "WRONG_MEMBER_STATE");
+                return;
             }
             if (records != 1 || descriptor == null || descriptor.Length > 512
                 || !String.Equals(descriptor, expectedDescriptor, StringComparison.Ordinal))
@@ -231,7 +286,8 @@ internal static class OwnedAvailabilityRoute
             }
             catch (NotSupportedException error)
             {
-                if (error.Message != "DCA_BUS_OFFLINE_UNSUPPORTED") throw;
+                Require(proxy.MatchesDenial(error), "DENIAL_IDENTITY");
+                observedDenial = error;
                 denied = true;
             }
             finally { queryActive = false; }
@@ -241,6 +297,28 @@ internal static class OwnedAvailabilityRoute
         {
             context.IsConnectionAvailable(null);
             throw new Failure("DIRECT_RETURN");
+        }
+
+        void ExpectProxyDenial(Action action)
+        {
+            bool rejected = false;
+            try { action(); }
+            catch (NotSupportedException error) { Require(proxy.MatchesDenial(error), "DENIAL_IDENTITY"); rejected = true; }
+            Require(rejected, "DENIAL_REQUIRED");
+        }
+
+        internal void ExpectUncorrelatedDenial(Action action)
+        {
+            bool rejected = false;
+            try { action(); }
+            catch (NotSupportedException error) { Require(!proxy.MatchesDenial(error), "LATE_IDENTITY"); rejected = true; }
+            Require(rejected, "DENIAL_REQUIRED");
+        }
+
+        internal void AuditCaughtDenial(bool expected)
+        {
+            Require(sdk.FirstCaught != null && proxy.MatchesDenial(sdk.FirstCaught) == expected,
+                "WRAPPER_CAUGHT_IDENTITY");
         }
 
         internal Observation Capture(bool alter)
@@ -262,11 +340,13 @@ internal static class OwnedAvailabilityRoute
             Require(Object.ReferenceEquals(value.Target, child) && Object.ReferenceEquals(value.Parameter, parameter)
                 && value.Preview == 1 && value.ChildPreview == 1 && value.ChildBubble == 1 && value.Handlers == 1
                 && value.Executed == 0 && value.Records == 1 && value.Denied && !value.QueryReturned
+                && value.WrapperHops == 1 && value.Conversions == 1
                 && !value.ValueReturned && !value.Broken && value.Closed
                 && value.Route == "parent-preview,child-preview,child-can-execute,parent-can-execute",
                 "WITNESS");
             Require(queried && !queryActive && !insideHandler && closed && !broken, "FINAL_SCOPE");
             proxy.State.Verify(1, true);
+            Require(proxy.MatchesDenial(observedDenial), "DENIAL_IDENTITY");
             Require(proxy.State.Faulted && !proxy.State.Broken && proxy.State.Lifetime == 2, "FINAL_LATCH");
         }
 
@@ -287,7 +367,9 @@ internal static class OwnedAvailabilityRoute
                 + " value-returned=" + value.ValueReturned + " executed=" + value.Executed
                 + " entries=" + proxy.State.Entries + " lifetime=" + proxy.State.Lifetime
                 + " in-flight=" + proxy.State.Inflight + " faulted=" + proxy.State.Faulted
-                + " broken=" + proxy.State.Broken;
+                + " broken=" + proxy.State.Broken + " wrapper-hops=" + value.WrapperHops
+                + " model-conversions=" + value.Conversions + " typed-member=" + proxy.MatchesDenial(observedDenial)
+                + " exception-identity=" + proxy.MatchesDenial(observedDenial);
         }
 
         public void Dispose()
@@ -297,18 +379,6 @@ internal static class OwnedAvailabilityRoute
             parent.Children.Remove(child);
             GC.KeepAlive(proxy);
         }
-    }
-
-    static void ExpectUnsupported(Action action)
-    {
-        bool rejected = false;
-        try { action(); }
-        catch (NotSupportedException error)
-        {
-            if (error.Message != "DCA_BUS_OFFLINE_UNSUPPORTED") throw;
-            rejected = true;
-        }
-        Require(rejected, "DENIAL_REQUIRED");
     }
 
     static void ExpectAuditFailure(Action action)
@@ -338,7 +408,7 @@ internal static class OwnedAvailabilityRoute
     static int cases;
     static void Pass(string name)
     {
-        Require(++cases <= 12, "CASE_LIMIT");
+        Require(++cases <= 15, "CASE_LIMIT");
         Console.WriteLine("OWNED_AVAILABILITY_CASE PASS name=" + name);
     }
 
@@ -381,9 +451,9 @@ internal static class OwnedAvailabilityRoute
         Pass("unexpected-member-rejected");
         using (var h = new Harness(false, false, false, Behavior.MultipleCalls))
         {
-            h.Query(false, false);
+            Reject(delegate { h.Query(false, false); }, "DENIAL_IDENTITY");
             h.Close();
-            ExpectAuditFailure(delegate { h.Audit(h.Capture(false)); });
+            Reject(delegate { h.Audit(h.Capture(false)); }, "WITNESS");
             h.AuditNegativeState(2, true, false);
         }
         Pass("multiple-calls-rejected");
@@ -391,7 +461,7 @@ internal static class OwnedAvailabilityRoute
         {
             h.Query(false, false);
             h.Close();
-            ExpectUnsupported(h.DirectCallback);
+            h.ExpectUncorrelatedDenial(h.DirectCallback);
             ExpectAuditFailure(delegate { h.Audit(h.Capture(false)); });
             h.AuditNegativeState(2, true, true);
         }
@@ -423,7 +493,22 @@ internal static class OwnedAvailabilityRoute
             h.AuditNegativeState(0, false, false);
         }
         Pass("missing-query-rejected");
-        Require(cases == 12, "CASE_COUNT");
+        for (int i = 0; i < 3; i++)
+        {
+            Behavior selected = i == 0 ? Behavior.SubstituteDenial
+                : i == 1 ? Behavior.SwallowDenial : Behavior.WrongTypedMember;
+            using (var h = new Harness(false, false, false, selected))
+            {
+                Reject(delegate { h.Query(false, false); }, i == 1 ? "VALUE_RETURNED" : "DENIAL_IDENTITY");
+                h.AuditCaughtDenial(i != 2);
+                h.Close();
+                Reject(delegate { h.Audit(h.Capture(false)); }, "WITNESS");
+                h.AuditNegativeState(1, true, false);
+            }
+            Pass(i == 0 ? "substituted-denial-rejected"
+                : i == 1 ? "swallowed-denial-rejected" : "wrong-typed-member-rejected");
+        }
+        Require(cases == 15, "CASE_COUNT");
     }
 
     [STAThread]

@@ -26,7 +26,7 @@ function Assert-RouteResult([int]$Code, [string]$Text, [string]$Errors, [bool]$I
 }
 
 $expectedLines = @(
-    'OWNED_AVAILABILITY_WITNESS route=parent-preview,child-preview,child-can-execute,parent-can-execute denial=availability handlers=1 records=1 value-returned=False executed=0 entries=1 lifetime=2 in-flight=0 faulted=True broken=False'
+    'OWNED_AVAILABILITY_WITNESS route=parent-preview,child-preview,child-can-execute,parent-can-execute denial=availability handlers=1 records=1 value-returned=False executed=0 entries=1 lifetime=2 in-flight=0 faulted=True broken=False wrapper-hops=1 model-conversions=1 typed-member=True exception-identity=True'
     'OWNED_AVAILABILITY_CASE PASS name=routed-denial'
     'OWNED_AVAILABILITY_CASE PASS name=direct-callback-rejected'
     'OWNED_AVAILABILITY_CASE PASS name=busy-skip-rejected'
@@ -39,7 +39,10 @@ $expectedLines = @(
     'OWNED_AVAILABILITY_CASE PASS name=wrong-parameter-rejected'
     'OWNED_AVAILABILITY_CASE PASS name=altered-witness-rejected'
     'OWNED_AVAILABILITY_CASE PASS name=missing-query-rejected'
-    'OWNED_AVAILABILITY_SUITE PASS cases=12 original-runtime=NOT_RUN window=NOT_CREATED execution=NOT_CALLED'
+    'OWNED_AVAILABILITY_CASE PASS name=substituted-denial-rejected'
+    'OWNED_AVAILABILITY_CASE PASS name=swallowed-denial-rejected'
+    'OWNED_AVAILABILITY_CASE PASS name=wrong-typed-member-rejected'
+    'OWNED_AVAILABILITY_SUITE PASS cases=15 original-runtime=NOT_RUN window=NOT_CREATED execution=NOT_CALLED'
 )
 $newline = [Environment]::NewLine
 $expected = [string]::Join($newline,$expectedLines) + $newline
@@ -50,6 +53,10 @@ if ($PSCmdlet.ParameterSetName -ceq 'Policy') {
     $tests = @(
         @{code=0; text=$expected.Substring($expected.IndexOf($newline)+$newline.Length); err=''; bad=$false},
         @{code=0; text=$expected.Replace('executed=0', 'executed=1'); err=''; bad=$false},
+        @{code=0; text=$expected.Replace('exception-identity=True', 'exception-identity=False'); err=''; bad=$false},
+        @{code=0; text=$expected.Replace('typed-member=True', 'typed-member=False'); err=''; bad=$false},
+        @{code=0; text=$expected.Replace('wrapper-hops=1', 'wrapper-hops=0'); err=''; bad=$false},
+        @{code=0; text=$expected.Replace(('OWNED_AVAILABILITY_CASE PASS name=substituted-denial-rejected'+$newline), ''); err=''; bad=$false},
         @{code=0; text=$expected+$newline; err=''; bad=$false},
         @{code=0; text=$expected+$expected; err=''; bad=$false},
         @{code=0; text=$expected.TrimEnd(); err=''; bad=$false},
