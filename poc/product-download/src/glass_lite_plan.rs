@@ -1,4 +1,10 @@
 //! Pure, offline Glass Lite plan. No connection, credential or execution capability.
+mod readback;
+pub use readback::{
+    Readback, ReadbackComparison, ReadbackError, ReadbackLoadState, ReadbackMismatch,
+    ReadbackOutcome, ReadbackSpan, ReadbackStage,
+};
+
 use crate::glass_lite_procedure::{self as procedure, CONTROLS, Control, ProcedureError};
 use crate::{
     AssociationEncodingError, Error, GLASS_LITE_APPLICATION_ID, GLASS_LITE_REGISTERED_SHA256,

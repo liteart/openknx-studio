@@ -12,7 +12,10 @@ use knust::protocol::{
 };
 use knx_selected_product_parser::{
     GLASS_LITE_APPLICATION_ID, GlassLiteBinding,
-    glass_lite_plan::{self, Event, Reviewed, Step, Storage, Target},
+    glass_lite_plan::{
+        self, Event, Readback, ReadbackLoadState, ReadbackOutcome, ReadbackSpan, ReadbackStage,
+        Reviewed, Step, Storage, Target,
+    },
     sha256,
 };
 use knx_sim::{
@@ -145,9 +148,48 @@ impl Peer {
         Ok(())
     }
 
+    // Use the simulated device's storage independently of the step payloads.
+    // Identity is the synthetic expectation checked by the preflight exchanges.
+    fn compare_device(
+        &self,
+        reviewed: &Reviewed<'_>,
+        stage: ReadbackStage,
+    ) -> Result<ReadbackOutcome, usize> {
+        let device = self
+            .bus
+            .device(IndividualAddress(TARGET.address))
+            .ok_or(self.step)?;
+        let load_states = [1, 2, 3].map(|object| match device.load_state(object) {
+            Some(PeerState::Loaded) => ReadbackLoadState::Loaded,
+            Some(PeerState::Unloaded) => ReadbackLoadState::Unloaded,
+            _ => ReadbackLoadState::Unknown,
+        });
+        let regions = [
+            (0x4000_u16, 1),
+            (0x4003, 2),
+            (0x4201, 3),
+            (0x4400, 364),
+            (0x456c, 498),
+        ];
+        let data = regions.map(|(start, length)| device.memory().read(u32::from(start), length));
+        let spans: [_; 5] = std::array::from_fn(|i| ReadbackSpan {
+            address: regions[i].0,
+            data: &data[i],
+        });
+        let evidence = Readback {
+            target: TARGET,
+            load_states,
+            spans: &spans,
+        };
+        reviewed
+            .compare_readback(stage, &evidence)
+            .map(|result| result.outcome)
+            .map_err(|_| self.step)
+    }
+
     fn run(&mut self, reviewed: &Reviewed<'_>, route: RouterPath<'_>) -> Result<(), Failure> {
         let steps = reviewed.simulation_steps(TARGET).unwrap();
-        self.process(steps, route).map_err(|step| {
+        self.process(reviewed, steps, route).map_err(|step| {
             if self.disconnects == 0 {
                 self.control(TpciFrame::Disconnect);
             }
@@ -160,9 +202,21 @@ impl Peer {
         })
     }
 
-    fn process(&mut self, steps: &[Step], route: RouterPath<'_>) -> Result<(), usize> {
+    fn process(
+        &mut self,
+        reviewed: &Reviewed<'_>,
+        steps: &[Step],
+        route: RouterPath<'_>,
+    ) -> Result<(), usize> {
         for (i, step) in steps.iter().enumerate() {
             self.step = i;
+            // Before the first possible unload, the initial state must differ.
+            if i == 10
+                && self.compare_device(reviewed, ReadbackStage::Before)?
+                    != ReadbackOutcome::DifferentBefore
+            {
+                return Err(i);
+            }
             match step {
                 Step::Connect => self.control(TpciFrame::Connect),
                 Step::Descriptor(mask) => {
@@ -306,6 +360,11 @@ impl Peer {
                 } // no physical session to retire
                 Step::CheckPostconditions => {
                     self.checked = true;
+                    if self.compare_device(reviewed, ReadbackStage::After)?
+                        != ReadbackOutcome::MatchingAfter
+                    {
+                        return Err(i);
+                    }
                     let device = self
                         .bus
                         .device(IndividualAddress(TARGET.address))
@@ -361,6 +420,10 @@ fn selected_peer_checks_every_exchange_and_fails_before_writes_on_mismatch() {
     let mut peer = Peer::new(&archive, "0705", TARGET.application);
     assert_eq!(peer.run(&reviewed, RouterPath::Complete(&[])), Ok(()));
     assert_eq!((peer.exchange, peer.writes), (49, 39));
+    assert_eq!(
+        peer.compare_device(&reviewed, ReadbackStage::Before),
+        Ok(ReadbackOutcome::AlreadyMatchingBefore)
+    );
     assert!(peer.checked && peer.restarted && peer.retired && peer.disconnects == 1);
     for (mask, app, route, failed_at) in [
         ("0701", TARGET.application, RouterPath::Complete(&[]), 1),
