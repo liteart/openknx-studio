@@ -9,7 +9,7 @@ Implement an explicitly authorized reversible property write
 | Field | Value |
 |---|---|
 | Task ID | Task-020 |
-| Status | In review |
+| Status | Done |
 | Stage | PoC |
 | Priority within stage | P0 |
 | Component / Git project | knust-fork / property services |
@@ -37,9 +37,9 @@ Add the generic write service and demonstrate one reversible write only after th
 
 ## Acceptance Criteria
 
-- [ ] AC-001: The physical reference property changes as expected and is restored with read-back evidence.
-- [ ] AC-002: The API remains manufacturer-independent.
-- [ ] AC-003: Failure or uncertain completion is reported accurately and cannot become an automatic next write.
+- [x] AC-001: The physical reference property changes as expected and is restored with read-back evidence.
+- [x] AC-002: The API remains manufacturer-independent.
+- [x] AC-003: Failure or uncertain completion is reported accurately and cannot become an automatic next write.
 
 ## Dependencies to Other Tasks
 
@@ -89,16 +89,42 @@ See [RISKS-AND-INPUTS.md](../docs/RISKS-AND-INPUTS.md). Do not guess missing app
 
 ## Completion Record
 
+### Technical acceptance — 2026-12-29
+
+All five predecessors are accepted. Independent review at editor
+`c0537d4233c67612cbc616888c1455a814ea460b` supports AC-001 through AC-003
+for the selected reversible operation. For TEST-002, both hashes from
+`shasum -a 256 private/evidence/task020-owner-report-20261108/*` match the
+records below. The approved digest binds the owner's browser report to the
+three journal states. The physical result relies on that transcription.
+There was no direct journal inspection, independent bus capture or repeat
+operation. Identification was limited to address and DD0 mask.
+
+TEST-001 and TEST-003 passed again on macOS arm64. The generic fork API
+keeps the property and bytes caller-selected. The guard rejects altered
+selectors and targets and quarantines uncertain outcomes across restart.
+See `private/evidence/open-tasks-20261229/020.log`.
+
+- Editor `cargo test --locked --offline --test task020-guard` passed 37 tests.
+- Fork `4d296afb0906d17b6724b56c912f2e9e3f6680a5` passed seven codec and
+  nine synthetic loopback tests with `cargo test --locked --offline --no-default-features --features dpt`
+  and each of `--lib protocol::property` and `--test test_property_write`.
+
+This result grants no further operation or phase approval. The dated
+observations below retain their original limitations.
+
+### Earlier evidence
+
 | Field | Initial value |
 |---|---|
-| Implementation / report status | In review; owner-reported hardware read/change/restore and protected journal evidence obtained; predecessor and final task acceptance remain open |
+| Implementation / report status | Done for the owner-reported hardware sequence and reviewed offline implementation |
 | Source commit(s) | Local unpublished fork `4d296afb0906d17b6724b56c912f2e9e3f6680a5`; exact-export service source `de571a6a582c87a0af8386c7431968037e8d1ba5`; editor adapter `8498089` |
 | Tests executed | Codec and synthetic loopback tests, exact-export 148 tests, focused Clippy and actor-log validation PASS; owner-reported physical write/readback/restore and protected journal result below |
 | Evidence location | Fork `TASK020-PROPERTY-WRITE.md`; `private/evidence/task153-service-build-20261108T064526827601Z/`; private owner reports below |
-| Acceptance criteria met | AC-001 supported by owner-transcribed protected records; AC-002 and AC-003 supported by generic API review and guard/uncertainty tests; final acceptance pending |
+| Acceptance criteria met | AC-001 supported by owner-transcribed protected records; AC-002 and AC-003 supported by generic API review and guard/uncertainty tests |
 | Technical outcome | Selected property was reported changed, independently read back and restored; target identity check uses address plus DD0 mask and is not unique serial or application identification |
 | Gate outcome, when applicable | Not evaluated |
-| Reviewer | Independent protocol, safety and framing review PASS for the bounded offline increment; full task acceptance pending |
+| Reviewer | Independent protocol, safety and framing review PASS for the bounded offline increment |
 
 Update this record only with observed results. Follow the task-scoped branch/commit policy in [AGENTS.md](../AGENTS.md).
 
@@ -112,7 +138,7 @@ and the `00` to `04` to `00` sequence. The private owner-report record has
 SHA-256 `8315dac424c6098d6f25e65184060819fc9c04d9c473e0f2c1459b42ea089ed8`.
 This is owner-reported application output, not an independently inspected
 protected execution journal or bus capture. Do not repeat the operation to
-obtain evidence. Task acceptance and the remaining criteria still require
+obtain evidence. At this checkpoint the remaining criteria still required
 review of the durable execution evidence and predecessor status.
 
 The owner subsequently supplied the output of a read-only `sudo cat` of the
@@ -125,7 +151,7 @@ record SHA-256 is
 `9cf5cbc188279398ef6abcbec03fc086cece2cf3c6fff2c9b7dee956dbdcdbb2`.
 This is owner-transcribed protected journal output, not a separate bus capture
 or an agent-direct filesystem inspection. It strengthens the physical test
-evidence; predecessor acceptance and the complete task review remain open.
+evidence. The later technical acceptance above includes predecessor review.
 
 ## Bounded offline write primitive — 2026-11-06
 
