@@ -90,6 +90,13 @@ version = "=1.54.1"
 default-features = false
 features = ["rt", "net", "time"]
 """)
+    for parent, name in (("operator_connection", "review_channel"), ("operator_browser", "review_client")):
+        src = verify.HERE / (name + ".rs")
+        if src.is_symlink() or not src.is_file() or src.stat().st_size > 65536:
+            raise ValueError("Invalid review channel source")
+        shutil.copyfile(src, broker / "src" / parent / src.name)
+        with (broker / "src" / (parent + ".rs")).open("a") as target:
+            target.write(f"\n#[allow(dead_code)]\npub(crate) mod {name};\n")
     module = journal / "step_journal"
     module.mkdir()
     shutil.copyfile(verify.HERE / "connected.rs", module / "connected.rs")

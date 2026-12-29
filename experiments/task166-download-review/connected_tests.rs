@@ -72,14 +72,14 @@ fn connected_peer_runs_only_on_loopback() {
             let proposal = reviewed
                 .propose_replacement(scope, &before, clock())
                 .unwrap();
-            let (pending, ready) = lease
-                .present(test_review(&proposal), &reviewed, scope, &before, clock())
-                .unwrap();
-            let (submission, run) = submit_in_simulated_page(&ready, &mut fixture.authenticator);
-            let (journal, receipt) = pending
-                .submit(&submission, &reviewed, scope, &before, clock())
-                .unwrap();
-            run.confirm(&receipt);
+            let journal = channel_review(
+                lease,
+                &proposal,
+                &reviewed,
+                scope,
+                &before,
+                &mut fixture.authenticator,
+            );
             (journal, proposal.digest().to_owned())
         };
         let (journal, digest) = if mode == "wrong_serial" {
@@ -304,4 +304,174 @@ fn lost_gateway_reply_blocks_reacquisition_after_sample() {
     assert_eq!(std::fs::read_dir(&next).unwrap().count(), 1);
     assert!(next.join("sampling.pending").is_file());
     fixture.unchanged();
+}
+
+fn review_sockets() -> (
+    std::os::unix::net::UnixStream,
+    std::os::unix::net::UnixStream,
+) {
+    use std::os::unix::net::{UnixListener, UnixStream};
+    let dir = private_journal_directory();
+    let path = dir.path().join("operator");
+    let listener = UnixListener::bind(&path).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let client = UnixStream::connect(path).unwrap();
+    let server = listener.accept().unwrap().0;
+    (server, client)
+}
+
+fn review_policy() -> crate::macos_peer::ExpectedOperator {
+    use nix::unistd::{getegid, geteuid};
+    crate::macos_peer::ExpectedOperator::same_account(geteuid().as_raw(), getegid().as_raw())
+        .unwrap()
+}
+
+#[test]
+fn replacement_channel_refuses_ordinary_service_wrong_peer_and_bad_begin() {
+    use crate::operator_connection::Error as LinkError;
+    use crate::operator_connection::review_channel::Operator;
+    use std::io::Write;
+    let policy = review_policy();
+    let (server, client) = review_sockets();
+    assert!(matches!(
+        Operator::accept(server, &policy),
+        Err(LinkError::RootServiceRequired)
+    ));
+    assert!(!crate::operator_browser::review_client::trusted_service(
+        &client
+    ));
+    let wrong = crate::macos_peer::ExpectedOperator::same_account(
+        nix::unistd::geteuid().as_raw() + 1,
+        nix::unistd::getegid().as_raw(),
+    )
+    .unwrap();
+    let (server, _client) = review_sockets();
+    assert!(matches!(
+        Operator::synthetic(server, &wrong),
+        Err(LinkError::OperatorPeerDenied)
+    ));
+    for body in [
+        &b""[..],
+        br#"{"schema":1,"operation":"begin_assertion"}"#,
+        br#"{"schema":1,"operation":"begin_replacement","target":"other"}"#,
+        br#"{"schema":1,"schema":1,"operation":"begin_replacement"}"#,
+        &vec![0; 32769],
+    ] {
+        let (server, mut client) = review_sockets();
+        client
+            .write_all(&(body.len() as u32).to_be_bytes())
+            .unwrap();
+        if body.len() <= 32768 {
+            client.write_all(body).unwrap();
+        }
+        client.shutdown(std::net::Shutdown::Write).unwrap();
+        assert!(Operator::synthetic(server, &policy).is_err());
+        assert_eq!(client.read(&mut [0]).unwrap(), 0);
+    }
+}
+
+fn channel_review<'p>(
+    lease: RouteLease,
+    proposal: &DownloadProposal,
+    reviewed: &knx_selected_product_parser::glass_lite_plan::Reviewed<'p>,
+    scope: ProposalScope,
+    before: &Readback<'_>,
+    authenticator: &mut SoftPasskey,
+) -> StepJournal<'p> {
+    use crate::{
+        operator_browser::review_client::Client, operator_connection::review_channel::Operator,
+    };
+    let (server, client) = review_sockets();
+    std::thread::scope(|threads| {
+        let page = threads.spawn(move || {
+            let (link, ready) = Client::synthetic(client).unwrap();
+            let (submission, run) = submit_in_simulated_page(&ready, authenticator);
+            let receipt = link.finish(&submission).unwrap();
+            run.confirm(&receipt);
+        });
+        let operator = Operator::synthetic(server, &review_policy()).unwrap();
+        let journal = operator
+            .review(lease, test_review(proposal), reviewed, scope, before)
+            .unwrap();
+        page.join().unwrap();
+        journal
+    })
+}
+
+#[test]
+fn replacement_channel_consumes_lost_receipt_and_rejects_trailing_submission() {
+    use crate::{
+        operator_browser::review_client::Client, operator_connection::review_channel::Operator,
+    };
+    use std::{io::Write, net::Shutdown};
+    let plan = replacement_plan(3);
+    let reviewed = plan.review(plan.digest()).unwrap();
+    let before = replacement_start();
+    for lost_receipt in [false, true] {
+        let mut fixture = SuccessorFixture::new();
+        let mut scope = replacement_scope();
+        let now = review_clock();
+        scope.expires_at_utc_seconds = now + 90;
+        let proposal = reviewed.propose_replacement(scope, &before, now).unwrap();
+        let selected = selected_input(&fixture, &proposal);
+        stage_selection(&fixture, &serde_json::to_vec(&selected).unwrap());
+        let acquire = || RouteLease::selected_fixture(&fixture.parent, review_clock());
+        let lease = acquire().unwrap();
+        let (server, client) = review_sockets();
+        let mut inject = client.try_clone().unwrap();
+        let key = &mut fixture.authenticator;
+        std::thread::scope(|threads| {
+            let page = threads.spawn(move || {
+                let (link, ready) = Client::synthetic(client).unwrap();
+                let view: serde_json::Value = unique_json(&ready).unwrap();
+                let assertion = sign(
+                    key,
+                    serde_json::from_value(view["options"].clone()).unwrap(),
+                );
+                let credential: serde_json::Value = unique_json(&assertion).unwrap();
+                let body =
+                    serde_json::to_vec(&serde_json::json!({"credential":credential})).unwrap();
+                if lost_receipt {
+                    assert!(link.finish(&body).is_err());
+                } else {
+                    let mut frame = (body.len() as u32).to_be_bytes().to_vec();
+                    frame.extend_from_slice(&body);
+                    frame.push(1);
+                    inject.write_all(&frame).unwrap();
+                    inject.shutdown(Shutdown::Write).unwrap();
+                    // Keep the read half open until the server rejects the
+                    // extra byte. A full peer close can fail socket setup
+                    // before the trailing data check on macOS.
+                    inject.set_nonblocking(false).unwrap();
+                    inject
+                        .set_read_timeout(Some(Duration::from_secs(3)))
+                        .unwrap();
+                    assert_eq!(inject.read(&mut [0]).unwrap(), 0);
+                }
+            });
+            let mut operator = Operator::synthetic(server, &review_policy()).unwrap();
+            operator.interrupt_receipt = lost_receipt;
+            let result = operator.review(lease, test_review(&proposal), &reviewed, scope, &before);
+            use crate::operator_connection::Error as LinkError;
+            assert_eq!(
+                result.err(),
+                Some(if lost_receipt {
+                    LinkError::Io
+                } else {
+                    LinkError::InvalidFrame
+                })
+            );
+            page.join().unwrap();
+        });
+        let next = fixture.directory.path().join("replacement-execution");
+        if lost_receipt {
+            assert!(next.join("replacement-assertion.json").is_file());
+            assert_eq!(journal_records(&next).len(), 1);
+            assert!(acquire().is_err());
+        } else {
+            assert_eq!(std::fs::read_dir(&next).unwrap().count(), 0);
+            assert!(acquire().is_ok());
+        }
+        fixture.unchanged();
+    }
 }

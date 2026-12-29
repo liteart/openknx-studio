@@ -269,6 +269,31 @@ The authenticated service channel, bootstrap in an isolated operator
 session and actual browser interaction still require live qualification.
 The verifier cannot independently attest what a person saw on a screen.
 
+### Operator connection in the connected rehearsal
+
+The temporary connected build also tests the service and browser bridge
+over a private macOS Unix socket. The service checks the kernel peer
+against the operator policy and requires assertion access. Its normal
+entry requires root and wheel. The ordinary client checks the service
+peer at the fixed endpoint. Both ends use bounded length-prefixed frames
+and absolute session deadlines.
+
+The initial object permits only `schema` 1 and `operation`
+`begin_replacement`. The service supplies the entire challenge and
+review. A client sends one credential object inside the page's submission
+envelope, then closes its write half. Extra bytes stop verification.
+Only a matching recorded digest can reach the page as confirmation.
+If the service fails to send the receipt it drops the journal without
+dispatch. A durable reservation still blocks a second attempt. Even a
+successful send cannot establish that the page received the receipt.
+
+The test uses a temporary listener and two unprivileged peers. Only
+test constructors permit this pairing. Real kernel credentials and the
+operator policy are checked at the service end. Rejection of ordinary
+processes by the normal privilege checks is tested separately. The
+test makes no connection to the installed endpoint. The installed
+property service still has no replacement operation.
+
 ## Prior property journal
 
 The successor checks the Task-153 property plan against the spent assertion,
