@@ -5,7 +5,7 @@
 | Field | Value |
 |---|---|
 | Task ID | Task-152 |
-| Status | In progress |
+| Status | Done |
 | Stage | PoC dependency |
 | Component / Git project | knx-editor / human approval prototype |
 | Owner | Primary coordinator and editor implementer |
@@ -46,13 +46,13 @@ platform or browser providers; actual platform behavior must be tested.
 
 ## Acceptance criteria
 
-- [ ] AC-001: A user-controlled enrollment and passkey assertion bind a tested
+- [x] AC-001: A user-controlled enrollment and passkey assertion bind a tested
   exact plan without disclosing the PIN to the agent or backend.
-- [ ] AC-002: Changed plan/target, unknown credential, invalid origin/RP,
+- [x] AC-002: Changed plan/target, unknown credential, invalid origin/RP,
   absent user verification, replay and expiration are rejected.
-- [ ] AC-003: Tests establish the stated operator/MCP separation and clearly
+- [x] AC-003: Tests establish the stated operator/MCP separation and clearly
   record any same-principal or trusted-display limitations.
-- [ ] AC-004: The prototype integrates with the existing editor guard without
+- [x] AC-004: The prototype integrates with the existing editor guard without
   treating synthetic credentials or tests as a real grant.
 
 ## Dependencies, tests and boundaries
@@ -72,6 +72,55 @@ Any package dependency must have its version, license and security properties
 reviewed and pinned before use.
 
 ## Completion record
+
+### Technical acceptance — 2026-12-29
+
+**PASS for the selected macOS prototype.** Tasks 019 and 151 are Done.
+No phase gate applies. The following assessment supersedes earlier pending
+acceptance statements. No physical operation or provider prompt was repeated.
+
+- **AC-001.** The owner completed the macOS platform-vault ceremony and
+  protected enrollment and assertion on the integrated service at
+  `de571a6a582c87a0af8386c7431968037e8d1ba5`. [Task-020](Task-020.md)
+  links the plan digest to the owner's transcript. The authenticator handles
+  user verification. No PIN is an input to this verifier.
+- **AC-002.** Negative tests cover changed plan, target, payload, recovery,
+  credential, RP, origin, challenge, signature, user verification, replay
+  after journal reopen and expiry. Pending state is consumed on submission.
+- **AC-003.** The development process exposes no approval issuer. The
+  protected credential and service are separate from the development demo.
+  The shared ordinary account can reach the UI and interfere with its
+  desktop display. This does not establish trusted transaction display,
+  isolated same-user execution or phone-only custody.
+- **AC-004.** The compile-fail check separates development receipts from
+  the guard. Only a test fixture bridges synthetic assertions to a mock
+  session. The integrated protected path is assessed separately in
+  [Task-153](Task-153.md).
+
+Independent source review and the following checks passed at editor
+`3dc22b6dfade7fcc04b90694cb0b0415dc3383c9`, macOS 27.2.1 arm64,
+Rust 1.99.1, Node 25.6.1. Cargo.lock SHA-256
+`18c07d5ca9f77e384e92fd218e9686d2ba0ed05ad48b08826a0a8bf83cb694a8`.
+Counts were 66 library tests, one compile-fail test, nine JavaScript tests
+and seven browser-server tests. The sandbox denied one loopback bind on
+the initial run. All seven passed with local sockets available. Private
+logs are `open-tasks-20261229/152.log` and `152-loopback.log`.
+
+```sh
+cd experiments/task152-passkey
+cargo fmt --all -- --check
+cargo clippy --locked --offline --no-default-features --all-targets -- -D warnings
+cargo test --locked --offline --no-default-features --lib
+cargo test --locked --offline --no-default-features --doc
+node --test browser_test.mjs
+cargo test --locked --offline --no-default-features --bin task152-browser-demo
+```
+
+Windows provider enrollment remains inconclusive. Native Windows synthetic
+registry tests and Linux container tests below do not prove real provider
+support. Linux provider operation and production authorization remain NOT RUN.
+
+### Earlier evidence
 
 On 2026-11-08 the owner completed protected macOS passkey enrollment and an
 exact-plan assertion through the Task153 operator service. The owner-provided

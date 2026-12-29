@@ -49,8 +49,9 @@ leaves authenticator attachment unrestricted: a future browser UI can offer
 the macOS vault, Windows platform credentials or supported Linux authenticators
 and a phone where the browser supports it. It does not invoke a macOS-only
 keychain API. The owner completed macOS platform-vault enrollment and assertion
-through the protected Task153 path; Windows and Linux provider ceremonies
-remain NOT RUN. A synchronized credential does not prove that its private key
+through the protected Task153 path. The Windows provider attempt remained
+inconclusive and the Linux provider ceremony was not run.
+A synchronized credential does not prove that its private key
 is held only on the phone.
 
 Enrollment is explicitly **development enrollment**, stored only in process
@@ -217,6 +218,10 @@ operator observation; the null-Origin explanation is standards-derived until a
 sanitized native request observation confirms it. Nine simulated browser tests
 cover the explicit POST referrer policy and safe diagnostics.
 
-An operator-driven native-vault browser enrollment/assertion, protected enrollment,
-trusted-display/separation tests and hardware integration remain **NOT RUN**.
-Task152 acceptance criteria and the Task020 hardware write remain incomplete.
+The browser diagnostics above describe an earlier checkpoint. The owner
+subsequently completed the macOS enrollment and assertion through the
+[protected service](../../tasks/Task-153.md). See the
+[verifier assessment](../../tasks/Task-152.md) and the separate
+[operator-supplied execution evidence](../../tasks/Task-020.md).
+The development demo still cannot issue physical approvals. The desktop
+summary remains subject to interference by code under the same account.
