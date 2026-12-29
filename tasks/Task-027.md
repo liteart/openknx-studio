@@ -119,10 +119,11 @@ reproduced the earlier baseline in 12.533 seconds. The operator has
 authorized the selected target. No replacement has been approved
 by the backend or dispatched.
 
-1. Identify and qualify the [foreground host](Task-196.md) and the
-   matching operator tools. The [Task-177](Task-177.md) helper remains
-   diagnostic. An authorized installation, cross-account verification
-   and reconciliation of the retained endpoint are still required.
+1. Qualify the [foreground host](Task-196.md) and the operator tools
+   identified by [Task-197](Task-197.md). The [Task-177](Task-177.md)
+   helper remains diagnostic. An authorized installation, protected
+   input placement, cross-account verification and reconciliation of
+   the retained endpoint are still required.
    The property service and spent assertion cannot be reused.
 2. Confirm actual device access and acceptable session timing. Refresh
    the direct route, identity and differing starting image under one
@@ -1052,3 +1053,14 @@ At the 12.533 s observation, subtracting the 2 s transfer allowance
 and 96 s minimum dispatch reserve from 120 s leaves at most 9.467 s
 for all other work including admission, review and terminal input.
 That upper bound does not qualify real operator timing.
+
+### Identified local tools · 2026-12-29
+
+[Task-197](Task-197.md) verified four local tools from
+`0c4f4b13fd46f06e66ca767ee6a8e393886f0312` using stager
+`0586739ac496a37253267fd3e1ff48f64019f2fd`. The actual signed preparation command
+matched the 54-step preview against private historical inputs with a
+synthetic route. The identified host still needs an additive reviewed
+installation, protected input placement and a cross-account check
+followed by explicit reconciliation of the retained socket. No
+physical action or approval was attempted.
