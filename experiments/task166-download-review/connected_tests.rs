@@ -30,9 +30,23 @@ fn connected_peer_runs_only_on_loopback() {
         "changed_before",
         "cancelled",
         "stock",
+        "insufficient",
+        "intent_expired",
+        "intent_shortened",
+        "verify_shortened",
+        "filing_expired",
         "complete",
     ] {
-        let mut cmd = Command::new(if mode == "complete" {
+        let extended = matches!(
+            mode,
+            "complete"
+                | "insufficient"
+                | "intent_expired"
+                | "intent_shortened"
+                | "verify_shortened"
+                | "filing_expired"
+        );
+        let mut cmd = Command::new(if extended {
             env!("TASK027_PLAN_SIM_EXTENDED")
         } else {
             env!("TASK027_PLAN_SIM")
@@ -65,8 +79,8 @@ fn connected_peer_runs_only_on_loopback() {
                 .as_secs()
         };
         let mut fixture = SuccessorFixture::on_route(scope.gateway);
-        scope.expires_at_utc_seconds = clock() + 90;
-        let (lease, material) = if mode == "complete" {
+        scope.expires_at_utc_seconds = clock() + if mode == "insufficient" { 60 } else { 90 };
+        let (lease, material) = if extended {
             // The independently inspected peer starts every selected cell at
             // zero. Pin this known synthetic baseline before taking a sample.
             let mut spans = replacement_start().spans.to_vec();
@@ -164,7 +178,7 @@ fn connected_peer_runs_only_on_loopback() {
             );
             assert!(crate::enrollment_store::exclusive_store_lock(&fixture.parent).is_err());
             sample.with_readback(|before| {
-                if mode == "complete" {
+                if extended {
                     assert!(
                         before
                             .spans
@@ -191,6 +205,23 @@ fn connected_peer_runs_only_on_loopback() {
             })
         };
         assert!(crate::enrollment_store::exclusive_store_lock(&fixture.parent).is_err());
+        let mut journal = journal;
+        journal.expire_after_terminal = mode == "filing_expired";
+        let verify_index = if mode == "verify_shortened" {
+            Some(
+                journal
+                    .shorten_after_verify_outcome_for_fixture(Duration::from_secs(30))
+                    .unwrap(),
+            )
+        } else {
+            None
+        };
+        if mode == "intent_expired" {
+            journal.shorten_after_unload_intent_for_fixture(Duration::ZERO);
+        }
+        if mode == "intent_shortened" {
+            journal.shorten_after_unload_intent_for_fixture(Duration::from_secs(75));
+        }
         let cancel = AtomicBool::new(mode == "cancelled");
         let report = journal.run_loopback(
             &reviewed,
@@ -205,8 +236,23 @@ fn connected_peer_runs_only_on_loopback() {
         assert_eq!(path.metadata().unwrap().mode() & 0o777, 0o600);
         let terminal: serde_json::Value =
             serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        let refusal = directory.join("loopback-filing-refusal.json");
+        let outcome = if mode == "filing_expired" {
+            assert_eq!(terminal["result"], "matching_after");
+            assert_eq!(refusal.metadata().unwrap().mode() & 0o777, 0o600);
+            let saved: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(refusal).unwrap()).unwrap();
+            assert_eq!(saved["kind"], "download_loopback_filing_refusal.v1");
+            assert_eq!(saved["proposal_sha256"], digest);
+            assert_eq!(saved["physical_success"], false);
+            assert_eq!(saved["quarantine"], true);
+            saved
+        } else {
+            assert!(!refusal.exists());
+            terminal.clone()
+        };
         assert_eq!(
-            terminal["result"],
+            outcome["result"],
             report
                 .result
                 .as_ref()
@@ -227,6 +273,79 @@ fn connected_peer_runs_only_on_loopback() {
             "wrong_serial" => assert_eq!(report.result, Err(LinkFailure::Identity)),
             "changed_before" => assert_eq!(report.result, Err(LinkFailure::Changed)),
             "cancelled" => assert_eq!(report.result, Err(LinkFailure::Cancelled)),
+            "insufficient" => {
+                assert_eq!(report.result, Err(LinkFailure::Budget));
+                assert_eq!(attempts, 10);
+                assert!(!report.quarantine);
+                assert_eq!(report.sessions[0].device_close, Some(true));
+                assert_eq!(report.sessions[0].gateway_close, Some(true));
+                assert!(
+                    records
+                        .iter()
+                        .any(|record| record["kind"] == "timing_refused"
+                            && record["index"] == 10
+                            && record["reason"] == "download_link.insufficient_window")
+                );
+                assert!(
+                    !records
+                        .iter()
+                        .any(|record| record["kind"] == "attempted" && record["index"] == 10)
+                );
+            }
+            "filing_expired" => {
+                assert_eq!(report.result, Err(LinkFailure::Expired));
+                assert!(report.quarantine);
+                assert_eq!(attempts, 51);
+                assert_eq!(report.sessions[1].device_close, Some(true));
+                assert_eq!(report.sessions[1].gateway_close, Some(true));
+                assert_eq!(records.last().unwrap()["kind"], "independent_readback");
+            }
+            "intent_expired" => {
+                use super::replacement::step_journal::JournalError;
+                assert_eq!(
+                    report.result,
+                    Err(LinkFailure::Journal(JournalError::Expired))
+                );
+                assert_eq!(attempts, 11);
+                assert!(report.quarantine);
+                assert_eq!(records.last().unwrap()["kind"], "stopped");
+                assert_eq!(records.last().unwrap()["index"], 10);
+                assert!(
+                    !records
+                        .iter()
+                        .any(|r| r["kind"] == "outcome" && r["index"] == 10)
+                );
+            }
+            "intent_shortened" => {
+                assert_eq!(report.result, Err(LinkFailure::Budget));
+                assert_eq!(attempts, 11);
+                assert!(report.quarantine);
+                assert_eq!(records.last().unwrap()["kind"], "timing_refused");
+                assert_eq!(records.last().unwrap()["index"], 10);
+                assert!(!records.iter().any(|record| record["kind"] == "outcome"
+                    && record["index"].as_u64().is_some_and(|index| index >= 10)));
+                assert!(!records.iter().any(|record| record["kind"] == "attempted"
+                    && record["index"].as_u64().is_some_and(|index| index > 10)));
+            }
+            "verify_shortened" => {
+                assert_eq!(report.result, Err(LinkFailure::Budget));
+                assert!(report.quarantine);
+                let index = verify_index.unwrap();
+                assert_eq!(attempts, index + 1);
+                let outcome = records
+                    .iter()
+                    .find(|record| record["kind"] == "outcome" && record["index"] == index)
+                    .unwrap();
+                assert_eq!(outcome["matches"], true);
+                assert_eq!(records.last().unwrap()["kind"], "outcome");
+                assert_eq!(records.last().unwrap()["index"], index);
+                assert!(!records.iter().any(|record| {
+                    record["kind"] == "attempted"
+                        && record["index"]
+                            .as_u64()
+                            .is_some_and(|later| later > index as u64)
+                }));
+            }
             "stock" => {
                 assert_eq!(attempts, 31);
                 assert_eq!(report.result, Err(LinkFailure::MemoryDeadline));
@@ -245,7 +364,7 @@ fn connected_peer_runs_only_on_loopback() {
                 assert_eq!(records.last().unwrap()["kind"], "independent_readback");
             }
         }
-        if mode != "complete" && mode != "stock" {
+        if !extended && mode != "stock" {
             assert!(!report.quarantine && attempts <= 10);
         }
         if mode != "cancelled" && mode != "stock" {

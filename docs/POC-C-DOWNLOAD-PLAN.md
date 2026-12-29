@@ -590,6 +590,56 @@ has a partial line. An unavailable receipt fails closed. The temporary
 directory is discarded after assertions. No physical success or functional
 effect can be established here. A possible write still requires quarantine.
 
+### Timing before the first unload
+
+[Task-175](../tasks/Task-175.md) adds a timing policy to the synthetic
+connected rehearsal. The operator socket limits sampling, review and
+receipt delivery. It does not renew the challenge. The journal inherits
+the challenge's monotonic deadline and the earlier of the proposal and
+challenge expiries. Before issuing new work, use the smaller remaining
+interval on those two clocks. A backward wall-clock observation,
+cancellation or exhausted interval stops progression.
+
+After matching the complete starting image, require **more than 76
+seconds** of remaining authority before preparing the first unload.
+Repeat that test after persisting its intent. An insufficient window here
+before the intent
+leaves ten read and authorization steps, a timing refusal and the
+terminal report. A durable unload intent without an outcome requires
+conservative quarantine even if a timing check stopped dispatch.
+
+| Stage | Reserved seconds in the simulator |
+|---|---:|
+| Configuration through the last completion, including journal writes and Verify Mode confirmation | 20 |
+| Basic restart with its own disconnect and retirement | 12 |
+| First gateway disconnect | 5 |
+| Independent reconnect, capacity, status and all readback spans | 20 |
+| Final device close | 12 |
+| Final gateway close | 5 |
+| Journal margin | 2 |
+
+The configuration and independent readback each have an aggregate
+deadline. A new request must fit the remaining stage window and leave
+the later reserves intact. Await the fork's restart directly after
+checking the full restart allowance. Cleanup has separate bounded time
+even after expiry. Record an observed Verify Mode response before
+attempting its independent property read. A failure there prevents
+further configuration.
+
+Recheck the remaining interval after recording independent readback and
+closing both sessions. Carry the last precise wall time through filing.
+If the terminal sync crosses expiry or cancellation, preserve the sealed
+comparison and write `loopback-filing-refusal.json` for the same proposal.
+This refusal takes precedence over `loopback-terminal.json` and requires
+quarantine. Failure to file either record also requires quarantine. An
+interrupted filing or a terminal file alone cannot establish success.
+No file permits resumption.
+
+These values are limits for the local peer. Neither a completed rehearsal
+nor the older sectional sample establishes time bounds for a real
+device or filesystem. Do not apply these simulation thresholds as a
+hardware qualification.
+
 ## Functional switch observation
 
 [Task-174](../tasks/Task-174.md) correlates the command group with a

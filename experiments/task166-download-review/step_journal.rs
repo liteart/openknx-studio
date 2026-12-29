@@ -106,6 +106,10 @@ pub(crate) struct StepJournal<'a> {
     boundaries: usize,
     #[cfg(test)]
     expire_at_boundary: Option<usize>,
+    #[cfg(test)]
+    pub(crate) expire_after_terminal: bool,
+    #[cfg(test)]
+    shorten_after_persist: Option<(&'static str, usize, std::time::Duration)>,
 }
 
 pub(super) fn reserve(parent: &File, name: &str) -> Result<File, JournalError> {
@@ -256,6 +260,10 @@ impl<'a> StepJournal<'a> {
             boundaries: 0,
             #[cfg(test)]
             expire_at_boundary: None,
+            #[cfg(test)]
+            expire_after_terminal: false,
+            #[cfg(test)]
+            shorten_after_persist: None,
         };
         journal.persist(json!({"schema":1,"kind":"download_step_journal.v1",
             "proposal_sha256":witness.proposal.digest(),"created_at_utc_seconds":now,
@@ -274,6 +282,26 @@ impl<'a> StepJournal<'a> {
     #[cfg(test)]
     pub(crate) fn expire_during_next_persist(&mut self) {
         self.expire_at_boundary = Some(self.boundaries + 2);
+    }
+    #[cfg(test)]
+    pub(crate) fn shorten_after_unload_intent_for_fixture(
+        &mut self,
+        remaining: std::time::Duration,
+    ) {
+        self.shorten_after_persist = Some(("attempted", 10, remaining));
+    }
+    #[cfg(test)]
+    pub(crate) fn shorten_after_verify_outcome_for_fixture(
+        &mut self,
+        remaining: std::time::Duration,
+    ) -> Result<usize, JournalError> {
+        let index = self
+            .steps
+            .iter()
+            .position(|step| matches!(step, Step::EnableVerifyMode))
+            .ok_or(JournalError::UnsupportedPlan)?;
+        self.shorten_after_persist = Some(("outcome", index, remaining));
+        Ok(index)
     }
     fn boundary(&mut self) -> Result<(), JournalError> {
         #[cfg(test)]
@@ -311,6 +339,18 @@ impl<'a> StepJournal<'a> {
             .map_err(|_| JournalError::Persistence)?;
         self.bytes += bytes.len();
         self.state = previous;
+        #[cfg(test)]
+        if let Some((kind, index, remaining)) = self.shorten_after_persist
+            && record["kind"] == kind
+            && record["index"].as_u64() == Some(index as u64)
+        {
+            // Trigger only after file and directory sync. The test can consume
+            // authority, never create a new or longer witness lifetime.
+            self.shorten_after_persist = None;
+            if let Some(shortened) = Instant::now().checked_add(remaining) {
+                self.deadline = self.deadline.min(shortened);
+            }
+        }
         Ok(())
     }
     fn stop(&mut self, error: JournalError, now: u64) -> JournalError {

@@ -27,6 +27,7 @@ use knx_selected_product_parser::glass_lite_plan::{
 };
 use selections::{Connected, Selections};
 use std::{
+    cell::Cell,
     io::Write,
     net::{Ipv4Addr, SocketAddrV4},
     sync::atomic::{AtomicBool, Ordering},
@@ -46,10 +47,58 @@ const SPANS: [(u16, usize); 5] = [
 const SECTION_COUNT: usize = 13;
 const SECTION_BYTES: usize = 96;
 
-#[derive(Clone, Copy)]
-enum Phase {
-    Dispatch,
-    Sampling,
+// Synthetic loopback limits only, not measured hardware timing guarantees.
+const CONFIGURE: Duration = Duration::from_secs(20);
+const POSTCHECK: Duration = Duration::from_secs(20);
+const JOURNAL_MARGIN: Duration = Duration::from_secs(2);
+const POST_TAIL: Duration = RETIRE.saturating_add(LIMIT).saturating_add(JOURNAL_MARGIN);
+const RESTART_TAIL: Duration = LIMIT.saturating_add(POSTCHECK).saturating_add(POST_TAIL);
+const CONFIGURE_TAIL: Duration = RETIRE.saturating_add(RESTART_TAIL);
+const UNLOAD_WINDOW: Duration = CONFIGURE.saturating_add(CONFIGURE_TAIL);
+
+struct WorkWindow {
+    deadline: Instant,
+    reserve: Duration,
+}
+
+fn authority_remaining(
+    wall: Duration,
+    expires: u64,
+    monotonic: Duration,
+    last_wall: Duration,
+    cancelled: bool,
+) -> Result<Duration, Failure> {
+    if cancelled {
+        return Err(Failure::Cancelled);
+    }
+    if wall < last_wall {
+        return Err(Failure::Expired);
+    }
+    Duration::from_secs(expires)
+        .checked_sub(wall)
+        .map(|left| left.min(monotonic))
+        .filter(|left| !left.is_zero())
+        .ok_or(Failure::Expired)
+}
+
+fn work_budget(
+    left: Duration,
+    stage_left: Duration,
+    reserve: Duration,
+    limit: Duration,
+) -> Result<Duration, Failure> {
+    left.checked_sub(reserve)
+        .map(|left| left.min(stage_left).min(limit))
+        .filter(|left| !left.is_zero())
+        .ok_or(Failure::Budget)
+}
+
+fn require_window(left: Duration, required: Duration) -> Result<(), Failure> {
+    if left <= required {
+        Err(Failure::Budget)
+    } else {
+        Ok(())
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -152,6 +201,7 @@ pub(crate) enum Failure {
     Cleanup,
     Cancelled,
     Expired,
+    Budget,
     Journal(JournalError),
 }
 impl Failure {
@@ -174,6 +224,7 @@ impl Failure {
             Self::Cleanup => "download_link.cleanup",
             Self::Cancelled => "download_link.cancelled",
             Self::Expired => "download_link.expired",
+            Self::Budget => "download_link.insufficient_window",
             Self::Journal(error) => error.key(),
         }
     }
@@ -204,7 +255,8 @@ fn now() -> u64 {
 }
 
 struct Driver<'a> {
-    phase: Phase,
+    work: Option<WorkWindow>,
+    last_wall: Cell<Duration>,
     rt: Runtime,
     cancel: &'a AtomicBool,
     reviewed: &'a Reviewed<'a>,
@@ -215,38 +267,58 @@ struct Driver<'a> {
 }
 
 impl Driver<'_> {
-    fn ready(&self) -> Result<(), Failure> {
-        if self.cancel.load(Ordering::Acquire) {
-            return Err(Failure::Cancelled);
-        }
-        let time = now();
-        if time < self.last_time || time >= self.expires || Instant::now() >= self.deadline {
-            return Err(Failure::Expired);
-        }
-        Ok(())
-    }
-
-    fn budget(&self, limit: Duration) -> Result<Duration, Failure> {
-        self.ready()?;
-        if matches!(self.phase, Phase::Dispatch) {
-            return Ok(limit);
-        }
-        let wall = Duration::from_secs(self.expires)
-            .checked_sub(
-                SystemTime::now()
-                    .duration_since(UNIX_EPOCH)
-                    .map_err(|_| Failure::Expired)?,
-            )
-            .ok_or(Failure::Expired)?;
+    fn remaining(&self) -> Result<Duration, Failure> {
+        let wall = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|_| Failure::Expired)?;
         let monotonic = self
             .deadline
             .checked_duration_since(Instant::now())
-            .ok_or(Failure::Expired)?;
-        let budget = limit.min(wall).min(monotonic);
-        if budget.is_zero() {
-            return Err(Failure::Expired);
+            .unwrap_or(Duration::ZERO);
+        let last_wall = self
+            .last_wall
+            .get()
+            .max(Duration::from_secs(self.last_time));
+        let left = authority_remaining(
+            wall,
+            self.expires,
+            monotonic,
+            last_wall,
+            self.cancel.load(Ordering::Acquire),
+        )?;
+        self.last_wall.set(wall);
+        Ok(left)
+    }
+
+    fn ready(&self) -> Result<(), Failure> {
+        self.remaining().map(|_| ())
+    }
+
+    fn budget(&self, limit: Duration) -> Result<Duration, Failure> {
+        let left = self.remaining()?;
+        match &self.work {
+            Some(work) => work_budget(
+                left,
+                work.deadline
+                    .checked_duration_since(Instant::now())
+                    .ok_or(Failure::Budget)?,
+                work.reserve,
+                limit,
+            ),
+            None => Ok(left.min(limit)),
         }
-        Ok(budget)
+    }
+
+    fn begin_window(&mut self, work: Duration, reserve: Duration) -> Result<(), Failure> {
+        require_window(
+            self.remaining()?,
+            work.checked_add(reserve).ok_or(Failure::Budget)?,
+        )?;
+        self.work = Some(WorkWindow {
+            deadline: Instant::now().checked_add(work).ok_or(Failure::Budget)?,
+            reserve,
+        });
+        Ok(())
     }
 
     fn property(
@@ -386,7 +458,7 @@ impl Driver<'_> {
         match attempt.step {
             Step::Connect => {
                 self.rt
-                    .block_on(session.connect(LIMIT))
+                    .block_on(session.connect(self.budget(LIMIT)?))
                     .map_err(|_| Failure::Session)?;
                 Ok(StepOutcome::Connected)
             }
@@ -421,7 +493,7 @@ impl Driver<'_> {
                 let mut request = ConnectedAuthorize::new(address, key);
                 let level = self
                     .rt
-                    .block_on(session.authorize(&mut request, LIMIT))
+                    .block_on(session.authorize(&mut request, self.budget(LIMIT)?))
                     .map_err(|_| Failure::Authorization)?;
                 Ok(StepOutcome::AuthorizationLevel(level.raw()))
             }
@@ -444,7 +516,7 @@ impl Driver<'_> {
                     Connected::Control(mut request) => {
                         let state = self
                             .rt
-                            .block_on(session.write_load_control(&mut request, LIMIT))
+                            .block_on(session.write_load_control(&mut request, self.budget(LIMIT)?))
                             .map_err(|_| Failure::Exchange)?;
                         Ok(StepOutcome::LoadState(match state {
                             LoadState::Loading => ReadbackLoadState::Loading,
@@ -456,15 +528,9 @@ impl Driver<'_> {
                     Connected::Verify(mut request) => {
                         *bytes = self
                             .rt
-                            .block_on(session.write_property(&mut request, LIMIT))
+                            .block_on(session.write_property(&mut request, self.budget(LIMIT)?))
                             .map_err(|_| Failure::Exchange)?
                             .data;
-                        if bytes.as_slice() == [4] {
-                            sequence.verify_echo = self.property(session, 0, 14, 1)? == [4];
-                            if !sequence.verify_echo {
-                                return Err(Failure::Exchange);
-                            }
-                        }
                         Ok(StepOutcome::VerifyMode(bytes))
                     }
                     Connected::Memory(mut request) => {
@@ -473,7 +539,9 @@ impl Driver<'_> {
                         }
                         let observed = self
                             .rt
-                            .block_on(session.write_qualified_memory(&mut request, LIMIT))
+                            .block_on(
+                                session.write_qualified_memory(&mut request, self.budget(LIMIT)?),
+                            )
                             .map_err(|error| match error {
                                 ManagementSessionError::Deadline => Failure::MemoryDeadline,
                                 _ => Failure::Exchange,
@@ -490,6 +558,7 @@ impl Driver<'_> {
                 if !sequence.writes.as_ref().is_some_and(Selections::exhausted) {
                     return Err(Failure::Selection);
                 }
+                require_window(self.remaining()?, RETIRE + RESTART_TAIL)?;
                 let mut request = ConnectedBasicRestart::new(address);
                 let started = Instant::now();
                 let BasicRestartObservation::TransportAcknowledgedUnverified = self
@@ -529,6 +598,7 @@ impl StepJournal<'_> {
             sessions: Default::default(),
             quarantine: false,
         };
+        let mut last_wall = Duration::from_secs(self.last_time);
         if loopback(self.gateway)
             && self.state == State::Ready
             && self.index == 0
@@ -536,7 +606,12 @@ impl StepJournal<'_> {
                 .simulation_steps(self.target)
                 .is_ok_and(|steps| std::ptr::eq(self.steps, steps))
         {
-            report.result = self.drive(reviewed, cancel, key, &mut report);
+            report.result = self
+                .drive(reviewed, cancel, key, &mut report)
+                .map(|observed| {
+                    last_wall = observed;
+                    ReadbackOutcome::MatchingAfter
+                });
         }
         if report
             .sessions
@@ -545,17 +620,62 @@ impl StepJournal<'_> {
         {
             report.quarantine = true;
         }
+        // Carry the last precise clock observation across both filing boundaries.
+        if report.result.is_ok() {
+            match self.filing_time(last_wall, cancel) {
+                Ok(started) => last_wall = started,
+                Err(reason) => {
+                    report.result = Err(reason);
+                    report.quarantine = true;
+                }
+            }
+        }
         if self.finish(&report).is_err() {
             report.result = Err(Failure::Journal(JournalError::Persistence));
             report.quarantine = true;
+        } else if report.result.is_ok() {
+            #[cfg(test)]
+            if self.expire_after_terminal {
+                self.deadline = Instant::now();
+            }
+            if let Err(reason) = self.filing_time(last_wall, cancel) {
+                // The sealed comparison cannot be rewritten. Publish a separate
+                // refusal overriding its disposition, never a second success.
+                let refusal = serde_json::json!({
+                    "kind": "download_loopback_filing_refusal.v1",
+                    "proposal_sha256": self.proposal_sha256,
+                    "at_utc_seconds": now(),
+                    "result": reason.key(),
+                    "quarantine": true,
+                    "physical_success": false,
+                });
+                report.result = match self.seal("loopback-filing-refusal.json", refusal) {
+                    Ok(()) => Err(reason),
+                    Err(_) => Err(Failure::Journal(JournalError::Persistence)),
+                };
+                report.quarantine = true;
+            }
         }
         report
     }
 
+    fn filing_time(&self, last_wall: Duration, cancel: &AtomicBool) -> Result<Duration, Failure> {
+        let wall = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|_| Failure::Expired)?;
+        authority_remaining(
+            wall,
+            self.expires,
+            self.deadline.saturating_duration_since(Instant::now()),
+            last_wall,
+            cancel.load(Ordering::Acquire),
+        )?;
+        Ok(wall)
+    }
+
     // An outcome remains recordable even after a partial step journal write.
     // Never append to a possibly torn line or resume a stopped run.
-    fn finish(self, report: &Report) -> Result<(), JournalError> {
-        let mut receipt = super::reserve(&self.parent, "loopback-terminal.json")?;
+    fn finish(&self, report: &Report) -> Result<(), JournalError> {
         let record = serde_json::json!({
             "kind": "download_loopback_terminal.v1",
             "proposal_sha256": self.proposal_sha256,
@@ -567,6 +687,11 @@ impl StepJournal<'_> {
             "physical_success": false,
             "functional_effect": "not_tested",
         });
+        self.seal("loopback-terminal.json", record)
+    }
+
+    fn seal(&self, name: &str, record: serde_json::Value) -> Result<(), JournalError> {
+        let mut receipt = super::reserve(&self.parent, name)?;
         let bytes = serde_json::to_vec(&record).map_err(|_| JournalError::Persistence)?;
         if bytes.len() > super::MAX_RECORD {
             return Err(JournalError::Persistence);
@@ -584,10 +709,11 @@ impl StepJournal<'_> {
         cancel: &AtomicBool,
         key: AuthorizeRequest,
         report: &mut Report,
-    ) -> Result<ReadbackOutcome, Failure> {
+    ) -> Result<Duration, Failure> {
         let rt = runtime()?;
         let mut driver = Driver {
-            phase: Phase::Dispatch,
+            work: None,
+            last_wall: Cell::new(Duration::ZERO),
             rt,
             cancel,
             reviewed,
@@ -612,13 +738,23 @@ impl StepJournal<'_> {
                 self.run_steps(driver, session, &mut sequence, &mut report.quarantine)
             },
         )?;
+        driver.begin_window(POSTCHECK, POST_TAIL)?;
         with_session(
             &mut driver,
             self.gateway,
             &mut report.sessions[1],
             |driver, session, _| self.after(driver, session),
         )?;
-        Ok(ReadbackOutcome::MatchingAfter)
+        require_window(driver.remaining()?, JOURNAL_MARGIN)?;
+        Ok(driver.last_wall.get())
+    }
+
+    fn refuse_timing(&mut self, reason: Failure) -> Failure {
+        self.state = State::Stopped;
+        if self.persist(serde_json::json!({"kind":"timing_refused","index":self.index,"reason":reason.key(),"at_utc_seconds":now()})).is_err() {
+            return Failure::Journal(JournalError::Persistence);
+        }
+        reason
     }
 
     fn run_steps(
@@ -638,16 +774,47 @@ impl StepJournal<'_> {
                 {
                     return Err(Failure::Changed);
                 }
+                if let Err(reason) = driver.begin_window(CONFIGURE, CONFIGURE_TAIL) {
+                    return Err(self.refuse_timing(reason));
+                }
                 self.persist(serde_json::json!({"kind":"before_confirmed","observed_image_sha256":evidence.observed_image_sha256,"at_utc_seconds":now()}))?;
+                if let Err(reason) = driver
+                    .remaining()
+                    .and_then(|left| require_window(left, UNLOAD_WINDOW))
+                {
+                    return Err(self.refuse_timing(reason));
+                }
                 sequence.start_checked = true;
+                // next() can fail after an intent has reached durable storage.
+                // Quarantine before attempting it, even if no intent is returned.
+                *quarantine = true;
+            }
+            if self.index == 50
+                && let Err(reason) = driver
+                    .budget(LIMIT)
+                    .and_then(|_| driver.begin_window(RETIRE, RESTART_TAIL))
+            {
+                return Err(self.refuse_timing(reason));
             }
             let Some(attempt) = self.next(now(), driver.cancel.load(Ordering::Acquire))? else {
                 return Ok(());
             };
             let index = attempt.index;
             driver.last_time = self.last_time;
-            if index >= 10 {
-                *quarantine = true;
+            driver.deadline = self.deadline;
+            if index == 10
+                && let Err(reason) = driver
+                    .remaining()
+                    .and_then(|left| require_window(left, UNLOAD_WINDOW))
+            {
+                return Err(self.refuse_timing(reason));
+            }
+            if index == 50
+                && let Err(reason) = driver
+                    .remaining()
+                    .and_then(|left| require_window(left, RETIRE + RESTART_TAIL))
+            {
+                return Err(self.refuse_timing(reason));
             }
             let mut bytes = Vec::new();
             let observed = driver.exchange(session, sequence, attempt, &mut bytes);
@@ -668,6 +835,14 @@ impl StepJournal<'_> {
             }
             result?;
             driver.last_time = self.last_time;
+            driver.deadline = self.deadline;
+            driver.budget(JOURNAL_MARGIN)?;
+            if matches!(self.steps[index], Step::EnableVerifyMode) {
+                sequence.verify_echo = driver.property(session, 0, 14, 1)? == [4];
+                if !sequence.verify_echo {
+                    return Err(Failure::Exchange);
+                }
+            }
         }
     }
 
@@ -682,7 +857,7 @@ impl StepJournal<'_> {
         driver.ready()?;
         driver
             .rt
-            .block_on(session.connect(LIMIT))
+            .block_on(session.connect(driver.budget(LIMIT)?))
             .map_err(|_| Failure::Session)?;
         if driver.descriptor(session)? != self.target.mask {
             return Err(Failure::Identity);
@@ -697,6 +872,7 @@ impl StepJournal<'_> {
         if !matches {
             return Err(Failure::Readback);
         }
+        driver.budget(JOURNAL_MARGIN)?;
         Ok(())
     }
 }
@@ -839,7 +1015,8 @@ impl RouteLease {
             return Err(Failure::Route);
         }
         let mut driver = Driver {
-            phase: Phase::Sampling,
+            work: None,
+            last_wall: Cell::new(Duration::ZERO),
             rt: runtime()?,
             cancel,
             reviewed,
@@ -885,6 +1062,81 @@ impl RouteLease {
 #[cfg(test)]
 mod sampling_tests {
     use super::*;
+
+    #[test]
+    fn timing_exclusive_precise_wall_and_monotonic_edges_and_cancellation() {
+        let wall = Duration::from_millis(9500);
+        assert_eq!(
+            authority_remaining(wall, 10, LIMIT, wall, false),
+            Ok(Duration::from_millis(500))
+        );
+        assert_eq!(
+            authority_remaining(wall, 10, Duration::from_millis(100), wall, false),
+            Ok(Duration::from_millis(100))
+        );
+        for (time, monotonic, last) in [
+            (Duration::from_secs(10), LIMIT, wall),
+            (wall, Duration::ZERO, wall),
+            (wall, LIMIT, wall + Duration::from_nanos(1)),
+        ] {
+            assert_eq!(
+                authority_remaining(time, 10, monotonic, last, false),
+                Err(Failure::Expired)
+            );
+        }
+        assert_eq!(
+            authority_remaining(wall, 10, LIMIT, wall, true),
+            Err(Failure::Cancelled)
+        );
+    }
+
+    #[test]
+    fn timing_synthetic_window_and_persistence_loss_never_renew_authority() {
+        assert_eq!(UNLOAD_WINDOW, Duration::from_secs(76));
+        assert_eq!(
+            require_window(UNLOAD_WINDOW, UNLOAD_WINDOW),
+            Err(Failure::Budget)
+        );
+        assert_eq!(
+            require_window(UNLOAD_WINDOW + Duration::from_nanos(1), UNLOAD_WINDOW),
+            Ok(())
+        );
+        // The same signed deadline can pass before persistence and fail after
+        // it. No newly allocated stage window can restore the missing time.
+        assert_eq!(
+            require_window(Duration::from_secs(77), UNLOAD_WINDOW),
+            Ok(())
+        );
+        assert_eq!(
+            require_window(Duration::from_secs(75), UNLOAD_WINDOW),
+            Err(Failure::Budget)
+        );
+        assert_eq!(
+            work_budget(UNLOAD_WINDOW, CONFIGURE, CONFIGURE_TAIL, LIMIT),
+            Ok(LIMIT)
+        );
+        assert_eq!(
+            work_budget(CONFIGURE_TAIL, CONFIGURE, CONFIGURE_TAIL, LIMIT),
+            Err(Failure::Budget)
+        );
+        assert_eq!(
+            work_budget(UNLOAD_WINDOW, Duration::ZERO, CONFIGURE_TAIL, LIMIT),
+            Err(Failure::Budget)
+        );
+        assert_eq!(
+            work_budget(
+                UNLOAD_WINDOW,
+                Duration::from_millis(1),
+                CONFIGURE_TAIL,
+                LIMIT
+            ),
+            Ok(Duration::from_millis(1))
+        );
+        assert_eq!(
+            work_budget(POST_TAIL, POSTCHECK, POST_TAIL, LIMIT),
+            Err(Failure::Budget)
+        );
+    }
 
     fn target() -> Target {
         Target {
