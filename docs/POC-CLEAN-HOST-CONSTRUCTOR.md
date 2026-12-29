@@ -89,6 +89,46 @@ No package restore, Build Tools installation or vendor compile reference occurs.
 The unchanged Task-144 neutral source is built by this new explicit route;
 Task-144's original compiler script and acceptance are unchanged.
 
+## Windows 26300 reference build
+
+[Task-195](../tasks/Task-195.md) preserves the historical November
+profile above. The current development guest reported Windows build
+26300.10251 and .NET Framework Release 534296 on 2026-12-29. The
+PowerShell [signature check](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.security/get-authenticodesignature?view=powershell-5.1)
+reported `Catalog`, `Valid` and Microsoft Windows as the signer for
+all three files below. Those results describe the inspected guest.
+The build uses exact file pins. It never selects a profile by signer,
+Windows marketing version or filename alone.
+
+| Installed file | Bytes | SHA-256 |
+|---|---:|---|
+| Framework64 csc.exe | 2569576 | `eca02e6b15cde93009a59a3d129d5a77fb5008f2e1cf62cf573b6737c747ecc3` |
+| GAC netstandard.dll | 91960 | `beb15e8b1fa5e5604e3425a10c1bd6960a7dd477008d89981ac0d9c5f937334e` |
+| GAC System.ValueTuple.dll | 14648 | `746f0916e33ad75cad0db8fd57c0feda410168e9a96da36b9ff134057890902a` |
+
+The native compiler reported file version
+`14.8.10001.0 built by: bd501acdc000004`. The two GAC files retain
+their assembly versions 2.0.0.0 and 4.0.0.0 respectively, neutral
+culture and token `cc7b13ffcd2ddd51`. Their file version is 4.8.10001.0.
+The separately staged netstandard input retains the original 102856
+bytes and SHA-256
+`bbc58e1e5b1976b8093116007dbc428b09495c7c810a1350d4a379b87716c4bb`.
+
+Keep [the shared profile helper](../experiments/dca-constructor/Get-ConstructorCompilerProfile.ps1)
+with the reviewed sources. The compiler identifies one OS pair at
+build time. Build and containment tests verify the corresponding
+GAC files before compilation and check them again afterwards.
+Only this new compiler selects `OPENKNX_WINDOWS_26300_NETFX534296`.
+The project host compiles one pair and rechecks the held OS files in
+the existing applicable modes. The [offline receipt comparison](../experiments/dca-constructor/TASK010-GUEST-OBSERVATION.md)
+selects the expected pin events from both guest observations.
+
+Keep the same six framework reference files, C# 5, x64 and net48
+target. Test the selection with `Test-CompilerProfile.ps1` and run
+[the four owned containment cases](../experiments/dca-constructor/TASK013-PROCESS-CONTAINMENT.md)
+on Windows in a different fresh output directory. A passing build
+cannot establish original DCA compatibility or network isolation.
+
 ## Planned commands and evidence
 
 Commands below are reproduction instructions, not claimed outcomes. All paths

@@ -14,6 +14,9 @@ PACKAGE = "cd5bbe33e8b13ba92d7575d33b3ca8f895589f5ec5d87706f847f997cddc3ec9"
 ASSEMBLY = "4507e7b0e1eb10fea9556f19dd8d34c5f9fcf3cd8efa79e891b13f2585d7cf8d"
 # Exact 45 pin events common to Task-012 runs dca012e12701 and dca012a13301.
 PIN_SET = "2168947963beb57d7cf739e3e67324c094b5ee596f7d21cf4ca4873a66f4be08"
+# Task-195 retains the first 43 events, including the private netstandard
+# input. Only the last two events refer to the updated Windows files.
+WINDOWS_26300_PINS = "e5329a5c0aec1c4f9686a2d7d7772999bfb59270201f03ce31efcf225104fbbb"
 CVNEXT = "Knx.Ets.CvNext, Version=6.4.8718.0, Culture=neutral, PublicKeyToken=61439873ec5e1159"
 CONVERTER = "8714bd0ce0bb698c2e99de9b6b78b70b05a2ee8affdbad0f5ae01c8a4f8fac3f"
 MODE = "original-sdk-product-store-fixture"
@@ -232,7 +235,15 @@ def check_cleanup(body):
     return selected[-3]
 
 
-def check_host(data, case):
+def host_pins(build, release):
+    if (build, release) == (26200, 533509):
+        return PIN_SET
+    if (build, release) == (26300, 534296):
+        return WINDOWS_26300_PINS
+    raise Invalid("host_profile")
+
+
+def check_host(data, case, *, expected_pins):
     items = events(data)
     body = [value for _, value in items]
     require(
@@ -245,7 +256,7 @@ def check_host(data, case):
     require(
         len(pins) == 45
         and pins == list(range(pins[0], pins[0] + 45))
-        and digest("".join(body[i] + "\n" for i in pins).encode()) == PIN_SET,
+        and digest("".join(body[i] + "\n" for i in pins).encode()) == expected_pins,
         "input_pins",
     )
     require(
@@ -462,7 +473,8 @@ def compare(data, run_id, case):
         all(before[k] == after[k] for k in ("binding_sha256", "windows_build", "netfx_release")),
         "different_guest",
     )
-    start, finish = check_host(data["original"], case)
+    expected_pins = host_pins(before["windows_build"], before["netfx_release"])
+    start, finish = check_host(data["original"], case, expected_pins=expected_pins)
     deadline = check_launcher(data["launcher"], case)
     first, last = ticks(before["started_utc"]), ticks(after["finished_utc"])
     require(
@@ -480,6 +492,7 @@ def compare(data, run_id, case):
         "assessment": "LOCAL_CORRESPONDENCE_ONLY",
         "case": case,
         "run_id": run_id,
+        "host_pin_sha256": expected_pins,
         "external_isolation": "NOT_ESTABLISHED",
         "runtime_authorized": False,
         "receipt_sha256": {k: digest(data[k]) for k in FILES},

@@ -6,6 +6,7 @@ param(
  [Parameter(Mandatory)][string] $OutputDirectory
 )
 $ErrorActionPreference='Stop'; Set-StrictMode -Version Latest
+. (Join-Path $PSScriptRoot 'Get-ConstructorCompilerProfile.ps1')
 function Fail([string] $code){throw ('CONSTRUCTOR_BUILD_'+$code)}
 function Local([string] $path,[bool] $new=$false){
  if($path.Length -gt 1024 -or $path -notmatch '^[A-Za-z]:\\' -or $path -match '["\r\n*?<>|/]' -or $path.Substring(2).Contains(':')){Fail 'LOCAL_PATH'}
@@ -42,7 +43,9 @@ function Compile([string[]] $arguments){
 }
 if($env:OS -ne 'Windows_NT' -or -not [Environment]::Is64BitProcess){Fail 'WINDOWS_X64_REQUIRED'}
 $compilerPath=Local $Compiler;$refs=Local $ReferenceDirectory;$output=Local $OutputDirectory $true
-if([IO.Path]::GetFileName($compilerPath) -ine 'csc.exe' -or [Diagnostics.FileVersionInfo]::GetVersionInfo($compilerPath).FileVersion -cne '4.8.9221.0 built by: NET481REL1LAST_25H2' -or (Hash $compilerPath) -cne '46809206887326d2d24db1eff1f3064de972c3451abe766b49111450a5e08e00'){Fail 'COMPILER_PIN'}
+if([IO.Path]::GetFileName($compilerPath) -ine 'csc.exe'){Fail 'COMPILER_PIN'}
+$compilerProfile=Get-ConstructorCompilerProfile ([Diagnostics.FileVersionInfo]::GetVersionInfo($compilerPath).FileVersion) (Hash $compilerPath) ([IO.FileInfo]::new($compilerPath).Length)
+Assert-ConstructorOsProfile $compilerProfile
 $current=[IO.Directory]::GetParent($output);while($null -ne $current){if(Test-Path -LiteralPath (Join-Path $current.FullName '.git')){Fail 'OUTPUT_IN_GIT'};$current=$current.Parent}
 $sources=@('ConstructorProbe.cs','ProbeLauncher.cs','OwnedConstructorFixtures.cs','InitializeContextProbe.cs','OwnedInitializationFixtures.cs','ProjectConstructorProbe.cs','OwnedProjectConstructorFixtures.cs','OriginalProductImportProbe.cs')|ForEach-Object{Local (Join-Path $PSScriptRoot $_)}
 $neutral=Local (Join-Path ([IO.Directory]::GetParent($PSScriptRoot).FullName) 'dca-integration\NeutralStaHost.cs')
@@ -59,6 +62,7 @@ $pins=[ordered]@{
  'System.Xaml.dll'='f88a02dcc1dc1037884032624f3ab092aa5a3e85d215598d7d13ad7ddc814d81'
 }
 $common=@('/nologo','/noconfig','/nostdlib','/langversion:5','/platform:x64','/warnaserror+')
+if($compilerProfile.Define.Length -ne 0){$common+=('/define:'+$compilerProfile.Define)}
 foreach($name in $pins.Keys){$path=Local (Join-Path $refs $name);if((Hash $path) -cne $pins[$name]){Fail 'REFERENCE_PIN'};$common+=('/reference:'+$path)}
 $null=New-Item -ItemType Directory -Path $output
 $bin=Join-Path $output 'bin';$fixtures=Join-Path $output 'fixtures';$null=New-Item -ItemType Directory -Path $bin,$fixtures
@@ -85,8 +89,10 @@ $containerConfig=$factoryConfig.Replace('</assemblyBinding>','<dependentAssembly
 [IO.File]::WriteAllText((Join-Path $bin 'ProjectFactoryContainerProbe.exe.config'),$containerConfig,$utf8)
 [IO.File]::WriteAllText((Join-Path $bin 'ProjectFactoryContainerProbe.exe.sha256'),(Hash (Join-Path $bin 'ProjectFactoryContainerProbe.exe')),$utf8)
 foreach($path in @((Join-Path $bin 'ConstructorProbe.exe'),(Join-Path $bin 'ProjectConstructorProbe.exe'),(Join-Path $bin 'ProbeLauncher.exe'),(Join-Path $bin 'NeutralStaHost.exe'),(Join-Path $fixtures 'Owned.Task148.ConstructorFixtures.dll'))){[IO.File]::WriteAllText(($path+'.sha256'),(Hash $path),$utf8)}
-$report=[ordered]@{compilerVersion=[Diagnostics.FileVersionInfo]::GetVersionInfo($compilerPath).FileVersion;compilerSha256=(Hash $compilerPath);vendor='NOT_RUN';sources=@();artifacts=@()}
+Assert-ConstructorOsProfile $compilerProfile
+$report=[ordered]@{compilerVersion=[Diagnostics.FileVersionInfo]::GetVersionInfo($compilerPath).FileVersion;compilerSha256=(Hash $compilerPath);compilerProfile=$compilerProfile.Name;osAssemblyProfile=$compilerProfile;vendor='NOT_RUN';sources=@();artifacts=@()}
 foreach($path in @($sources)+@($neutral)){$report.sources+=@{name=[IO.Path]::GetFileName($path);sha256=(Hash $path)}}
+$report.sources+=@{name='Get-ConstructorCompilerProfile.ps1';sha256=(Hash (Join-Path $PSScriptRoot 'Get-ConstructorCompilerProfile.ps1'))}
 foreach($path in Get-ChildItem -LiteralPath $bin,$fixtures -File){$report.artifacts+=@{name=$path.Name;bytes=$path.Length;sha256=(Hash $path.FullName)}}
 [IO.File]::WriteAllText((Join-Path $output 'build-report.json'),($report|ConvertTo-Json -Depth 5),$utf8)
 Write-Output 'CONSTRUCTOR_BUILD PASS target=net48 language=CSharp5 process=x64 vendor=NOT_RUN hardware=NOT_RUN'

@@ -1671,7 +1671,17 @@ internal static class ProjectConstructorProbe
     const string CommonHash = "5c4e08541a123825b0ed501aec1f5fbbbc3d1f756b3be41ff2728925f906c9f0";
     const string PlatformFacadeRelativePath = "Microsoft.Net\\assembly\\GAC_MSIL\\netstandard\\v4.0_2.0.0.0__cc7b13ffcd2ddd51\\netstandard.dll";
     const string ValueTupleIdentity = "System.ValueTuple, Version=4.0.0.0, Culture=neutral, PublicKeyToken=cc7b13ffcd2ddd51";
+    // Task-195: one paired OS profile selected only by the exact build compiler.
+    // Staged Hashes[6] stays independent of the actual GAC netstandard image.
+#if OPENKNX_WINDOWS_26300_NETFX534296
+    const int PlatformFacadeSize = 91960, ValueTupleSize = 14648;
+    const string PlatformFacadeHash = "beb15e8b1fa5e5604e3425a10c1bd6960a7dd477008d89981ac0d9c5f937334e";
+    const string ValueTupleHash = "746f0916e33ad75cad0db8fd57c0feda410168e9a96da36b9ff134057890902a";
+#else
+    const int PlatformFacadeSize = 102856, ValueTupleSize = 25544;
+    const string PlatformFacadeHash = "bbc58e1e5b1976b8093116007dbc428b09495c7c810a1350d4a379b87716c4bb";
     const string ValueTupleHash = "62216986c754ad8f0ee68412c42cfc3fc6e025bd908ae1fef1a3a8d528b1495a";
+#endif
     const string ValueTupleRelativePath = "Microsoft.Net\\assembly\\GAC_MSIL\\System.ValueTuple\\v4.0_4.0.0.0__cc7b13ffcd2ddd51\\System.ValueTuple.dll";
     const string ReviewedProjectConstructionReportSha256 = "5253681cc48e42142a7d214e9229d2d9b68c8f3580152c0ff4a63fb6129d19a2";
     const string ReviewedIdMetadataSha256 = "37fc63aa00825de9d694ae96721bd4395eaca039bc3e6bc92435f29e7e6311c4";
@@ -1863,11 +1873,11 @@ internal static class ProjectConstructorProbe
         }
         var stream = new FileStream(platformFacadePath, FileMode.Open, FileAccess.Read, FileShare.Read);
         Inputs.Add(stream);
-        ProbeFiles.Require(stream.Length == 102856, "PLATFORM_FACADE_SIZE");
-        ProbeFiles.Require(ProbeFiles.Hash(stream) == Hashes[6], "PLATFORM_FACADE_HASH");
+        ProbeFiles.Require(stream.Length == PlatformFacadeSize, "PLATFORM_FACADE_SIZE");
+        ProbeFiles.Require(ProbeFiles.Hash(stream) == PlatformFacadeHash, "PLATFORM_FACADE_HASH");
         ProbeFiles.Require(AssemblyName.GetAssemblyName(platformFacadePath).FullName == Identities[6], "PLATFORM_FACADE_IDENTITY");
         platformFacadePinned = true;
-        Record("PLATFORM_FACADE_PIN origin=FIXED_OS_GAC_PATH location=" + Text(platformFacadePath) + " bytes=" + stream.Length + " sha256=" + Hashes[6]);
+        Record("PLATFORM_FACADE_PIN origin=FIXED_OS_GAC_PATH location=" + Text(platformFacadePath) + " bytes=" + stream.Length + " sha256=" + PlatformFacadeHash);
     }
     // Private bounded predicate seam. Production facts come from Assembly and the
     // completed held-file pin, never caller-supplied identity/proof parameters.
@@ -1882,7 +1892,7 @@ internal static class ProjectConstructorProbe
         valueTuplePath = ProbeFiles.Local(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), ValueTupleRelativePath), true, false);
         var stream = new FileStream(valueTuplePath, FileMode.Open, FileAccess.Read, FileShare.Read);
         Inputs.Add(stream);
-        ProbeFiles.Require(stream.Length == 25544, "VALUETUPLE_REFERENCE_SIZE");
+        ProbeFiles.Require(stream.Length == ValueTupleSize, "VALUETUPLE_REFERENCE_SIZE");
         ProbeFiles.Require(ProbeFiles.Hash(stream) == ValueTupleHash, "VALUETUPLE_REFERENCE_HASH");
         ProbeFiles.Require(AssemblyName.GetAssemblyName(valueTuplePath).FullName == ValueTupleIdentity, "VALUETUPLE_REFERENCE_IDENTITY");
         valueTuplePinned = true;
@@ -2179,7 +2189,7 @@ internal static class ProjectConstructorProbe
                 Record("PLATFORM_FACADE_AUDIT alias-allowed=" + platform + " identity=" + Text(assembly.FullName) + " origin=" + (platform ? "FIXED_OS_GAC_PATH" : "UNQUALIFIED_FOR_ALIAS")
                     + " location=" + Text(assembly.Location) + " gac=" + assembly.GlobalAssemblyCache
                     + " reflection-only=" + assembly.ReflectionOnly
-                    + " pinned-file-sha256=" + (platform ? Hashes[6] : "NOT_ESTABLISHED"));
+                    + " pinned-file-sha256=" + (platform ? PlatformFacadeHash : "NOT_ESTABLISHED"));
             if (EnumOnly && enumInputsPinned && assembly.ReflectionOnly
                 && ((assembly.FullName == CommonIdentity && ProbeFiles.Same(assembly.Location, Path.Combine(stage, "Knx.Ets.Common.Types.dll")))
                     || (assembly.FullName == Identities[6] && ProbeFiles.Same(assembly.Location, Path.Combine(stage, "netstandard.dll"))))) allowed = true;
@@ -2514,7 +2524,7 @@ internal static class ProjectConstructorProbe
         bool facade = PlatformFacadeAllowed(assembly.FullName, assembly.Location, assembly.GlobalAssemblyCache, assembly.ReflectionOnly);
         ProbeFiles.Require(assembly.FullName == policy && (ProbeFiles.Same(assembly.Location, path) || facade) && !assembly.ReflectionOnly, "FACTORY_BINDING_RESOLVED_IDENTITY_PATH");
         Record("FACTORY_BINDING_RESOLVED requested=" + Text(requested) + " post-policy=" + Text(policy) + " location=" + Text(assembly.Location)
-            + " origin=" + (facade ? "EXISTING_FIXED_OS_FACADE" : "FIXED_PRIVATE_STAGE") + " held-pin-sha256=" + hash);
+            + " origin=" + (facade ? "EXISTING_FIXED_OS_FACADE" : "FIXED_PRIVATE_STAGE") + " held-pin-sha256=" + (facade ? PlatformFacadeHash : hash));
         return assembly;
     }
     static void VerifyBindingConfiguration()

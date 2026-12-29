@@ -96,16 +96,30 @@ absolute path to the checked-out script. Set `case_name` to `edit` or
 python3 -IB "$audit" "$case_name" "$run_id"
 ```
 
-Exit 2 is inconclusive. Exit 0 records only local correspondence and the
-four hashes. The tool always leaves external isolation unestablished and
+Exit 2 is inconclusive. Exit 0 records local correspondence, the selected
+45-event digest and the four file hashes. The tool always leaves external isolation unestablished and
 runtime authorization false. Check provenance and actual source revisions
 independently. The tool cannot detect a fabricated set of matching files.
 
-- The 45 contiguous pin records match the historical `dca012e12701` and
-  `dca012a13301` inputs. The aggregate hashes the UTF-8 body of each pin
-  event after its timestamp and first space, in order with one LF each.
-  This comparison includes literal path spelling. Preserve any differences
-  for review.
+- The 45 contiguous pin events use the [selected Windows profile](../../tasks/Task-195.md).
+  The aggregate hashes the UTF-8 body of each pin event after its
+  timestamp and first space, in order with one LF each. This comparison
+  includes literal path spelling. Preserve any differences for review.
+  Both observations must select the same Windows build and Framework
+  Release value. Other combinations are inconclusive.
+
+  | Windows build | Framework Release | Required SHA-256 of the 45 events |
+  |---|---|---|
+  | 26200 | 533509 | `2168947963beb57d7cf739e3e67324c094b5ee596f7d21cf4ca4873a66f4be08` |
+  | 26300 | 534296 | `e5329a5c0aec1c4f9686a2d7d7772999bfb59270201f03ce31efcf225104fbbb` |
+
+  The first digest matches the historical `dca012e12701` and
+  `dca012a13301` inputs. The second was derived before running the
+  updated host. Keep the first 43 events unchanged, including the
+  staged netstandard file. In events 44 and 45 replace only the byte
+  counts and hashes of the two GAC files in order, System.ValueTuple
+  then netstandard. The predicted digest supplies an expectation.
+  Only an original runtime log can demonstrate an actual match.
 - The edit profile expects a 660-second launcher deadline and the 600-second
   UI option. It checks the original view, the exact fixture text in the
   requested change and SDK readback, Enter and Tab, close, successful final

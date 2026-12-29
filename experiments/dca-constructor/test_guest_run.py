@@ -40,8 +40,8 @@ def snapshot(phase):
         "schema": "openknx.guest-observation.v1",
         "phase": phase,
         "run_id": RUN,
-        "windows_build": 26000,
-        "netfx_release": 528040,
+        "windows_build": 26200,
+        "netfx_release": 533509,
         "started_utc": STAMP.format(start),
         "finished_utc": STAMP.format(start + 1),
         "binding_sha256": "1" * 64,
@@ -144,6 +144,51 @@ class EvidenceTests(unittest.TestCase):
             self.assertFalse(result["runtime_authorized"])
             self.assertEqual(result["external_isolation"], "NOT_ESTABLISHED")
             self.assertNotIn("SYNTHETIC", json.dumps(result))
+
+    def test_build_and_framework_select_both_os_pins_together(self):
+        def profile(build, release):
+            def change(before, after):
+                for item in (before, after):
+                    item.update(windows_build=build, netfx_release=release)
+
+            return change
+
+        def pins(count):
+            def edit(data):
+                for i in range(45 - count, 45):
+                    data["original"] = data["original"].replace(
+                        f"fixture{i}.".encode(), f"changed{i}.".encode()
+                    )
+                return data
+
+            return edit
+
+        current = profile(26300, 534296)
+        old = profile(26200, 533509)
+        for change in (
+            current,
+            profile(26200, 534296),
+            profile(26300, 533509),
+            profile(26301, 534296),
+        ):
+            with self.assertRaises(audit.Invalid):
+                self.audited(change=change)
+        updated = [
+            s.replace("fixture", "changed") if i >= 43 else s for i, s in enumerate(EXAMPLE_PINS)
+        ]
+        expected = audit.digest(("\n".join(updated) + "\n").encode())
+        with mock.patch.object(audit, "WINDOWS_26300_PINS", expected):
+            for kind in ("edit", "cvnext"):
+                result = self.audited(kind, change=current, edit=pins(2))
+                self.assertEqual(result["host_pin_sha256"], expected)
+                for change, count in [
+                    (old, 2),
+                    (current, 1),
+                    (current, 3),
+                    (profile(26300, 533509), 2),
+                ]:
+                    with self.subTest(kind=kind, count=count), self.assertRaises(audit.Invalid):
+                        self.audited(kind, change=change, edit=pins(count))
 
     def test_scope_and_inventory_changes(self):
         for change in [
@@ -296,10 +341,10 @@ class HistoricalTests(unittest.TestCase):
                 self.assertEqual(audit.digest(original), original_hash)
                 self.assertEqual(audit.digest(launcher), launcher_hash)
                 if run == "dca012e12701":
-                    audit.check_host(original, "edit")
+                    audit.check_host(original, "edit", expected_pins=audit.PIN_SET)
                 else:
                     with self.assertRaises(audit.Invalid):
-                        audit.check_host(original, "edit")
+                        audit.check_host(original, "edit", expected_pins=audit.PIN_SET)
                 self.assertIn(b"descendants=NOT_CONTAINED", launcher)
                 with self.assertRaises(audit.Invalid):
                     audit.check_launcher(launcher, "edit")
