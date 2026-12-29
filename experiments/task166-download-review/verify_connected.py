@@ -1,4 +1,4 @@
-"""Run the selected connected dispatcher against the pinned loopback peer only."""
+"""Build only the selected commands or exercise the pinned loopback proof."""
 import hashlib
 import os
 from pathlib import Path
@@ -278,8 +278,9 @@ def check_metadata(metadata):
 
 if __name__ == "__main__":
     options = sys.argv[1:]
-    if options not in ([], ["--terminal-only"], ["--device-only"], ["--connection-only"], ["--transfer-only"]):
-        raise SystemExit("Expected no arguments, --terminal-only, --device-only, --connection-only or --transfer-only.")
+    if options not in ([], ["--terminal-only"], ["--device-only"], ["--connection-only"],
+                       ["--transfer-only"], ["--build-foreground"]):
+        raise SystemExit("Expected at most one supported proof or foreground build mode.")
     verify.run(connected=True, terminal_only=options == ["--terminal-only"],
                device_only=options == ["--device-only"], connection_only=options == ["--connection-only"],
-               transfer_only=options == ["--transfer-only"])
+               transfer_only=options == ["--transfer-only"], build_foreground=options == ["--build-foreground"])

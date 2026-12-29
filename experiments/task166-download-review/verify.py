@@ -38,7 +38,10 @@ def copy_review_source(name, target):
 
 
 def run(connected=False, *, terminal_only=False, device_only=False, after_reader=None,
-        connection_only=False, transfer_only=False):
+        connection_only=False, transfer_only=False, build_foreground=False):
+    if build_foreground and (not connected or terminal_only or device_only or
+                             connection_only or transfer_only or after_reader is not None):
+        raise ValueError("The foreground build cannot run a proof.")
     if transfer_only and (not connected or terminal_only or device_only or connection_only or after_reader is not None):
         raise ValueError("The journal transfer requires its own connected proof.")
     if connection_only and (not connected or terminal_only or device_only or after_reader is not None):
@@ -51,7 +54,7 @@ def run(connected=False, *, terminal_only=False, device_only=False, after_reader
         raise SystemExit("Run unprivileged on macOS.")
     if terminal_only and not connected:
         raise ValueError("The terminal module belongs to the connected host.")
-    if not terminal_only and not os.environ.get("KNXPROD_GLASS_LITE_FIXTURE"):
+    if not (terminal_only or build_foreground) and not os.environ.get("KNXPROD_GLASS_LITE_FIXTURE"):
         raise SystemExit("The registered private archive is required.")
     with tempfile.TemporaryDirectory(prefix="task166-") as work:
         base = Path(work)
@@ -79,7 +82,7 @@ def run(connected=False, *, terminal_only=False, device_only=False, after_reader
         # in separate modules. Never compile this fixture into the service.
         fixture = broker / "src/guard"
         fixture.mkdir()
-        archived = os.environ.get("TASK027_PROPERTY_SOURCE")
+        archived = None if build_foreground else os.environ.get("TASK027_PROPERTY_SOURCE")
         for name, expected in PROPERTY_SOURCES.items():
             path = Path(archived or guard) / name
             if path.is_symlink() or not path.is_file() or path.stat().st_size > 128 * 1024:
@@ -189,8 +192,13 @@ def run(connected=False, *, terminal_only=False, device_only=False, after_reader
         if digest != lock:
             raise ValueError(f"Unexpected combined lock digest {digest}")
         if connected:
-            verify_connected.check_metadata(json.loads(result.stdout))
+            metadata = json.loads(result.stdout)
+            verify_connected.check_metadata(metadata)
             verify_connected.stage_input(broker, terminal_only=terminal_only)
+            if build_foreground:
+                import foreground_build
+                foreground_build.build(base, metadata, cargo)
+                return
             if not terminal_only:
                 verify_connected.compile_peer(base)
         if terminal_only:

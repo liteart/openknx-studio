@@ -1,0 +1,197 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Review the four-binary build policy without running the resulting tools."""
+
+import importlib.util
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+
+def load(name):
+    spec = importlib.util.spec_from_file_location(
+        name, Path(__file__).with_name(name + ".py")
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+BUILD = load("foreground_build")
+VERIFY = load("verify")
+TARGETS = (
+    "task176-prepare-review",
+    "task192-replacement-host",
+    "task194-collect-review",
+    "task196-replacement-session",
+)
+
+
+def metadata(base):
+    packages = [
+        {
+            "name": name,
+            "id": name,
+            "source": None,
+            "manifest_path": str(base / folder / "Cargo.toml"),
+        }
+        for name, folder in BUILD.LOCAL.items()
+    ]
+    packages[0]["targets"] = [
+        {
+            "name": name,
+            "kind": ["bin"],
+            "src_path": str(base / BUILD.LOCAL[BUILD.BROKER] / "src" / source),
+        }
+        for name, source in BUILD.COMMANDS.items()
+    ]
+    return {"packages": packages, "resolve": {"root": BUILD.BROKER}}
+
+
+def tree(base):
+    return "".join(
+        f"{i}{name} v0 ({base / folder})|features\n"
+        for i, (name, folder) in enumerate(BUILD.LOCAL.items())
+    ).encode()
+
+
+class ForegroundBuildTests(unittest.TestCase):
+    def test_forbid_any_mixed_or_disconnected_mode(self):
+        for extra in (
+            {"connected": False},
+            {"terminal_only": True},
+            {"after_reader": Path("untrusted")},
+            {"transfer_only": True},
+            {"device_only": True},
+            {"connection_only": True},
+        ):
+            with (
+                self.subTest(extra=extra),
+                self.assertRaisesRegex(ValueError, "cannot run a proof"),
+            ):
+                VERIFY.run(**({"connected": True, "build_foreground": True} | extra))
+        for bad in ("--device-only", "--transfer-only", "--build-foreground", "path"):
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    "-EsB",
+                    str(VERIFY.HERE / "verify_connected.py"),
+                    "--build-foreground",
+                    bad,
+                ],
+                capture_output=True,
+                stdin=subprocess.DEVNULL,
+                timeout=5,
+                check=False,
+            )
+            self.assertEqual((result.returncode, result.stdout), (1, b""))
+            self.assertIn(b"at most one supported", result.stderr)
+
+    def test_manifest_and_binary_origins_are_checked(self):
+        base = Path("/example")
+        BUILD.check_commands(base, metadata(base))
+        for mistake in (
+            "extra",
+            "alias",
+            "renamed",
+            "missing",
+            "duplicate",
+            "root",
+            "test",
+        ):
+            doc = metadata(base)
+            targets = doc["packages"][0]["targets"]
+            match mistake:
+                case "extra":
+                    doc["packages"].append({"name": "knx-sim", "source": None})
+                case "alias":
+                    doc["packages"][-1]["manifest_path"] = str(
+                        base / "alt" / "Cargo.toml"
+                    )
+                case "renamed":
+                    targets[0]["src_path"] = targets[-1]["src_path"]
+                case "missing":
+                    targets.pop()
+                case "duplicate":
+                    targets.append(targets[-1])
+                case "root":
+                    doc["resolve"]["root"] = "knust"
+                case "test":
+                    targets[-1]["kind"] = ["test"]
+            with self.subTest(mistake=mistake), self.assertRaises(ValueError):
+                BUILD.check_commands(base, doc)
+
+    def test_graph_keeps_package_features_depth_and_paths(self):
+        a, b = Path("/one"), Path("/other-private-root")
+        sample = tree(a)
+        pinned = BUILD.graph_digest(a, sample)
+        self.assertEqual(pinned, BUILD.graph_digest(b, tree(b)))
+        for data in (
+            sample + b"1knx-sim v0|\n",
+            sample.replace(b"|features", b"|features,secure"),
+            sample.replace(b"1task", b"2task"),
+            sample.replace(b"v0", b"v1"),
+        ):
+            self.assertNotEqual(pinned, BUILD.graph_digest(a, data))
+        for data in (
+            b"",
+            tree(b),
+            tree(a).replace(b"/fork", b"/other"),
+            sample + b" (ROOT/fork)",
+            sample + b"x" * BUILD.LIMIT,
+        ):
+            with self.assertRaises(ValueError):
+                BUILD.graph_digest(a, data)
+
+    def test_graph_failure_stops_before_build_and_clippy(self):
+        def fake_tree(*args, stdout, **kwargs):
+            stdout.write(tree(base) + b"1webauthn-authenticator-rs v0|softpasskey\n")
+
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory).resolve()
+            cargo = mock.Mock()
+            with (
+                mock.patch.object(BUILD.subprocess, "run", fake_tree),
+                self.assertRaisesRegex(ValueError, "Unrecognized foreground"),
+            ):
+                BUILD.build(base, metadata(base), cargo)
+            cargo.assert_not_called()
+
+    def test_explicit_bin_targets_without_test_or_peer(self):
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            mock.patch.object(BUILD, "check_graph"),
+        ):
+            base = Path(directory).resolve()
+            cargo = mock.Mock()
+            with (
+                mock.patch.dict(os.environ, {"CARGO_BUILD_TARGET": "other"}),
+                self.assertRaises(ValueError),
+            ):
+                BUILD.build(base, metadata(base), cargo)
+            cargo.assert_not_called()
+            with mock.patch("builtins.print"):
+                BUILD.build(base, metadata(base), cargo)
+            targets = [arg for name in TARGETS for arg in ("--bin", name)]
+            self.assertEqual(
+                cargo.call_args_list,
+                [
+                    mock.call("build", "--locked", "--offline", *targets),
+                    mock.call(
+                        "clippy",
+                        "--locked",
+                        "--offline",
+                        *targets,
+                        "--",
+                        "-D",
+                        "warnings",
+                    ),
+                ],
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()

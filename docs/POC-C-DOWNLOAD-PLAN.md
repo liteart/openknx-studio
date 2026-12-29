@@ -532,6 +532,38 @@ The signature and inventory identify local bytes. They provide no
 independent build attestation, vendor trust, installed startup evidence,
 listener, approval or device session.
 
+### Building only the foreground commands
+
+[Task-197](../tasks/Task-197.md) selects four commands from the same
+temporary connected source assembly. The preparation command handles
+the private preview, the diagnostic carries the operator's connection
+check, the collector opens the review page and receives the journal,
+and the foreground host offers the three fixed installed modes.
+The standalone browser from Task-169 is unnecessary for this flow.
+
+To check the build recipe as an ordinary user on arm64 macOS, use
+the pinned Rust 1.99.1 toolchain, its provisioned offline cache, a
+private `CARGO_TARGET_DIR` and `PLAN_FORK` pointing at the clean
+Task-165 revision. No simulator, product file, key or user proposal
+is required. Only a later private staging step may identify a candidate.
+
+```sh
+proof=experiments/task166-download-review
+python3 -IB "$proof/test_foreground_build.py"
+python3 -EsB "$proof/verify_connected.py" --build-foreground
+```
+
+Cargo metadata validates the lock union, fork, terminal features and
+local manifest locations. That union can include development features.
+Before compiling, the build checks the pinned `cargo tree` output for
+normal and build dependencies on `aarch64-apple-darwin`, including
+edge depth and resolved features. Only the temporary root prefix is
+normalized. The checked tree contains 208 distinct package name and
+version pairs. It excludes the simulator and test authenticator.
+The command builds and lints only the four explicit binary targets,
+without running them. It returns before peer compilation or tests.
+Do not install directly from this diagnostic build.
+
 ### Separate operator page
 
 The [Task-168 proof](../tasks/Task-168.md) uses a dedicated page in the
