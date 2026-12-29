@@ -955,3 +955,12 @@ The supplied outcomes reached independent postconditions pending.
 A changed host, lock, selection or evidence stopped the synthetic
 operation. The software credential and generated journal convey
 no authority for the selected installation.
+
+### Single protected review · 2026-12-29
+
+[Task-187](Task-187.md) at `89bdfb411af6a90ef84924003525d81b7ccac27d` now carries the observed
+device proposal through one local passkey exchange and recording
+receipt. The retained journal has the original lease and deadlines.
+The test used a software credential. Delivery failure, expiry and
+cancellation blocked the handoff. A recorded review alone supplies
+neither a device key nor permission to reuse an earlier review.
