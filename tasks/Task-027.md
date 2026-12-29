@@ -285,3 +285,46 @@ did not establish a separate firmware read for this proof. Avoid speculative
 property reads. The [KNX Association's BCU Key guidance](https://support.knx.org/hc/en-us/articles/360018474340-BCU-Key)
 describes device protection during programming. An archive password only
 opened an export. No current device access credential was established.
+
+### Connected UDP rehearsal · 2026-12-29
+
+Editor `7c736cae7750c907a802f0e0e896fd315151353e`, local fork
+`a494c9e1d3c4fcf6ca27aa04cdf2f898380061f0`, macOS 27.2.1 arm64,
+Rust 1.99.1. Used the [connected reproduction](../docs/POC-C-DOWNLOAD-PLAN.md#connected-loopback-rehearsal)
+and the same product and synthetic preview as above. The combined lock
+SHA-256 is `87418e0fdd733df28ae19df3a870a7fa50c01f0a8a2dc5258c1cb0d15449fd22`.
+The original simulator aggregate is
+`2721cfe39a74a844e13b8a7d9b246f42233a2f24b11ceceaffe15ed8e1a45138`.
+The separate long-frame fixture aggregate is
+`c77317c599ab0cfa91d37e34284e8e6af42702bc8bb196de8ca14fc07f6feecf`.
+Only `dpt` and `experimental-management-writes` were active in knust.
+
+The sandbox denied the UDP bind. The unprivileged loopback rerun exposed
+an invalid long reply from the original simulator. The earlier in-memory
+test operated on decoded replies and missed that frame flag. Kept this
+case as a required failure and tested a separate corrected peer.
+
+| Synthetic case | Observed result |
+|---|---|
+| External gateway or existing terminal file | No connection. Existing bytes preserved. |
+| Cancellation | Zero intents. No connection. |
+| Wrong serial | Stopped before the synthetic key exchange. |
+| Changed starting image | Stopped after ten intents, before unload. |
+| Original peer | Deadline at step 30. Device close unconfirmed, gateway closed, quarantine required. |
+| Corrected peer | 51 intents including 39 writes and restart. Fresh read matched five spans and three Loaded states. Both sessions closed. Quarantine retained. |
+
+PASS for these scoped checks. The connected build and Clippy passed with
+27 tests. Repeated the [Task-166 checks](Task-166.md#technical-acceptance--2026-12-29)
+and [plan checks](../docs/POC-C-DOWNLOAD-PLAN.md#reproduction) with
+25 offline broker tests, nine standalone tests, one compile-fail doctest,
+87 product tests and four in-memory peer tests. Preview comparison,
+formatting, scope and whitespace passed. Independent static review passed
+after adding the separate terminal record. Private evidence in
+`private/evidence/task166-download-approval-20261229/udp3.log` has SHA-256
+`67d5090727a0264fa9d2e7d33463527868afe069858fb56dd9f0d3b6c4e33b97`.
+The Task-166 and Task-027 regression logs use the `link-` prefix.
+
+The simulated long-frame failure does not explain the earlier short-read
+disconnect on the installation. No installed dispatcher, live operator
+assertion, physical download or observed group effect was exercised.
+TEST-001 and TEST-002 remain NOT RUN. Task-028 remains closed.

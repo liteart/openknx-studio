@@ -215,3 +215,45 @@ A separate check consumes each selection into the corresponding public
 knust connected attempt. Construction leaves every attempt undispatched.
 Approval, actual authorization, Verify Mode, session ownership and evidence
 of delivery must be enforced independently at execution time.
+
+## Connected loopback rehearsal
+
+The opt-in Task-027 test runs a temporary unprivileged broker and a separate
+UDP simulator on 127.0.0.1. It rejects external gateways. The regular
+Task-166 test keeps its offline behaviour. Use the [reproduction inputs](#reproduction)
+above on arm64 macOS and retain the original MIT notice in the parent of
+`PLAN_SIM`. Set `PLAN_SIM_EXTENDED` to a separate private copy of the
+standalone simulator with the same notice inside that directory.
+
+The original knx-sim 0.12.0 peer sets the standard frame flag in
+`src/device/transport.rs` in `respond` even for long replies. In the
+second copy only, change that one `ctrl1` field to
+`if tpdu.len() > 16 { 0x3c } else { 0xbc }`. See the Task-165 fork record
+`TASK165-QUALIFIED-MEMORY.md` for the cEMI v01.04.02 frame and length rules
+in sections 4.1.5.2.3 and 4.1.5.3.2. Keep the fork's rejection unchanged.
+The original peer is required for the failure case. Neither peer is shipped.
+
+The script checks both Rust source trees and Cargo files, the license,
+product archive, clean fork revision, exact feature set and combined lock.
+It builds each peer separately. Use a private build directory and keep
+the temporary peer's initial image pipe private.
+
+```sh
+umask 077
+export CARGO_TARGET_DIR="$PLAN_BUILD/target"
+mkdir -p "$CARGO_TARGET_DIR"
+rustfmt --edition 2024 --check --config skip_children=true experiments/task166-download-review/*.rs
+python3 -B experiments/task166-download-review/verify_connected.py
+```
+
+The driver checks identity before a single synthetic authorization, reads
+all five spans and compares the starting digest before unload. A separate
+PID14 read must confirm Verify Mode before the first memory write. After
+the fork retires the restart and the gateway closes, a fresh tunnel checks
+the descriptor, cleared mode, identity, three load states and all 868 bytes.
+The synchronous journal records intents and observations between exchanges.
+An exclusive terminal receipt preserves the proposal digest, result,
+quarantine decision and cleanup of both sessions even if the step file
+has a partial line. An unavailable receipt fails closed. The temporary
+directory is discarded after assertions. No physical success or functional
+effect can be established here. A possible write still requires quarantine.
