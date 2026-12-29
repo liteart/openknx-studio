@@ -64,6 +64,7 @@ Prove the end-to-end KNXPROD-to-device chain on the approved reference device, w
 - [Task-180](Task-180.md) acquires a separate read-only image after confirmed writer retirement.
 - [Task-181](Task-181.md) binds the protected host checks to one operator connection.
 - [Task-182](Task-182.md) measures the continuous read path independently of write approval.
+- [Task-183](Task-183.md) distinguishes physical replacement proposals from rehearsals before submission.
 
 **Required phase gate:** None; execute only satisfied prerequisites and approved lab actions.
 
