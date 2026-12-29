@@ -86,6 +86,7 @@ fn read(dir: &File, name: &str, hash: &mut Sha256) -> Result<Vec<u8>, Error> {
 pub(super) struct History {
     pub(super) gateway: std::net::SocketAddrV4,
     pub(super) target: String,
+    pub(super) property_file: [u8; 32],
     pub(super) digest: [u8; 32],
 }
 
@@ -172,6 +173,7 @@ pub(super) fn checked_history(parent: &File, spent: &Spent, now: u64) -> Result<
     Ok(History {
         gateway,
         target,
+        property_file: Sha256::digest(plan_bytes).into(),
         digest: hash.finalize().into(),
     })
 }

@@ -21,13 +21,69 @@ const REJECT: Error = Error::ProtectedLedgerUnavailable;
 const NEXT: &str = "replacement-execution";
 const SAMPLING: &str = "sampling.pending";
 const RECEIPT: &str = "replacement-assertion.json";
+const SELECTION: &str = "replacement-selection.json";
 
-/// Private input of the future qualified service. The caller must have
-/// separately established the previous restoration and closed route.
+/// The previous operation must have been restored and closed.
 #[derive(Clone, Copy)]
 pub(crate) struct Pins {
     pub(crate) property_plan: [u8; 32],
     pub(crate) assertion: [u8; 32],
+}
+
+/// A protected selection limits review to one precomputed proposal.
+/// It carries neither the assertion itself nor a grant.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Selection {
+    schema: u8,
+    property_plan_sha256: [u8; 32],
+    property_file_sha256: [u8; 32],
+    spent_assertion_sha256: [u8; 32],
+    proposal_sha256: [u8; 32],
+    expires_at_utc_seconds: u64,
+}
+
+enum Source {
+    Protected {
+        file: [u8; 32],
+        proposal: [u8; 32],
+        expires: u64,
+    },
+    #[cfg(test)]
+    Synthetic,
+}
+
+impl Source {
+    fn check(&self, parent: &File, now: u64) -> Result<(), Error> {
+        match self {
+            Self::Protected { file, expires, .. } => {
+                if now >= *expires {
+                    return Err(Error::Expired);
+                }
+                if <[u8; 32]>::from(Sha256::digest(snapshot(parent, SELECTION)?)) != *file {
+                    return Err(REJECT);
+                }
+            }
+            #[cfg(test)]
+            Self::Synthetic => {}
+        }
+        Ok(())
+    }
+
+    fn matches(&self, review: &OperatorReview<'_>) -> bool {
+        match self {
+            Self::Protected {
+                proposal, expires, ..
+            } => {
+                let actual = review.proposal();
+                actual.expires_at_utc_seconds() == *expires
+                    && <[u8; 32]>::from(Sha256::digest(actual.private_record().as_bytes()))
+                        == *proposal
+            }
+            #[cfg(test)]
+            Self::Synthetic => true,
+        }
+    }
 }
 
 // Task-153 schema 1, before replacement reviews were supported.
@@ -161,12 +217,13 @@ pub(crate) struct RouteLease {
     history: property_history::History,
     lock: File,
     pins: Pins,
+    source: Source,
     acquired: u64,
 }
 
 impl RouteLease {
     #[cfg(not(test))]
-    pub(crate) fn acquire(pins: Pins, now: u64) -> Result<Self, Error> {
+    pub(crate) fn acquire(now: u64) -> Result<Self, Error> {
         if nix::unistd::geteuid().as_raw() != 0 || nix::unistd::getegid().as_raw() != 0 {
             return Err(REJECT);
         }
@@ -176,7 +233,40 @@ impl RouteLease {
                 .ok_or(REJECT)?,
         )
         .map_err(|_| REJECT)?;
-        Self::lock(parent, pins, now)
+        Self::selected(parent, now)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn selected_fixture(parent: &File, now: u64) -> Result<Self, Error> {
+        Self::selected(parent.try_clone().map_err(|_| REJECT)?, now)
+    }
+
+    fn selected(parent: File, now: u64) -> Result<Self, Error> {
+        let lock = enrollment_store::exclusive_store_lock(&parent).map_err(|_| REJECT)?;
+        let bytes = snapshot(&parent, SELECTION)?;
+        // Serde can also decode a struct from a positional array.
+        if bytes.iter().find(|b| !b.is_ascii_whitespace()) != Some(&b'{') {
+            return Err(REJECT);
+        }
+        let selection: Selection = unique_json(&bytes).map_err(|_| REJECT)?;
+        if selection.schema != 1 || selection.proposal_sha256 == [0; 32] {
+            return Err(REJECT);
+        }
+        let pins = Pins {
+            property_plan: selection.property_plan_sha256,
+            assertion: selection.spent_assertion_sha256,
+        };
+        let source = Source::Protected {
+            file: Sha256::digest(bytes).into(),
+            proposal: selection.proposal_sha256,
+            expires: selection.expires_at_utc_seconds,
+        };
+        let lease = Self::locked(parent, lock, pins, source, now)?;
+        if lease.history.property_file != selection.property_file_sha256 {
+            return Err(REJECT);
+        }
+        lease.source.check(&lease.parent, now)?;
+        Ok(lease)
     }
 
     #[cfg(test)]
@@ -185,11 +275,23 @@ impl RouteLease {
         if !m.is_dir() || m.uid() != nix::unistd::geteuid().as_raw() || m.mode() & 0o7777 != 0o700 {
             return Err(REJECT);
         }
-        Self::lock(parent.try_clone().map_err(|_| REJECT)?, pins, now)
+        let lock = enrollment_store::exclusive_store_lock(parent).map_err(|_| REJECT)?;
+        Self::locked(
+            parent.try_clone().map_err(|_| REJECT)?,
+            lock,
+            pins,
+            Source::Synthetic,
+            now,
+        )
     }
 
-    fn lock(parent: File, pins: Pins, now: u64) -> Result<Self, Error> {
-        let lock = enrollment_store::exclusive_store_lock(&parent).map_err(|_| REJECT)?;
+    fn locked(
+        parent: File,
+        lock: File,
+        pins: Pins,
+        source: Source,
+        now: u64,
+    ) -> Result<Self, Error> {
         let directory = fresh(&parent)?;
         let (_, history) = load(&parent, pins, now)?;
         Ok(Self {
@@ -198,6 +300,7 @@ impl RouteLease {
             history,
             lock,
             pins,
+            source,
             acquired: now,
         })
     }
@@ -208,7 +311,21 @@ impl RouteLease {
 
     /// Reserve before first possible contact. A crash or uncertain close
     /// leaves a nonempty directory, so a later process cannot reacquire.
-    pub(crate) fn reserve_sample(&self) -> Result<(), step_journal::JournalError> {
+    pub(crate) fn reserve_sample(
+        &self,
+        now: u64,
+        expires: u64,
+    ) -> Result<(), step_journal::JournalError> {
+        let limit = match self.source {
+            Source::Protected { expires, .. } => expires,
+            #[cfg(test)]
+            Source::Synthetic => u64::MAX,
+        };
+        if expires > limit || now >= expires {
+            return Err(step_journal::JournalError::Expired);
+        }
+        self.recheck(now)
+            .map_err(step_journal::JournalError::Review)?;
         step_journal::reserve(&self.directory, SAMPLING).map(drop)
     }
 
@@ -225,6 +342,7 @@ impl RouteLease {
         if now < self.acquired {
             return Err(Error::InvalidTime);
         }
+        self.source.check(&self.parent, now)?;
         let (verifier, history) = load(&self.parent, self.pins, now)?;
         let current = fresh(&self.parent)?;
         let old = self.directory.metadata().map_err(|_| REJECT)?;
@@ -241,7 +359,10 @@ impl RouteLease {
         now: u64,
     ) -> Result<(Successor<'_>, RequestChallengeResponse), Error> {
         let (gateway, target) = review.proposal().route();
-        if gateway != self.history.gateway || target.to_string() != self.history.target {
+        if gateway != self.history.gateway
+            || target.to_string() != self.history.target
+            || !self.source.matches(&review)
+        {
             return Err(Error::PlanMismatch);
         }
         let mut verifier = self.recheck(now)?;

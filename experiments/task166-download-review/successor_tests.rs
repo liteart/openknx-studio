@@ -515,10 +515,133 @@ fn abandoned_sample_blocks_successor_even_after_unlock() {
     let fixture = SuccessorFixture::new();
     let acquire = || RouteLease::synthetic(&fixture.parent, fixture.pins, 100);
     let lease = acquire().unwrap();
-    lease.reserve_sample().unwrap();
-    assert!(lease.reserve_sample().is_err());
+    lease.reserve_sample(100, 150).unwrap();
+    assert!(lease.reserve_sample(100, 150).is_err());
     drop(lease);
     assert!(crate::enrollment_store::exclusive_store_lock(&fixture.parent).is_ok());
     assert!(acquire().is_err());
     fixture.unchanged();
+}
+
+fn selected_input(fixture: &SuccessorFixture, proposal: &DownloadProposal) -> serde_json::Value {
+    let raw = std::fs::read(fixture.directory.path().join("write-plan.json")).unwrap();
+    serde_json::json!({
+        "schema": 1,
+        "property_plan_sha256": fixture.pins.property_plan,
+        "property_file_sha256": <[u8; 32]>::from(Sha256::digest(raw)),
+        "spent_assertion_sha256": fixture.pins.assertion,
+        "proposal_sha256": <[u8; 32]>::from(Sha256::digest(proposal.private_record().as_bytes())),
+        "expires_at_utc_seconds": proposal.expires_at_utc_seconds(),
+    })
+}
+
+fn stage_selection(fixture: &SuccessorFixture, bytes: &[u8]) {
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(fixture.directory.path().join("replacement-selection.json"))
+        .unwrap();
+    std::io::Write::write_all(&mut file, bytes).unwrap();
+}
+
+#[test]
+fn protected_selection_rejects_missing_malformed_mismatched_and_stale_inputs() {
+    use super::replacement::successor::RouteLease;
+    let proposal = replacement(3);
+    let fixture = SuccessorFixture::new();
+    let path = fixture.directory.path().join("replacement-selection.json");
+    let acquire = |now| RouteLease::selected_fixture(&fixture.parent, now);
+    assert!(acquire(100).is_err());
+    let selection = selected_input(&fixture, &proposal);
+    let valid = selection.to_string();
+    let positional = serde_json::json!([
+        1,
+        selection["property_plan_sha256"],
+        selection["property_file_sha256"],
+        selection["spent_assertion_sha256"],
+        selection["proposal_sha256"],
+        150
+    ]);
+    stage_selection(&fixture, positional.to_string().as_bytes());
+    assert!(acquire(100).is_err());
+    std::fs::remove_file(&path).unwrap();
+    for key in [
+        "schema",
+        "property_plan_sha256",
+        "property_file_sha256",
+        "spent_assertion_sha256",
+        "proposal_sha256",
+        "expires_at_utc_seconds",
+        "physical_authorization",
+    ] {
+        let mut invalid = selection.clone();
+        invalid[key] = match key {
+            "schema" => serde_json::json!(2),
+            "expires_at_utc_seconds" => serde_json::json!(100),
+            "physical_authorization" => serde_json::json!(true),
+            "proposal_sha256" => serde_json::json!([0u8; 32].to_vec()),
+            _ => serde_json::json!([9u8; 32].to_vec()),
+        };
+        stage_selection(&fixture, &serde_json::to_vec(&invalid).unwrap());
+        assert!(acquire(100).is_err(), "{key}");
+        std::fs::remove_file(&path).unwrap();
+    }
+    stage_selection(
+        &fixture,
+        valid.replacen('{', "{\"schema\":1,", 1).as_bytes(),
+    );
+    assert!(acquire(100).is_err());
+    std::fs::remove_file(&path).unwrap();
+    std::os::unix::fs::symlink("config.json", &path).unwrap();
+    assert!(acquire(100).is_err());
+    std::fs::remove_file(&path).unwrap();
+    stage_selection(&fixture, valid.as_bytes());
+    assert!(acquire(150).is_err());
+    assert!(acquire(100).unwrap().reserve_sample(101, 151).is_err());
+    let lease = acquire(100).unwrap();
+    lease.reserve_sample(101, 150).unwrap();
+    lease.release_closed_sample().unwrap();
+    drop(lease);
+    assert!(
+        acquire(100)
+            .unwrap()
+            .begin(test_review(&replacement(4)), 101)
+            .is_err()
+    );
+    let lease = acquire(100).unwrap();
+    std::fs::write(&path, format!("{valid}\n")).unwrap();
+    assert!(lease.begin(test_review(&proposal), 101).is_err());
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o644)).unwrap();
+    assert!(acquire(100).is_err());
+    fixture.unchanged();
+}
+
+#[test]
+fn protected_selection_binds_exact_proposal_through_persistence() {
+    use super::replacement::successor::RouteLease;
+    let plan = replacement_plan(3);
+    let reviewed = plan.review(plan.digest()).unwrap();
+    let before = replacement_start();
+    let scope = replacement_scope();
+    let proposal = reviewed.propose_replacement(scope, &before, 100).unwrap();
+    for changed in [true, false] {
+        let mut fixture = SuccessorFixture::new();
+        let input = selected_input(&fixture, &proposal);
+        stage_selection(&fixture, &serde_json::to_vec(&input).unwrap());
+        let lease = RouteLease::selected_fixture(&fixture.parent, 100).unwrap();
+        let (pending, challenge) = lease.begin(test_review(&proposal), 101).unwrap();
+        let response = sign(&mut fixture.authenticator, challenge);
+        if changed {
+            std::fs::remove_file(fixture.directory.path().join("replacement-selection.json"))
+                .unwrap();
+        }
+        let result = pending.finish(&response, &reviewed, scope, &before, 102);
+        assert_eq!(result.is_ok(), !changed);
+        let entries = std::fs::read_dir(fixture.directory.path().join("replacement-execution"))
+            .unwrap()
+            .count();
+        assert_eq!(entries, if changed { 0 } else { 2 });
+        fixture.unchanged();
+    }
 }

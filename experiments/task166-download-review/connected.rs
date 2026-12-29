@@ -688,7 +688,7 @@ impl RouteLease {
             last_time: now(),
         };
         driver.ready()?;
-        self.reserve_sample()?;
+        self.reserve_sample(now(), expires)?;
         let result = with_session(
             &mut driver,
             gateway,
