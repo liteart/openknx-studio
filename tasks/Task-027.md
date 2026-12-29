@@ -467,3 +467,12 @@ establish a single address when the line has multiple matching switches.
 Check the exact scope and product support before using any such query.
 No scan, firmware change or confirmation of installed firmware took place.
 TEST-001 and TEST-002 remain NOT RUN.
+
+### Operator display · 2026-12-29
+
+[Task-168](Task-168.md) passed at editor
+`2a849ee8efe6ae9203142b3f32102cbc92f6244e`. The synthetic connected path
+now exercises the dedicated replacement page before dispatch. The
+property browser and installed helper were unchanged. A real operator
+session must still use a qualified protected channel, an exact selected
+proposal and fresh device observations. Neither hardware test has run.
