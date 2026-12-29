@@ -789,3 +789,12 @@ Private log `replay-manifest-1.log` SHA-256
 `744a028779d7c6165cf434c77ff2c9f77c3fcb67d69d0d41a174eb51375bdcfb`.
 The predicted digest is only a candidate for comparison. The protected
 file and running process were not inspected. No helper or device ran.
+
+### Candidate preparation · 2026-12-29
+
+[Task-176](Task-176.md) confirmed the two candidate files with the
+full historical baseline, firmware evidence and private operator texts
+on a documentation route. Both matched independently rendered bytes.
+The comparison supplied a synthetic code identity. A previously observed
+baseline still needs fresh confirmation. No candidate was installed or
+authorized.
