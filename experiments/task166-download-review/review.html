@@ -3,7 +3,7 @@
 <head><meta charset="utf-8"><meta name="referrer" content="same-origin"><title>OpenKNX Studio replacement review</title><script src="/browser.js" defer></script></head>
 <body>
 <h1 data-i18n="replacement.title">Review temporary replacement</h1>
-<p id="warning" data-i18n="replacement.warning">Approving authorizes the displayed application download, replacement of all links and device restart. It has no automatic restoration or retry. Recovery requires the reviewed manual ETS procedure.</p>
+<p id="warning" data-i18n="replacement.pending_purpose">The operation and its effects have not yet been verified.</p>
 <p id="status" role="status" data-i18n="replacement.waiting">Waiting for private operator bootstrap.</p>
 <h2 data-i18n="replacement.proposal">Exact proposal</h2><pre id="proposal"></pre>
 <h2 data-i18n="replacement.effects">Affected functions</h2><pre id="effects"></pre>
@@ -11,7 +11,7 @@
 <h2 data-i18n="replacement.digest">Proposal SHA-256</h2><pre id="digest"></pre>
 <h2 data-i18n="replacement.deadline">Exclusive challenge deadline (UTC epoch seconds)</h2><pre id="deadline"></pre>
 <p id="deadline-utc"></p>
-<label data-i18n="replacement.ack"><input id="ack" type="checkbox" disabled>I have reviewed the exact proposal, affected functions, manual recovery, digest and deadline and authorize this replacement.</label>
-<button id="approve" disabled data-i18n="replacement.confirm">Approve replacement with passkey</button>
+<label><input id="ack" type="checkbox" disabled><span id="ack-text"></span></label>
+<button id="approve" disabled data-i18n="replacement.pending_button">Waiting for the review</button>
 <p data-i18n="replacement.notice">The passkey dialog does not display this proposal. Recording a review does not establish physical execution or success.</p>
 </body></html>

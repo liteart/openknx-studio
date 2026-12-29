@@ -54,9 +54,14 @@ impl RouteLease {
             .ok_or(Error::ChallengeUnavailable)?
             .expires;
         let view = pending.review();
+        let (schema, status) = if view.proposal().is_device_replacement() {
+            (2, "device_replacement_ready")
+        } else {
+            (1, "replacement_ready")
+        };
         let ready = serde_json::to_vec(&Ready {
-            schema: 1,
-            status: "replacement_ready",
+            schema,
+            status,
             physical_authorization: false,
             proposal: view.proposal().private_record(),
             proposal_digest: view.proposal().digest(),
@@ -93,8 +98,13 @@ impl PendingPage<'_> {
         }
         let credential =
             serde_json::to_vec(&submission.credential).map_err(|_| Error::InvalidResponse)?;
+        let (schema, status) = if self.0.review().proposal().is_device_replacement() {
+            (2, "device_replacement_recorded")
+        } else {
+            (1, "replacement_recorded")
+        };
         let receipt = serde_json::to_vec(&serde_json::json!({
-            "schema": 1, "status": "replacement_recorded",
+            "schema": schema, "status": status,
             "proposal_digest": self.0.review().proposal().digest(),
         }))
         .map_err(|_| Error::InvalidResponse)?;

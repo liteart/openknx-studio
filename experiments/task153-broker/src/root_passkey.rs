@@ -361,8 +361,11 @@ impl RootPasskeyVerifier {
         let mut observed = self.finish_subject(subject, response, now)?;
         let replacement = match (subject.kind, proposal) {
             ("property.v1", None) => None,
-            ("glass_lite_replacement.v1", Some(text))
-                if <[u8; 32]>::from(Sha256::digest(text.as_bytes())) == subject.digest =>
+            ("glass_lite_replacement.v1" | "glass_lite_replacement.v2", Some(text))
+                if text.starts_with(match subject.kind {
+                    "glass_lite_replacement.v2" => "glass_lite_replacement.v2 physical_device id=",
+                    _ => "glass_lite_replacement.v1 proposal_only id=",
+                }) && <[u8; 32]>::from(Sha256::digest(text.as_bytes())) == subject.digest =>
             {
                 Some(ReplacementRecord {
                     kind: subject.kind,

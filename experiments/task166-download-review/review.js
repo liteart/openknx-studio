@@ -38,8 +38,9 @@
     if (location.origin !== "http://localhost:15300" || !/^[0-9a-f]{64}$/.test(secret)
         || !window.isSecureContext || !navigator.credentials || !crypto.subtle) fail();
     const ready = await post("/ceremony", {});
+    const device = ready?.schema === 2 && ready?.status === "device_replacement_ready";
     if (!exactKeys(ready, ["schema", "status", "physical_authorization", "proposal_digest", "proposal", "effects", "recovery", "expires_at_utc_seconds", "options"])
-        || ready.schema !== 1 || ready.status !== "replacement_ready" || ready.physical_authorization !== false
+        || !(device || (ready.schema === 1 && ready.status === "replacement_ready")) || ready.physical_authorization !== false
         || typeof ready.proposal_digest !== "string" || !/^[0-9a-f]{64}$/.test(ready.proposal_digest)
         || !Number.isSafeInteger(ready.expires_at_utc_seconds)
         || !exactKeys(ready.options, ["publicKey"])) fail();
@@ -48,9 +49,42 @@
       if (typeof text !== "string" || !text.trim() || bytes(text).length > limit
           || /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/u.test(text)) fail();
     }
-    const operation = /^glass_lite_replacement\.v1 proposal_only id=[0-9a-f]{32} expires_utc_seconds=([0-9]+)\n/.exec(ready.proposal);
-    const hashes = ready.proposal.split("\n").filter(line => line.startsWith("effects_sha256="));
-    const firmware = ready.proposal.split("\n").filter(line => line.startsWith("installed_firmware="));
+    const lines = ready.proposal.split("\n");
+    const operation = (device
+      ? /^glass_lite_replacement\.v2 physical_device id=[0-9a-f]{32} expires_utc_seconds=([0-9]+)\n/
+      : /^glass_lite_replacement\.v1 proposal_only id=[0-9a-f]{32} expires_utc_seconds=([0-9]+)\n/).exec(ready.proposal);
+    if (lines.filter(line => line.startsWith("glass_lite_replacement.")).length !== 1) fail();
+    // A ready envelope alone cannot select the meaning of an assertion.
+    // The purpose must agree with the record covered by the proposal digest.
+    if (device) {
+      const plan = lines.slice(10);
+      const steps = plan.slice(4, -1);
+      const access = lines.filter(line => line.includes("authorize_once"));
+      const fork = /^glass_lite_plan\.v2 physical_device fork=([0-9a-f]{40})$/.exec(plan[0]);
+      if (!fork || plan.at(-1) !== "" || steps.length !== 54
+          || steps.some((line, index) => !line.startsWith(String(index).padStart(2,"0") + " ") || line.length <= 3)
+          || lines.filter(line => line.startsWith("glass_lite_plan.")).length !== 1
+          || !/^gateway=[0-9.]+:3671 path=knxnetip_udp_direct target=\d+\.\d+\.\d+ profile=BE-GTL4Tx\.01$/.test(lines[1])
+          || !/^purpose=temporary_toggle replace_all_links=true transmit_object=0 group=\d+\/\d+\/\d+ feedback=false$/.test(lines[3])
+          || lines[4] !== "recover=operator_ets_only automatic_retry=false automatic_rollback=false"
+          || !/^before=loaded,loaded,loaded before_image_sha256=[0-9a-f]{64} planned_image_sha256=[0-9a-f]{64}$/.test(lines[6])
+          || !/^plan_sha256=[0-9a-f]{64}$/.test(lines[7])
+          || lines[8] !== "risks=loss_of_existing_functions device_restart=true automatic_retry=false automatic_rollback=false quarantine_on_uncertainty=true"
+          || lines[9] !== "approval_required=true access_established=false authorization=external_once required_level=0 recovery=operator_ets_only"
+          || !plan[1].startsWith("archive=") || !plan[2].startsWith("startup_s=3 ")
+          || plan[3] !== "path=complete_required cemi_min=55 retry=never after_dispatch=stop_quarantine_no_rollback"
+          || access.length !== 1 || steps[3] !== "03 authorize_once external_input required_level=0"
+          || steps[50] !== "50 basic_restart expect=transport_ack"
+          || /offline_only|simulator_level|proposal_only/.test(ready.proposal)) fail();
+      // Verify correspondence with the previously pinned offline preview.
+      // This comparison never builds a command or changes displayed text.
+      const preview = plan.slice();
+      preview[0] = "glass_lite_plan.v1 offline_only fork=" + fork[1];
+      preview[7] = "03 authorize_once external_input simulator_level=0";
+      if (lines[7] !== "plan_sha256=" + await sha256(preview.join("\n"))) fail();
+    } else if (/physical_device|required_level=/.test(ready.proposal)) fail();
+    const hashes = lines.filter(line => line.startsWith("effects_sha256="));
+    const firmware = lines.filter(line => line.startsWith("installed_firmware="));
     if (firmware.length !== 1) fail();
     const observation = /^installed_firmware=([A-Za-z0-9._+-]{1,32}) firmware_record_sha256=([0-9a-f]{64})$/.exec(firmware[0]);
     if (!observation || !/[0-9]/.test(observation[1]) || /^0+$/.test(observation[2])) fail();
@@ -68,7 +102,20 @@
     }
     const start = Date.now(), monotonicStart = performance.now();
     const remaining = ready.expires_at_utc_seconds * 1000 - start;
-    const displayed = {proposal:ready.proposal, effects:ready.effects, recovery:ready.recovery,
+    const purpose = device ? {
+      warning:"This operation changes a physical device. Approving authorizes the displayed application download, replacement of all links and device restart. There is no automatic restoration or retry. Recovery requires the reviewed manual ETS procedure.",
+      "ack-text":"I have checked the device, proposal, effects, recovery, digest and deadline. I authorize this one physical replacement.",
+      approve:"Authorize device replacement with passkey",
+    } : {
+      warning:"This is a rehearsal. The review applies only to the simulation. It cannot authorize a physical device change.",
+      "ack-text":"I have checked the proposal, effects, recovery, digest and deadline. I confirm this rehearsal only.",
+      approve:"Confirm rehearsal with passkey",
+    };
+    for (const id of Object.keys(purpose)) {
+      const prefix = device ? "replacement.device." : "replacement.rehearsal.";
+      element(id).setAttribute("data-i18n", prefix + id);
+    }
+    const displayed = {...purpose, proposal:ready.proposal, effects:ready.effects, recovery:ready.recovery,
       digest:ready.proposal_digest, deadline:String(ready.expires_at_utc_seconds),
       "deadline-utc":new Date(ready.expires_at_utc_seconds * 1000).toISOString()};
     const intact = () => {
@@ -84,7 +131,7 @@
       acknowledged = event.isTrusted && ack.checked;
       button.disabled = used || !acknowledged;
     });
-    status("replacement.review", "Review every field, acknowledge authorization, then approve the replacement with your passkey.");
+    status("replacement.review", "Review every field and confirm the displayed operation with your passkey.");
     button.addEventListener("click", async event => {
       if (used) return;
       used = true; button.disabled = true; ack.disabled = true;
@@ -106,8 +153,8 @@
         intact();
         submitted = true;
         const result = await post("/finish", body);
-        if (!exactKeys(result, ["schema", "status", "proposal_digest"]) || result.schema !== 1
-            || result.status !== "replacement_recorded" || result.proposal_digest !== ready.proposal_digest) fail();
+        if (!exactKeys(result, ["schema", "status", "proposal_digest"]) || result.schema !== ready.schema
+            || result.status !== (device ? "device_replacement_recorded" : "replacement_recorded") || result.proposal_digest !== ready.proposal_digest) fail();
         status("replacement.recorded", "Replacement review recorded. This does not establish physical execution or success. Do not retry automatically.");
       } catch (_) {
         status(submitted ? "replacement.uncertain" : "replacement.rejected", submitted

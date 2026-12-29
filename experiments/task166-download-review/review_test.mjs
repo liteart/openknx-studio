@@ -31,9 +31,35 @@ function syntheticReady(now = Date.now()) {
       allowCredentials:[{type:"public-key", id:"AQID"}], userVerification:"required", timeout:60000}}};
 }
 
+function deviceReady() {
+  const ready = syntheticReady();
+  ready.schema = 2;
+  ready.status = "device_replacement_ready";
+  const steps = Array.from({length:54}, (_, i) => String(i).padStart(2,"0") + " synthetic");
+  steps[3] = "03 authorize_once external_input required_level=0";
+  steps[50] = "50 basic_restart expect=transport_ack";
+  const plan = ["glass_lite_plan.v2 physical_device fork=" + "b".repeat(40),
+    "archive=synthetic", "startup_s=3 synthetic",
+    "path=complete_required cemi_min=55 retry=never after_dispatch=stop_quarantine_no_rollback", ...steps, ""];
+  const preview = plan.slice();
+  preview[0] = "glass_lite_plan.v1 offline_only fork=" + "b".repeat(40);
+  preview[7] = "03 authorize_once external_input simulator_level=0";
+  const old = ready.proposal.split("\n");
+  ready.proposal = [old[0].replace("v1 proposal_only", "v2 physical_device"),
+    "gateway=10.18.3.9:3671 path=knxnetip_udp_direct target=1.1.1 profile=BE-GTL4Tx.01", old[2],
+    "purpose=temporary_toggle replace_all_links=true transmit_object=0 group=1/2/3 feedback=false",
+    "recover=operator_ets_only automatic_retry=false automatic_rollback=false", old[1],
+    "before=loaded,loaded,loaded before_image_sha256=" + hash("initial") + " planned_image_sha256=" + hash("planned"),
+    "plan_sha256=" + hash(preview.join("\n")),
+    "risks=loss_of_existing_functions device_restart=true automatic_retry=false automatic_rollback=false quarantine_on_uncertainty=true",
+    "approval_required=true access_established=false authorization=external_once required_level=0 recovery=operator_ets_only", ...plan].join("\n");
+  ready.proposal_digest = hash(ready.proposal);
+  return ready;
+}
+
 async function simulate(input, {credential = syntheticCredential, prompt, finish, initialTime, origin = "http://localhost:15300", secret = "a".repeat(64)} = {}) {
   const ready = structuredClone(input);
-  const elements = new Map(["status", "approve", "ack", "proposal", "effects", "recovery", "digest", "deadline", "deadline-utc"].map(id => [id, {
+  const elements = new Map(["status", "approve", "ack", "ack-text", "warning", "proposal", "effects", "recovery", "digest", "deadline", "deadline-utc"].map(id => [id, {
     disabled:true, checked:false, textContent:"", listeners:new Map(), attributes:new Map(),
     setAttribute(key, value) { this.attributes.set(key, value); },
     addEventListener(event, callback) { this.listeners.set(event, callback); },
@@ -128,13 +154,14 @@ if (process.argv[2] === "--roundtrip") {
     assert.match(html, /name="referrer" content="same-origin"/);
     assert.match(html, /<script src="\/browser.js" defer><\/script>/);
     assert.doesNotMatch(html, /<style|style=|\son\w+=|<script(?! src="\/browser.js")/);
-    assert.match(html, /Approving authorizes the displayed application download, replacement of all links and device restart/);
-    assert.match(html, /no automatic restoration or retry/);
+    assert.match(source, /Approving authorizes the displayed application download, replacement of all links and device restart/);
+    assert.match(source, /no automatic restoration or retry/);
   });
   test("literal review, acknowledgement and single synchronous click produce exact bounded finish body", async () => {
     const ready = syntheticReady(), h = await simulate(ready);
     assert.equal(h.prompts, 0);
     assert.equal(h.requests.length, 1);
+    assert.match(h.elements.get("warning").textContent, /rehearsal/);
     assert.equal(h.elements.get("approve").disabled, true);
     for (const id of ["proposal", "effects", "recovery"]) assert.equal(h.elements.get(id).textContent, ready[id]);
     assert.equal(h.elements.get("digest").textContent, ready.proposal_digest);
@@ -147,6 +174,43 @@ if (process.argv[2] === "--roundtrip") {
     assert.deepEqual(JSON.parse(h.requests[1].body), {credential:syntheticCredential});
     assert.equal(h.elements.get("status").attributes.get("data-i18n"), "replacement.recorded");
     assert.match(h.elements.get("status").textContent, /does not establish physical execution or success/);
+  });
+  test("physical proposal requires explicit device review and a matching receipt", async () => {
+    const ready = deviceReady();
+    const h = await simulate(ready, {finish:async () => ({
+      schema:2, status:"device_replacement_recorded", proposal_digest:ready.proposal_digest,
+    })});
+    assert.match(h.elements.get("warning").textContent, /physical device/);
+    assert.match(h.elements.get("ack-text").textContent, /authorize/);
+    assert.match(h.elements.get("approve").textContent, /device/);
+    assert.equal(h.elements.get("proposal").textContent, ready.proposal);
+    h.acknowledge(); await h.click();
+    assert.equal(h.prompts, 1);
+    assert.equal(h.elements.get("status").attributes.get("data-i18n"), "replacement.recorded");
+    const wrong = await simulate(ready);
+    wrong.acknowledge(); await wrong.click();
+    assert.equal(wrong.elements.get("status").attributes.get("data-i18n"), "replacement.uncertain");
+  });
+  for (const [name, mutate] of [
+    ["rehearsal envelope", r => { r.status = "replacement_ready"; r.schema = 1; }],
+    ["wrong version", r => { r.schema = 1; }],
+    ["rehearsal marker", r => { r.proposal = r.proposal.replace("v2 physical_device", "v1 proposal_only"); }],
+    ["old plan", r => { r.proposal = r.proposal.replace("plan.v2 physical_device", "plan.v1 offline_only"); }],
+    ["second purpose", r => { r.proposal += syntheticReady().proposal; }],
+    ["repeated plan", r => { r.proposal += r.proposal.split("\n").find(s => s.startsWith("glass_lite_plan.")) + "\n"; }],
+    ["wrong access policy", r => { r.proposal = r.proposal.replace("required_level=0", "simulator_level=0"); }],
+    ["repeated authorization", r => { r.proposal += "03 authorize_once external_input required_level=0\n"; }],
+    ["missing step", r => { r.proposal = r.proposal.replace("44 synthetic\n", ""); }],
+    ["reordered steps", r => { r.proposal = r.proposal.replace("44 synthetic", "45 synthetic"); }],
+    ["changed payload with original plan digest", r => { r.proposal = r.proposal.replace("44 synthetic", "44 changed"); }],
+    ["hidden risk", r => { r.proposal = r.proposal.replace("quarantine_on_uncertainty=true", ""); }],
+    ["wrong approval policy", r => { r.proposal = r.proposal.replace("approval_required=true", "approval_required=false"); }],
+    ["missing plan digest", r => { r.proposal = r.proposal.replace(/^plan_sha256=.*\n/m, ""); }],
+  ]) test("rejects device review with " + name, async () => {
+    const ready = deviceReady(); mutate(ready); ready.proposal_digest = hash(ready.proposal);
+    const h = await simulate(ready); h.acknowledge(); await h.click();
+    assert.equal(h.prompts, 0);
+    assert.equal(h.elements.get("status").attributes.get("data-i18n"), "replacement.unavailable");
   });
   for (const [name, mutate] of [
     ["missing firmware", r => { r.proposal = r.proposal.replace(/^installed_firmware=.*\n/m, ""); r.proposal_digest = hash(r.proposal); }],
@@ -194,7 +258,7 @@ if (process.argv[2] === "--roundtrip") {
     const h = await simulate(syntheticReady()); await h.click();
     stopped(h); assert.equal(h.prompts, 0); assert.equal(h.requests.length, 1);
   });
-  for (const field of ["proposal", "effects", "recovery", "digest", "deadline", "deadline-utc"]) {
+  for (const field of ["proposal", "effects", "recovery", "digest", "deadline", "deadline-utc", "warning", "ack-text", "approve"]) {
     for (const phase of ["before prompt", "after prompt"]) test(`rejects changed ${field} ${phase}`, async () => {
       const h = await simulate(syntheticReady(), phase === "after prompt" ? {prompt:async h => {
         h.elements.get(field).textContent += "changed"; return browserCredential(syntheticCredential);

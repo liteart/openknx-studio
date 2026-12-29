@@ -365,3 +365,49 @@ fn replacement_rejects_monotonic_expiry_or_cancel_before_reservation() {
         assert!(!directory.path().join("verified-assertion.json").exists());
     }
 }
+
+#[test]
+fn device_review_kind_must_match_both_challenge_and_saved_proposal() {
+    let plan = replacement_plan(3);
+    let reviewed = plan.review(plan.digest()).unwrap();
+    let scope = ProposalScope {
+        gateway: "10.18.3.9:3671".parse().unwrap(),
+        ..replacement_scope()
+    };
+    let before = replacement_start();
+    let device = reviewed
+        .propose_device_replacement(scope, &before, 100)
+        .unwrap();
+    let simulation = reviewed.propose_replacement(scope, &before, 100).unwrap();
+    for (proposal, wrong_kind) in [
+        (&device, "glass_lite_replacement.v1"),
+        (&simulation, "glass_lite_replacement.v2"),
+    ] {
+        let (mut verifier, mut authenticator) = verifier_fixture();
+        let wrong = CeremonySubject {
+            kind: wrong_kind,
+            digest: Sha256::digest(proposal.private_record().as_bytes()).into(),
+            expires: proposal.expires_at_utc_seconds(),
+        };
+        let response = sign(
+            &mut authenticator,
+            verifier.begin_replacement(proposal, 100).unwrap(),
+        );
+        assert_eq!(
+            verifier.finish_subject(wrong, &response, 101).unwrap_err(),
+            Error::PlanMismatch
+        );
+        let response = sign(
+            &mut authenticator,
+            verifier.begin_subject(wrong, 102).unwrap(),
+        );
+        let result = verifier.finish_subject_with_store(
+            wrong,
+            Some(proposal.private_record()),
+            &response,
+            103,
+            |_| panic!("a mislabelled proposal must never reach storage"),
+        );
+        assert_eq!(result.unwrap_err(), Error::PlanMismatch);
+    }
+}

@@ -14,7 +14,11 @@ pub(crate) mod successor;
 
 fn subject(proposal: &DownloadProposal) -> CeremonySubject {
     CeremonySubject {
-        kind: "glass_lite_replacement.v1",
+        kind: if proposal.is_device_replacement() {
+            "glass_lite_replacement.v2"
+        } else {
+            "glass_lite_replacement.v1"
+        },
         digest: Sha256::digest(proposal.private_record().as_bytes()).into(),
         expires: proposal.expires_at_utc_seconds(),
     }

@@ -235,6 +235,237 @@ fn proposal_requires_a_stable_different_before_image_and_identical_operation() {
             Err(ProposalError::Changed)
         );
     }
+    // Same immutable intent and Before, with a separate purpose-bound digest.
+    let device_scope = ProposalScope {
+        gateway: "192.168.2.10:3671".parse().unwrap(),
+        ..scope
+    };
+    let device = reviewed
+        .propose_device_replacement(device_scope, &evidence, 100)
+        .unwrap();
+    let legacy_private = reviewed
+        .propose_replacement(device_scope, &evidence, 100)
+        .unwrap();
+    assert!(device.is_device_replacement());
+    assert!(!legacy_private.is_device_replacement());
+    assert_ne!(device.digest(), legacy_private.digest());
+    assert_eq!(device.digest(), sha256(device.private_record().as_bytes()));
+    assert_eq!(
+        device.private_record().lines().next().unwrap(),
+        format!(
+            "glass_lite_replacement.v2 physical_device id={} expires_utc_seconds=200",
+            "01".repeat(16)
+        )
+    );
+    assert_eq!(
+        legacy_private.private_record().lines().next().unwrap(),
+        format!(
+            "glass_lite_replacement.v1 proposal_only id={} expires_utc_seconds=200",
+            "01".repeat(16)
+        )
+    );
+    let common = legacy_private
+        .private_record()
+        .split_once('\n')
+        .unwrap()
+        .1
+        .strip_suffix(plan.preview())
+        .unwrap();
+    let device_common = device
+        .private_record()
+        .split_once('\n')
+        .unwrap()
+        .1
+        .split_once("risks=")
+        .unwrap()
+        .0;
+    assert_eq!(common, device_common);
+    assert!(
+        device
+            .private_record()
+            .contains(&format!("\nplan_sha256={}\n", plan.digest()))
+    );
+    assert!(device.private_record().contains("risks=loss_of_existing_functions device_restart=true automatic_retry=false automatic_rollback=false quarantine_on_uncertainty=true\n"));
+    assert!(device.private_record().contains("approval_required=true access_established=false authorization=external_once required_level=0 recovery=operator_ets_only\n"));
+    assert!(
+        device
+            .private_record()
+            .contains("\nglass_lite_plan.v2 physical_device fork=")
+    );
+    assert!(
+        device
+            .private_record()
+            .contains("\n03 authorize_once external_input required_level=0\n")
+    );
+    assert!(
+        !device.private_record().contains("offline_only")
+            && !device.private_record().contains("simulator_level")
+    );
+    let device_steps = device
+        .device_steps(&reviewed, device_scope, &evidence, 199)
+        .unwrap();
+    assert!(std::ptr::eq(
+        device_steps,
+        reviewed.simulation_steps(target).unwrap()
+    ));
+    assert!(matches!(
+        legacy_private.device_steps(&reviewed, device_scope, &evidence, 101),
+        Err(ProposalError::Scope)
+    ));
+    assert!(
+        device
+            .recheck(&reviewed, device_scope, &evidence, 199)
+            .is_ok()
+    );
+    assert!(matches!(
+        device.device_steps(&reviewed, device_scope, &evidence, 200),
+        Err(ProposalError::Expired)
+    ));
+    assert!(matches!(
+        device.device_steps(
+            &reviewed,
+            ProposalScope {
+                installed_firmware: "test-1.1",
+                ..device_scope
+            },
+            &evidence,
+            101
+        ),
+        Err(ProposalError::Changed)
+    ));
+    for gateway in [
+        "127.0.0.1:3671",
+        "192.0.2.10:3671",
+        "172.32.1.1:3671",
+        "192.168.2.10:3672",
+    ] {
+        let invalid = ProposalScope {
+            gateway: gateway.parse().unwrap(),
+            ..device_scope
+        };
+        assert!(matches!(
+            reviewed.propose_device_replacement(invalid, &evidence, 100),
+            Err(ProposalError::Scope)
+        ));
+        assert!(matches!(
+            device.device_steps(&reviewed, invalid, &evidence, 101),
+            Err(ProposalError::Scope)
+        ));
+    }
+    assert!(matches!(
+        device.recheck(
+            &reviewed,
+            ProposalScope {
+                direct_line_confirmed: false,
+                ..device_scope
+            },
+            &evidence,
+            101
+        ),
+        Err(ProposalError::Scope)
+    ));
+    let two = build(
+        &archive,
+        target,
+        2,
+        &GlassLiteBinding {
+            object_ref_id: "M-0083_A-0090-13-D12F_O-0_R-51".into(),
+            object_number: 0,
+            group_address: GroupAddress::try_new(1, 2, 3).unwrap(),
+            dpt: DptType::Switch,
+            secure_required: false,
+        },
+        &AtomicBool::new(false),
+    )
+    .unwrap();
+    let two_reviewed = two.review(two.digest()).unwrap();
+    assert!(
+        two_reviewed
+            .propose_replacement(device_scope, &evidence, 100)
+            .is_ok()
+    );
+    assert!(matches!(
+        two_reviewed.propose_device_replacement(device_scope, &evidence, 100),
+        Err(ProposalError::Scope)
+    ));
+    assert!(matches!(
+        device.device_steps(&two_reviewed, device_scope, &evidence, 101),
+        Err(ProposalError::Scope)
+    ));
+    let mut changed_regions = regions;
+    changed_regions[0].data = &[2];
+    let changed = Readback {
+        spans: &changed_regions,
+        ..evidence
+    };
+    assert!(matches!(
+        device.recheck(&reviewed, device_scope, &changed, 101),
+        Err(ProposalError::Changed)
+    ));
+    let missing = Readback {
+        spans: &regions[..4],
+        ..evidence
+    };
+    assert!(matches!(
+        device.recheck(&reviewed, device_scope, &missing, 101),
+        Err(ProposalError::Readback(ReadbackError::SpanLayout))
+    ));
+    let mut altered_target = target;
+    altered_target.serial[5] ^= 1;
+    assert!(matches!(
+        device.recheck(
+            &reviewed,
+            device_scope,
+            &Readback {
+                target: altered_target,
+                ..evidence
+            },
+            101
+        ),
+        Err(ProposalError::Readback(ReadbackError::Identity))
+    ));
+    assert!(matches!(
+        device.recheck(
+            &reviewed,
+            device_scope,
+            &Readback {
+                load_states: [ReadbackLoadState::Loading; 3],
+                ..evidence
+            },
+            101
+        ),
+        Err(ProposalError::UnstableStart)
+    ));
+    let mut image: [Vec<u8>; 5] = std::array::from_fn(|index| vec![0; regions[index].data.len()]);
+    for step in device_steps {
+        if let knx_selected_product_parser::glass_lite_plan::Step::Memory { address, data } = step {
+            let index = regions
+                .iter()
+                .position(|span| {
+                    *address >= span.address
+                        && usize::from(*address - span.address) < span.data.len()
+                })
+                .unwrap();
+            let offset = usize::from(*address - regions[index].address);
+            image[index][offset..offset + data.len()].copy_from_slice(data);
+        }
+    }
+    let matching_spans: [ReadbackSpan<'_>; 5] = std::array::from_fn(|index| ReadbackSpan {
+        address: regions[index].address,
+        data: &image[index],
+    });
+    let matching = Readback {
+        spans: &matching_spans,
+        ..evidence
+    };
+    assert!(matches!(
+        reviewed.propose_device_replacement(device_scope, &matching, 101),
+        Err(ProposalError::AlreadyMatching)
+    ));
+    assert!(matches!(
+        device.device_steps(&reviewed, device_scope, &matching, 101),
+        Err(ProposalError::AlreadyMatching)
+    ));
     let other = make(4);
     assert_eq!(
         proposal.recheck(

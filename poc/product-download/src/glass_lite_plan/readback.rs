@@ -270,6 +270,7 @@ mod tests {
             steps.push(Step::CheckPostconditions);
         }
         let plan = super::super::Plan {
+            startup_seconds: 3,
             target,
             group: knust::protocol::GroupAddress::try_new(1, 2, 3).unwrap(),
             steps,

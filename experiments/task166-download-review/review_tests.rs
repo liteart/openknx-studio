@@ -182,3 +182,138 @@ fn page_denies_wrong_material_replay_and_client_selected_fields() {
     );
     fixture.unchanged();
 }
+
+fn device_material() -> Vec<u8> {
+    let mut value: serde_json::Value = unique_json(&input_bytes()).unwrap();
+    value["schema"] = 2.into();
+    value["purpose"] = "temporary_physical_replacement".into();
+    serde_json::to_vec(&value).unwrap()
+}
+
+#[test]
+fn device_purpose_survives_preparation_display_assertion_and_journal() {
+    use super::replacement::successor::{RouteLease, preparation};
+    let gateway = "10.18.3.9:3671".parse().unwrap();
+    let (mut fixture, mut value) = preparation_on_route(gateway, device_material());
+    let now = review_clock();
+    value["expires_at_utc_seconds"] = (now + 300).into();
+    write_preparation(&fixture, &value);
+    preparation::fixture(&fixture.parent, || Ok(now)).unwrap();
+    let (lease, material) = RouteLease::prepared_fixture(
+        &fixture.parent,
+        now,
+        &std::sync::atomic::AtomicBool::new(false),
+    )
+    .unwrap();
+    let reviewed = material.reviewed().unwrap();
+    let scope = material.scope();
+    let before = replacement_start();
+    let rehearsal = reviewed.propose_replacement(scope, &before, now).unwrap();
+    assert!(material.review(&rehearsal).is_err());
+    let proposal = material.proposal(&before, now).unwrap();
+    assert!(proposal.is_device_replacement() && material.is_device_replacement());
+    assert_ne!(rehearsal.digest(), proposal.digest());
+    let (pending, ready) = lease
+        .present(
+            material.review(&proposal).unwrap(),
+            &reviewed,
+            scope,
+            &before,
+            now,
+        )
+        .unwrap();
+    let page: serde_json::Value = unique_json(&ready).unwrap();
+    assert!(page["schema"] == 2 && page["status"] == "device_replacement_ready");
+    assert!(page["proposal"] == proposal.private_record());
+    assert!(page["physical_authorization"] == false);
+    let (submission, run) = submit_in_simulated_page(&ready, &mut fixture.authenticator);
+    let (journal, recorded) = pending
+        .submit(&submission, &reviewed, scope, &before, review_clock())
+        .unwrap();
+    run.confirm(&recorded);
+    let receipt: serde_json::Value = unique_json(&recorded).unwrap();
+    assert_eq!(
+        receipt,
+        serde_json::json!({"schema":2,"status":"device_replacement_recorded","proposal_digest":proposal.digest()})
+    );
+    let path = fixture.directory.path().join("replacement-execution");
+    let records = journal_records(&path);
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0]["kind"], "device_step_journal.v2");
+    let saved: serde_json::Value =
+        unique_json(&std::fs::read(path.join("replacement-assertion.json")).unwrap()).unwrap();
+    let binding = &saved["replacement_assertion"]["replacement"];
+    assert_eq!(binding["kind"], "glass_lite_replacement.v2");
+    assert!(binding["proposal"] == proposal.private_record());
+    assert_eq!(records[0]["physical_success"], false);
+    assert_eq!(records[0]["proposal_sha256"], proposal.digest());
+    drop(journal);
+    assert!(RouteLease::selected_fixture(&fixture.parent, review_clock()).is_err());
+    fixture.unchanged();
+}
+
+#[test]
+fn unselected_device_purpose_never_issues_a_challenge() {
+    use super::replacement::successor::{RouteLease, preparation};
+    let gateway = "10.18.3.9:3671".parse().unwrap();
+    let now = 100;
+    let scope = ProposalScope {
+        gateway,
+        ..replacement_scope()
+    };
+    let plan = replacement_plan(3);
+    let reviewed = plan.review(plan.digest()).unwrap();
+    let before = replacement_start();
+    let device = reviewed
+        .propose_device_replacement(scope, &before, now)
+        .unwrap();
+    let rehearsal = reviewed.propose_replacement(scope, &before, now).unwrap();
+    for (material, pin) in [(input_bytes(), &device), (device_material(), &rehearsal)] {
+        let fixture = SuccessorFixture::on_route(gateway);
+        let selected = selected_input(&fixture, pin);
+        stage_selection(&fixture, &serde_json::to_vec(&selected).unwrap());
+        replace_input(&fixture, &selected, &material);
+        let (lease, prepared) = RouteLease::prepared_fixture(
+            &fixture.parent,
+            now,
+            &std::sync::atomic::AtomicBool::new(false),
+        )
+        .unwrap();
+        assert!(prepared.proposal(&before, now).is_err());
+        assert!(
+            lease
+                .present(test_review(pin), &reviewed, scope, &before, now)
+                .is_err()
+        );
+        fixture.unchanged();
+    }
+    for (schema, purpose) in [
+        (1, serde_json::json!("temporary_physical_replacement")),
+        (1, serde_json::json!(null)),
+        (2, serde_json::json!(null)),
+        (2, serde_json::json!("Rehearsal")),
+        (2, serde_json::json!("device")),
+        (
+            2,
+            serde_json::json!({"temporary_physical_replacement":null}),
+        ),
+    ] {
+        let mut value: serde_json::Value = unique_json(&input_bytes()).unwrap();
+        value["schema"] = schema.into();
+        value["purpose"] = purpose;
+        let (fixture, value) = preparation_on_route(gateway, serde_json::to_vec(&value).unwrap());
+        write_preparation(&fixture, &value);
+        assert!(preparation::fixture(&fixture.parent, || Ok(now)).is_err());
+        assert!(
+            !fixture
+                .directory
+                .path()
+                .join("replacement-selection.json")
+                .exists()
+        );
+    }
+    let (fixture, value) =
+        preparation_on_route("127.0.0.1:3671".parse().unwrap(), device_material());
+    write_preparation(&fixture, &value);
+    assert!(preparation::fixture(&fixture.parent, || Ok(now)).is_err());
+}

@@ -1,12 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
 // Synthetic predecessor files only. No installed store or device authority.
 fn preparation_input() -> (SuccessorFixture, serde_json::Value) {
-    let fixture = SuccessorFixture::new();
-    let material = input_bytes();
+    preparation_on_route(replacement_scope().gateway, input_bytes())
+}
+
+fn preparation_on_route(
+    gateway: std::net::SocketAddrV4,
+    material: Vec<u8>,
+) -> (SuccessorFixture, serde_json::Value) {
+    let fixture = SuccessorFixture::on_route(gateway);
     stage_material(&fixture, &material);
     let prior=serde_json::to_vec(&serde_json::json!({"schema":1,"operator_uid":501,"operator_gid":20,"agent_uid":501,
         "operator_acl_uuid":"{00000000-0000-4000-8000-000000000001}","executable_sha256":vec![7;32],
-        "executable_cdhash":"b".repeat(40),"plan_digest":fixture.pins.property_plan,"gateway":replacement_scope().gateway.to_string()})).unwrap();
+        "executable_cdhash":"b".repeat(40),"plan_digest":fixture.pins.property_plan,"gateway":gateway.to_string()})).unwrap();
     let mut file = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -19,7 +25,7 @@ fn preparation_input() -> (SuccessorFixture, serde_json::Value) {
         "property_file_sha256":<[u8;32]>::from(Sha256::digest(std::fs::read(fixture.directory.path().join("write-plan.json")).unwrap())),
         "spent_assertion_sha256":fixture.pins.assertion,"property_manifest_sha256":<[u8;32]>::from(Sha256::digest(prior)),
         "executable_sha256":vec![8;32],"executable_cdhash":"a".repeat(40),"material_sha256":<[u8;32]>::from(Sha256::digest(material)),
-        "gateway":replacement_scope().gateway,"expires_at_utc_seconds":150,
+        "gateway":gateway,"expires_at_utc_seconds":150,
         "baseline":{"individual":[1,1,1],"serial":before.target.serial,"mask":before.target.mask,"application":before.target.application,
             "secure_required":false,"load_states":["loaded","loaded","loaded"],
             "spans":before.spans.iter().map(|span|serde_json::json!({"address":span.address,"data":span.data})).collect::<Vec<_>>()}});

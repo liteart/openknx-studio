@@ -21,9 +21,27 @@ use std::{
 
 const ARCHIVE_BYTES: u64 = 601_604;
 
+// Schema 1 has no purpose field. An explicit value, including null,
+// must never silently fall back to a rehearsal.
+#[derive(Default)]
+enum Purpose {
+    #[default]
+    Rehearsal,
+    Device,
+}
+
+fn explicit_purpose<'de, D: serde::Deserializer<'de>>(source: D) -> Result<Purpose, D::Error> {
+    match String::deserialize(source)?.as_str() {
+        "temporary_physical_replacement" => Ok(Purpose::Device),
+        _ => Err(serde::de::Error::custom("replacement.invalid_purpose")),
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Input {
+    #[serde(default, deserialize_with = "explicit_purpose")]
+    purpose: Purpose,
     schema: u8,
     operation_id: [u8; 16],
     individual: [u8; 3],
@@ -110,19 +128,33 @@ pub(super) fn checked_files(
     Ok((bytes, archive(parent)?))
 }
 
+fn parse(bytes: &[u8]) -> Result<Input, Error> {
+    if bytes.iter().find(|byte| !byte.is_ascii_whitespace()) != Some(&b'{') {
+        return Err(REJECT);
+    }
+    let input: Input = unique_json(bytes).map_err(|_| REJECT)?;
+    match (&input.purpose, input.schema) {
+        (Purpose::Rehearsal, 1) | (Purpose::Device, 2) => Ok(input),
+        _ => Err(REJECT),
+    }
+}
+
+pub(super) fn matching_purpose(parent: &File, pin: [u8; 32], device: bool) -> bool {
+    snapshot(parent, "replacement-material.json").is_ok_and(|bytes| {
+        <[u8; 32]>::from(Sha256::digest(&bytes)) == pin
+            && parse(&bytes).is_ok_and(|input| matches!(input.purpose, Purpose::Device) == device)
+    })
+}
+
 fn compile(
     bytes: &[u8],
     archive: &[u8],
     cancel: &AtomicBool,
 ) -> Result<(Input, Plan, Target), Error> {
-    if bytes.iter().find(|byte| !byte.is_ascii_whitespace()) != Some(&b'{') {
-        return Err(REJECT);
-    }
-    let input: Input = unique_json(bytes).map_err(|_| REJECT)?;
+    let input = parse(bytes)?;
     let [area, line, device] = input.individual;
     let address = IndividualAddress::try_new(area, line, device).map_err(|_| REJECT)?;
-    if input.schema != 1
-        || !input.direct_line_confirmed
+    if !input.direct_line_confirmed
         || input.secure_required
         || input.operation_id == [0; 16]
         || input.firmware_record_sha256 == [0; 32]
@@ -164,6 +196,22 @@ fn scope(input: &Input, gateway: SocketAddrV4, expires: u64) -> ProposalScope<'_
 }
 
 /// Pure local preparation. This creates no protected material, lease or authority.
+fn propose(
+    input: &Input,
+    reviewed: &Reviewed<'_>,
+    gateway: SocketAddrV4,
+    expires: u64,
+    before: &Readback<'_>,
+    now: u64,
+) -> Result<DownloadProposal, Error> {
+    let selected = scope(input, gateway, expires);
+    match input.purpose {
+        Purpose::Rehearsal => reviewed.propose_replacement(selected, before, now),
+        Purpose::Device => reviewed.propose_device_replacement(selected, before, now),
+    }
+    .map_err(|_| Error::PlanMismatch)
+}
+
 pub(super) fn proposal_from_inputs(
     bytes: &[u8],
     archive: &[u8],
@@ -176,11 +224,10 @@ pub(super) fn proposal_from_inputs(
     if target != before.target {
         return Err(Error::PlanMismatch);
     }
-    let proposal = plan
+    let reviewed = plan
         .review(&input.plan_sha256)
-        .map_err(|_| Error::PlanMismatch)?
-        .propose_replacement(scope(&input, gateway, expires), before, now)
         .map_err(|_| Error::PlanMismatch)?;
+    let proposal = propose(&input, &reviewed, gateway, expires, before, now)?;
     proposal
         .operator_review(&input.effects, &input.recovery)
         .map_err(|_| Error::PlanMismatch)?;
@@ -214,7 +261,10 @@ impl RouteLease {
         let (bytes, archive) = checked_files(&self.parent, hash)?;
         let (input, plan, target) = compile(&bytes, &archive, cancel)?;
         let (gateway, prior) = self.route();
-        if IndividualAddress::from_raw(target.address).to_string() != prior {
+        if IndividualAddress::from_raw(target.address).to_string() != prior
+            || (matches!(input.purpose, Purpose::Device)
+                && (!gateway.ip().is_private() || gateway.port() != 3671))
+        {
             return Err(REJECT);
         }
         let prepared = Prepared {
@@ -235,6 +285,10 @@ impl RouteLease {
 }
 
 impl Prepared {
+    pub(crate) fn is_device_replacement(&self) -> bool {
+        matches!(self.input.purpose, Purpose::Device)
+    }
+
     pub(super) fn matches(&self, lease: &RouteLease) -> bool {
         let (gateway, _) = lease.route();
         gateway == self.gateway
@@ -262,10 +316,14 @@ impl Prepared {
         before: &Readback<'_>,
         now: u64,
     ) -> Result<DownloadProposal, Error> {
-        let proposal = self
-            .reviewed()?
-            .propose_replacement(self.scope(), before, now)
-            .map_err(|_| Error::PlanMismatch)?;
+        let proposal = propose(
+            &self.input,
+            &self.reviewed()?,
+            self.gateway,
+            self.expires,
+            before,
+            now,
+        )?;
         self.review(&proposal)?;
         Ok(proposal)
     }
@@ -274,7 +332,10 @@ impl Prepared {
         &'a self,
         proposal: &'a DownloadProposal,
     ) -> Result<OperatorReview<'a>, Error> {
-        if <[u8; 32]>::from(Sha256::digest(proposal.private_record().as_bytes())) != self.expected {
+        if self.is_device_replacement() != proposal.is_device_replacement()
+            || <[u8; 32]>::from(Sha256::digest(proposal.private_record().as_bytes()))
+                != self.expected
+        {
             return Err(Error::PlanMismatch);
         }
         proposal

@@ -24,6 +24,35 @@ pub(super) struct Bridge {
     deadline: Instant,
 }
 
+// The envelope types the expected receipt. The page separately
+// checks purpose, displayed record and digests before user action.
+#[derive(Clone, Copy)]
+pub(super) enum Purpose {
+    Rehearsal,
+    Device,
+}
+
+impl Purpose {
+    pub(super) fn from_ready(message: &serde_json::Value) -> Result<Self, Error> {
+        if message["physical_authorization"] != false {
+            return Err(Error::InvalidReply);
+        }
+        match (message["schema"].as_u64(), message["status"].as_str()) {
+            (Some(1), Some("replacement_ready")) => Ok(Self::Rehearsal),
+            (Some(2), Some("device_replacement_ready")) => Ok(Self::Device),
+            _ => Err(Error::InvalidReply),
+        }
+    }
+
+    pub(super) fn receipt(self, digest: &str) -> serde_json::Value {
+        let (schema, status) = match self {
+            Self::Rehearsal => (1, "replacement_recorded"),
+            Self::Device => (2, "device_replacement_recorded"),
+        };
+        serde_json::json!({"schema":schema, "status":status, "proposal_digest":digest})
+    }
+}
+
 impl Bridge {
     pub(super) fn new(ready: Vec<u8>, secret: String, deadline: Instant) -> Result<Self, Error> {
         if ready.len() > MAX_FRAME
@@ -35,12 +64,7 @@ impl Bridge {
             return Err(Error::InvalidReply);
         }
         let message: serde_json::Value = unique_json(&ready).map_err(|_| Error::InvalidReply)?;
-        if message["schema"] != 1
-            || message["status"] != "replacement_ready"
-            || message["physical_authorization"] != false
-        {
-            return Err(Error::InvalidReply);
-        }
+        Purpose::from_ready(&message)?;
         Ok(Self {
             state: State::Ready(ready),
             secret,

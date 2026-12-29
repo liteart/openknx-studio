@@ -154,8 +154,15 @@ pub enum Step {
     CheckPostconditions,
 }
 
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum Purpose {
+    Rehearsal,
+    DeviceReplacement,
+}
+
 pub struct Plan {
     target: Target,
+    startup_seconds: u32,
     group: knust::protocol::GroupAddress,
     steps: Vec<Step>,
     preview: String,
@@ -239,11 +246,18 @@ pub fn build(
         &parameters.bytes,
     )?;
     check(cancel)?;
-    let preview = render(target, seconds, binding.group_address.raw(), &steps);
+    let preview = render(
+        target,
+        seconds,
+        binding.group_address.raw(),
+        &steps,
+        Purpose::Rehearsal,
+    );
     let digest = sha256(preview.as_bytes());
     check(cancel)?;
     Ok(Plan {
         target,
+        startup_seconds: seconds,
         group: binding.group_address,
         steps,
         preview,
@@ -373,9 +387,13 @@ fn hex(bytes: &[u8]) -> String {
 
 // Versioned, locale-independent review records. Never format credentials or
 // use derived Debug text for the digest.
-fn render(target: Target, seconds: u32, group: u16, steps: &[Step]) -> String {
+fn render(target: Target, seconds: u32, group: u16, steps: &[Step], purpose: Purpose) -> String {
+    let header = match purpose {
+        Purpose::Rehearsal => "glass_lite_plan.v1 offline_only",
+        Purpose::DeviceReplacement => "glass_lite_plan.v2 physical_device",
+    };
     let mut out = format!(
-        "glass_lite_plan.v1 offline_only fork={FORK_REVISION}\narchive={GLASS_LITE_REGISTERED_SHA256} application={GLASS_LITE_APPLICATION_ID} target={:04x} serial={}\nstartup_s={seconds} object=0 ref=O-0_R-51 group={group:04x} dpt=1.001 secure=false\npath=complete_required cemi_min=55 retry=never after_dispatch=stop_quarantine_no_rollback\n",
+        "{header} fork={FORK_REVISION}\narchive={GLASS_LITE_REGISTERED_SHA256} application={GLASS_LITE_APPLICATION_ID} target={:04x} serial={}\nstartup_s={seconds} object=0 ref=O-0_R-51 group={group:04x} dpt=1.001 secure=false\npath=complete_required cemi_min=55 retry=never after_dispatch=stop_quarantine_no_rollback\n",
         target.address,
         hex(&target.serial)
     );
@@ -391,7 +409,11 @@ fn render(target: Target, seconds: u32, group: u16, steps: &[Step]) -> String {
                 "read object={object} pid={pid} index=1 count=1 expect={}",
                 hex(expected)
             ),
-            Step::AuthorizeOnce => "authorize_once external_input simulator_level=0".into(),
+            Step::AuthorizeOnce => match purpose {
+                Purpose::Rehearsal => "authorize_once external_input simulator_level=0",
+                Purpose::DeviceReplacement => "authorize_once external_input required_level=0",
+            }
+            .into(),
             Step::Load { object, event } => {
                 let (name, state) = match event {
                     Event::Unload => ("unload", "unloaded"),
@@ -461,6 +483,203 @@ mod tests {
                 })
                 .collect(),
         }
+    }
+
+    #[test]
+    fn purpose_renderer_preserves_every_step_and_the_historical_offline_header() {
+        let target = Target {
+            address: 0x1101,
+            serial: [0, 0x83, 1, 2, 3, 4],
+            mask: 0x0705,
+            application: APPLICATION,
+            secure_required: false,
+        };
+        let address = table(0x4000, &[(0, 1), (3, 2)]);
+        let links = table(0x4201, &[(0, 3)]);
+        let objects = table(0x4400, &[(0, 364)]);
+        let steps = assemble(target, [&address, &links, &objects], &[0x5a; 498]).unwrap();
+        let offline = render(target, 3, 0x0a03, &steps, Purpose::Rehearsal);
+        let device = render(target, 3, 0x0a03, &steps, Purpose::DeviceReplacement);
+        let offline_lines = offline.lines().collect::<Vec<_>>();
+        let device_lines = device.lines().collect::<Vec<_>>();
+        assert_eq!(offline_lines.len(), 58);
+        assert_eq!(offline_lines.len(), device_lines.len());
+        assert_eq!(
+            offline_lines[0],
+            format!("glass_lite_plan.v1 offline_only fork={FORK_REVISION}")
+        );
+        assert_eq!(
+            device_lines[0],
+            format!("glass_lite_plan.v2 physical_device fork={FORK_REVISION}")
+        );
+        assert_eq!(
+            offline_lines[7],
+            "03 authorize_once external_input simulator_level=0"
+        );
+        assert_eq!(
+            device_lines[7],
+            "03 authorize_once external_input required_level=0"
+        );
+        for (index, (before, after)) in offline_lines.iter().zip(&device_lines).enumerate() {
+            if index != 0 && index != 7 {
+                assert_eq!(before, after);
+            }
+        }
+        assert_eq!(
+            device_lines[1],
+            format!(
+                "archive={GLASS_LITE_REGISTERED_SHA256} application={GLASS_LITE_APPLICATION_ID} target=1101 serial=008301020304"
+            )
+        );
+        assert_eq!(
+            device_lines[2],
+            "startup_s=3 object=0 ref=O-0_R-51 group=0a03 dpt=1.001 secure=false"
+        );
+        assert_eq!(
+            device_lines[3],
+            "path=complete_required cemi_min=55 retry=never after_dispatch=stop_quarantine_no_rollback"
+        );
+        for (index, step) in steps.iter().enumerate() {
+            if let Step::Memory { address, data } = step {
+                assert_eq!(
+                    device_lines[index + 4],
+                    format!(
+                        "{index:02} memory_write start={address:04x} length={} data={} verify=exact",
+                        data.len(),
+                        hex(data)
+                    )
+                );
+            }
+        }
+        assert_eq!(
+            &device_lines[54..],
+            &[
+                "50 basic_restart expect=transport_ack",
+                "51 disconnect",
+                "52 retire min_seconds=6",
+                "53 requires_independent_check identity loaded=1,2,3 startup_s group_transmit"
+            ]
+        );
+        assert!(!device.contains("offline_only") && !device.contains("simulator_level"));
+        assert!(offline.ends_with('\n') && device.ends_with('\n'));
+    }
+
+    #[test]
+    fn synthetic_device_proposal_rechecks_purpose_and_preserves_legacy_record_bytes() {
+        let target = Target {
+            address: 0x1101,
+            serial: [0, 0x83, 1, 2, 3, 4],
+            mask: 0x0705,
+            application: APPLICATION,
+            secure_required: false,
+        };
+        let address = table(0x4000, &[(0, 1), (3, 2)]);
+        let links = table(0x4201, &[(0, 3)]);
+        let objects = table(0x4400, &[(0, 364)]);
+        let steps = assemble(target, [&address, &links, &objects], &[0x5a; 498]).unwrap();
+        let preview = render(target, 3, 0x0a03, &steps, Purpose::Rehearsal);
+        let plan = Plan {
+            target,
+            startup_seconds: 3,
+            group: knust::protocol::GroupAddress::try_new(1, 2, 3).unwrap(),
+            digest: sha256(preview.as_bytes()),
+            preview,
+            steps,
+        };
+        let reviewed = plan.review(plan.digest()).unwrap();
+        let data: [Vec<u8>; 5] = [
+            vec![0; 1],
+            vec![0; 2],
+            vec![0; 3],
+            vec![0; 364],
+            vec![0; 498],
+        ];
+        let spans: [ReadbackSpan<'_>; 5] = std::array::from_fn(|index| ReadbackSpan {
+            address: [0x4000, 0x4003, 0x4201, 0x4400, 0x456c][index],
+            data: &data[index],
+        });
+        let before = Readback {
+            target,
+            load_states: [ReadbackLoadState::Loaded; 3],
+            spans: &spans,
+        };
+        let scope = ProposalScope {
+            operation_id: [1; 16],
+            gateway: "192.168.2.10:3671".parse().unwrap(),
+            direct_line_confirmed: true,
+            installed_firmware: "test-1.0",
+            firmware_record_sha256: [5; 32],
+            effects_record_sha256: [2; 32],
+            recovery_record_sha256: [3; 32],
+            expires_at_utc_seconds: 200,
+        };
+        let comparison = reviewed
+            .compare_readback(ReadbackStage::Before, &before)
+            .unwrap();
+        let legacy = reviewed.propose_replacement(scope, &before, 100).unwrap();
+        // Historical v1 layout is an independent byte-level test oracle.
+        let expected = format!(
+            "glass_lite_replacement.v1 proposal_only id={} expires_utc_seconds=200\n\
+             gateway=192.168.2.10:3671 path=knxnetip_udp_direct target=1.1.1 profile=BE-GTL4Tx.01\n\
+             installed_firmware=test-1.0 firmware_record_sha256={}\n\
+             purpose=temporary_toggle replace_all_links=true transmit_object=0 group=1/2/3 feedback=false\n\
+             recover=operator_ets_only automatic_retry=false automatic_rollback=false\n\
+             effects_sha256={} recovery_sha256={}\n\
+             before=loaded,loaded,loaded before_image_sha256={} planned_image_sha256={}\n\
+             plan_sha256={}\n{}",
+            "01".repeat(16),
+            "05".repeat(32),
+            "02".repeat(32),
+            "03".repeat(32),
+            comparison.observed_image_sha256,
+            comparison.planned_image_sha256,
+            plan.digest(),
+            plan.preview()
+        );
+        assert_eq!(legacy.private_record().as_bytes(), expected.as_bytes());
+        let device = reviewed
+            .propose_device_replacement(scope, &before, 100)
+            .unwrap();
+        assert_ne!(device.digest(), legacy.digest());
+        assert_eq!(device.digest(), sha256(device.private_record().as_bytes()));
+        assert!(device.is_device_replacement() && !legacy.is_device_replacement());
+        assert!(std::ptr::eq(
+            device.device_steps(&reviewed, scope, &before, 199).unwrap(),
+            reviewed.simulation_steps(target).unwrap()
+        ));
+        assert!(matches!(
+            legacy.device_steps(&reviewed, scope, &before, 101),
+            Err(ProposalError::Scope)
+        ));
+        assert!(matches!(
+            device.device_steps(&reviewed, scope, &before, 200),
+            Err(ProposalError::Expired)
+        ));
+        assert!(matches!(
+            device.device_steps(
+                &reviewed,
+                ProposalScope {
+                    effects_record_sha256: [4; 32],
+                    ..scope
+                },
+                &before,
+                101
+            ),
+            Err(ProposalError::Changed)
+        ));
+        assert!(matches!(
+            device.recheck(
+                &reviewed,
+                ProposalScope {
+                    gateway: "127.0.0.1:3671".parse().unwrap(),
+                    ..scope
+                },
+                &before,
+                101
+            ),
+            Err(ProposalError::Scope)
+        ));
+        assert!(device.private_record().contains("approval_required=true access_established=false authorization=external_once required_level=0 recovery=operator_ets_only\n"));
     }
 
     #[test]

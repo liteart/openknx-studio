@@ -86,6 +86,7 @@ enum State {
 
 pub(crate) struct StepJournal<'a> {
     steps: &'a [Step],
+    device_replacement: bool,
     gateway: std::net::SocketAddrV4,
     target: knx_selected_product_parser::glass_lite_plan::Target,
     before_sha256: String,
@@ -212,9 +213,17 @@ impl<'a> StepJournal<'a> {
         parent: File,
         _fail_at: Option<usize>,
     ) -> Result<Self, JournalError> {
-        let steps = reviewed
-            .simulation_steps(before.target)
-            .map_err(|_| JournalError::UnsupportedPlan)?;
+        let device_replacement = witness.proposal.is_device_replacement();
+        let steps = if device_replacement {
+            witness
+                .proposal
+                .device_steps(reviewed, scope, before, now)
+                .map_err(|_| JournalError::UnsupportedPlan)?
+        } else {
+            reviewed
+                .simulation_steps(before.target)
+                .map_err(|_| JournalError::UnsupportedPlan)?
+        };
         if steps.len() != 54
             || !matches!(
                 steps[50..],
@@ -241,6 +250,7 @@ impl<'a> StepJournal<'a> {
             .min(witness.proposal.expires_at_utc_seconds());
         let mut journal = Self {
             steps,
+            device_replacement,
             gateway: scope.gateway,
             target: before.target,
             before_sha256,
@@ -265,7 +275,12 @@ impl<'a> StepJournal<'a> {
             #[cfg(test)]
             shorten_after_persist: None,
         };
-        journal.persist(json!({"schema":1,"kind":"download_step_journal.v1",
+        let (schema, kind) = if journal.device_replacement {
+            (2, "device_step_journal.v2")
+        } else {
+            (1, "download_step_journal.v1")
+        };
+        journal.persist(json!({"schema":schema,"kind":kind,
             "proposal_sha256":witness.proposal.digest(),"created_at_utc_seconds":now,
             "expires_at_utc_seconds":expires,"physical_success":false}))?;
         Ok(journal)
@@ -454,7 +469,7 @@ impl StepOutcome<'_> {
             (Step::Connect, Self::Connected) => true,
             (Step::Descriptor(a), Self::Descriptor(b)) => a == b,
             (Step::Property { expected, .. }, Self::Property(bytes)) => expected == bytes,
-            // Selected simulation predicate only; a level grants no permission.
+            // The selected policy requires level zero. It grants no operator permission.
             (Step::AuthorizeOnce, Self::AuthorizationLevel(0)) => true,
             (Step::Load { event, .. }, Self::LoadState(state)) => {
                 *state

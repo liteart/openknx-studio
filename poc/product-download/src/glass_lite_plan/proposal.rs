@@ -1,6 +1,7 @@
 //! Private, immutable candidate for the operator. No authority or I/O.
 use super::{
-    Readback, ReadbackError, ReadbackLoadState, ReadbackOutcome, ReadbackStage, Reviewed, hex,
+    Purpose, Readback, ReadbackError, ReadbackLoadState, ReadbackOutcome, ReadbackStage, Reviewed,
+    Step, hex, render,
 };
 use crate::sha256;
 use knust::protocol::IndividualAddress;
@@ -29,12 +30,17 @@ pub struct ProposalScope<'a> {
 /// record shown to the operator, including the complete reviewed preview.
 pub struct DownloadProposal {
     record: String,
+    purpose: Purpose,
     digest: String,
     gateway: SocketAddrV4,
     address: IndividualAddress,
     effects: [u8; 32],
     recovery: [u8; 32],
     expires_at_utc_seconds: u64,
+}
+
+fn device_scope(gateway: SocketAddrV4, startup_seconds: u32) -> bool {
+    gateway.ip().is_private() && gateway.port() == 3671 && startup_seconds == 3
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -89,7 +95,33 @@ impl Reviewed<'_> {
         before: &Readback<'_>,
         now_utc_seconds: u64,
     ) -> Result<DownloadProposal, ProposalError> {
+        self.propose_for_purpose(scope, before, now_utc_seconds, Purpose::Rehearsal)
+    }
+
+    /// Describe one selected physical replacement without establishing access,
+    /// authenticating an operator or granting permission to execute any step.
+    pub fn propose_device_replacement(
+        &self,
+        scope: ProposalScope<'_>,
+        before: &Readback<'_>,
+        now_utc_seconds: u64,
+    ) -> Result<DownloadProposal, ProposalError> {
+        self.propose_for_purpose(scope, before, now_utc_seconds, Purpose::DeviceReplacement)
+    }
+
+    fn propose_for_purpose(
+        &self,
+        scope: ProposalScope<'_>,
+        before: &Readback<'_>,
+        now_utc_seconds: u64,
+        purpose: Purpose,
+    ) -> Result<DownloadProposal, ProposalError> {
         let ip = scope.gateway.ip();
+        if purpose == Purpose::DeviceReplacement
+            && !device_scope(scope.gateway, self.0.startup_seconds)
+        {
+            return Err(ProposalError::Scope);
+        }
         if scope.operation_id == [0; 16]
             || ip.is_unspecified()
             || ip.is_multicast()
@@ -120,15 +152,36 @@ impl Reviewed<'_> {
         if comparison.outcome != ReadbackOutcome::DifferentBefore {
             return Err(ProposalError::AlreadyMatching);
         }
+        let heading = match purpose {
+            Purpose::Rehearsal => "glass_lite_replacement.v1 proposal_only",
+            Purpose::DeviceReplacement => "glass_lite_replacement.v2 physical_device",
+        };
+        let risks = match purpose {
+            Purpose::Rehearsal => "",
+            Purpose::DeviceReplacement => concat!(
+                "risks=loss_of_existing_functions device_restart=true automatic_retry=false automatic_rollback=false quarantine_on_uncertainty=true\n",
+                "approval_required=true access_established=false authorization=external_once required_level=0 recovery=operator_ets_only\n",
+            ),
+        };
+        let preview = match purpose {
+            Purpose::Rehearsal => self.0.preview().to_owned(),
+            Purpose::DeviceReplacement => render(
+                self.0.target,
+                self.0.startup_seconds,
+                self.0.group.raw(),
+                &self.0.steps,
+                purpose,
+            ),
+        };
         let record = format!(
-            "glass_lite_replacement.v1 proposal_only id={} expires_utc_seconds={}\n\
+            "{heading} id={} expires_utc_seconds={}\n\
              gateway={} path=knxnetip_udp_direct target={} profile=BE-GTL4Tx.01\n\
              installed_firmware={} firmware_record_sha256={}\n\
              purpose=temporary_toggle replace_all_links=true transmit_object=0 group={} feedback=false\n\
              recover=operator_ets_only automatic_retry=false automatic_rollback=false\n\
              effects_sha256={} recovery_sha256={}\n\
              before=loaded,loaded,loaded before_image_sha256={} planned_image_sha256={}\n\
-             plan_sha256={}\n{}",
+             plan_sha256={}\n{risks}{}",
             hex(&scope.operation_id),
             scope.expires_at_utc_seconds,
             scope.gateway,
@@ -141,9 +194,10 @@ impl Reviewed<'_> {
             comparison.observed_image_sha256,
             comparison.planned_image_sha256,
             comparison.plan_sha256,
-            self.0.preview(),
+            preview,
         );
         Ok(DownloadProposal {
+            purpose,
             digest: sha256(record.as_bytes()),
             gateway: scope.gateway,
             address: IndividualAddress::from_raw(self.0.target.address),
@@ -182,6 +236,27 @@ fn hidden_control(c: char) -> bool {
 }
 
 impl DownloadProposal {
+    /// Purpose binding only, never a device-operation permission.
+    pub fn is_device_replacement(&self) -> bool {
+        self.purpose == Purpose::DeviceReplacement
+    }
+
+    /// Return the same typed steps only after reconstructing this device
+    /// proposal from complete current evidence. This is no execution capability.
+    pub fn device_steps<'p>(
+        &self,
+        reviewed: &Reviewed<'p>,
+        scope: ProposalScope<'_>,
+        before: &Readback<'_>,
+        now_utc_seconds: u64,
+    ) -> Result<&'p [Step], ProposalError> {
+        if !self.is_device_replacement() {
+            return Err(ProposalError::Scope);
+        }
+        self.recheck(reviewed, scope, before, now_utc_seconds)?;
+        Ok(&reviewed.0.steps)
+    }
+
     /// Match raw UTF-8 without line ending conversion or trimming. Render
     /// the two fields separately as literal text, never as markup.
     pub fn operator_review<'a>(
@@ -230,10 +305,48 @@ impl DownloadProposal {
         before: &Readback<'_>,
         now_utc_seconds: u64,
     ) -> Result<(), ProposalError> {
-        let current = reviewed.propose_replacement(scope, before, now_utc_seconds)?;
+        let current = reviewed.propose_for_purpose(scope, before, now_utc_seconds, self.purpose)?;
         if current.record != self.record {
             return Err(ProposalError::Changed);
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn device_scope_requires_rfc1918_standard_port_and_three_seconds() {
+        for ip in [
+            "10.0.0.1",
+            "10.255.255.254",
+            "172.16.0.1",
+            "172.31.255.254",
+            "192.168.0.1",
+            "192.168.255.254",
+        ] {
+            assert!(device_scope(format!("{ip}:3671").parse().unwrap(), 3));
+        }
+        for gateway in [
+            "0.0.0.0:3671",
+            "127.0.0.1:3671",
+            "169.254.1.1:3671",
+            "172.15.0.1:3671",
+            "172.32.0.1:3671",
+            "192.0.2.1:3671",
+            "100.64.0.1:3671",
+            "8.8.8.8:3671",
+            "224.0.23.12:3671",
+            "255.255.255.255:3671",
+            "192.168.1.1:0",
+            "192.168.1.1:3672",
+        ] {
+            assert!(!device_scope(gateway.parse().unwrap(), 3));
+        }
+        for seconds in [0, 1, 2, 4, u32::MAX] {
+            assert!(!device_scope("192.168.1.1:3671".parse().unwrap(), seconds));
+        }
     }
 }

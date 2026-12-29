@@ -598,6 +598,12 @@ impl StepJournal<'_> {
             sessions: Default::default(),
             quarantine: false,
         };
+        if self.device_replacement {
+            // The consumed review remains blocked for reconciliation.
+            // Never file rehearsal evidence for a physical proposal.
+            report.quarantine = true;
+            return report;
+        }
         let mut last_wall = Duration::from_secs(self.last_time);
         if loopback(self.gateway)
             && self.state == State::Ready

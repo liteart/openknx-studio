@@ -32,7 +32,8 @@ authorization key in the plan. It is an external input to a single exchange.
 
 Inspect the preview first. Supply the reviewed digest to `Plan::review`.
 Only the resulting borrowed view exposes `simulation_steps`, after comparing
-the supplied target again. Changing any write or target requires a fresh
+the supplied target again. For a device proposal use the separate
+[device review](#physical-replacement-review). Changing any write or target requires a fresh
 review. Digest matching detects a different plan. It does not authenticate
 a reviewer. There is no hardware executor or approval issuer. The test pins
 the reviewed example digest independently and checks the returned descriptor,
@@ -189,6 +190,57 @@ a session, approve a write, consume an assertion or replace a durable
 journal. The protected service still needs to enforce those operations
 and to qualify the actual route immediately before dispatch.
 
+### Physical replacement review
+
+[Task-183](../tasks/Task-183.md) separates the two meanings of a review.
+The original plan digest continues to identify the exact offline
+compiler output in historical evidence and independent readback.
+`Reviewed::propose_replacement` retains the original rehearsal format.
+A rehearsal cannot authorize a physical change, even when its gateway,
+device, starting image and intended bytes agree with a device proposal.
+
+For the selected hardware profile use `Reviewed::propose_device_replacement`.
+The scope must have a private IPv4 gateway on port 3671, a confirmed
+direct line and the three-second startup change. The trusted host
+must independently qualify the actual gateway, target, profile, route,
+access, timing and freshness. A private address alone proves none of
+these. The immutable record includes the original plan digest, risks
+and all 54 steps rendered from the same typed plan. Its distinct
+`glass_lite_replacement.v2 physical_device` header and step 03 specify
+a single external authorization with a level-zero requirement. This is
+a restrictive stop condition for this PoC. It makes no prediction
+about the response of the device. No secret is included in the plan.
+
+The physical proposal digest covers every byte of that record.
+`DownloadProposal::device_steps` requires this purpose, the matching
+reviewed plan, scope, current time and complete Before evidence to
+reproduce the proposal before returning a borrowed step list. The
+list conveys no permission or transport capability.
+
+Use schema 2 with an additional field `purpose` containing exactly
+`temporary_physical_replacement` in the protected material. Schema 1
+forbids that field. The input schema for preparation and the selection
+schema remain unchanged. Both preparation and protected review derive
+the purpose from those same material bytes. The challenge also checks
+the protected purpose against the proposal. The two records use the
+following distinct values.
+
+| Stage | Rehearsal | Physical replacement |
+|---|---|---|
+| Material and page schema | 1 | 2 |
+| Ready status | `replacement_ready` | `device_replacement_ready` |
+| Receipt status | `replacement_recorded` | `device_replacement_recorded` |
+| Journal header | `download_step_journal.v1` | `device_step_journal.v2` |
+
+The client cannot select the purpose. It checks both the receipt type
+and digest. The page checks the device record's numbered steps,
+authorization policy, risks, restart and digest of the corresponding
+offline preview. It shows distinct warning, acknowledgement and button
+texts, then checks the displayed fields before and after the prompt.
+The ready message keeps `physical_authorization` false in both cases.
+A receipt only confirms recording. The loopback driver refuses a device
+journal without starting a session or publishing a rehearsal receipt.
+
 ## Durable review in the offline broker proof
 
 The [Task-027 proof](../tasks/Task-027.md) compiles the replacement adapter
@@ -268,8 +320,9 @@ The original property plan and spent assertion retain their own schemas.
   access control and stable metadata via an open descriptor. It hashes
   the bounded bytes before handing them to the existing profile parser.
 - `replacement-material.json` uses the same file checks and 16 KiB
-  limit as the selection. Require one schema 1 object with exactly the
-  fields below. No filename, access key, prior memory image, command or
+  limit as the selection. Schema 1 describes a rehearsal with exactly
+  the fields below. A [device review](#physical-replacement-review)
+  requires schema 2 and an explicit purpose. No filename, access key, prior memory image, command or
   additional operation can be supplied.
 
 | Field | Meaning |
@@ -456,7 +509,7 @@ incorrect for an application replacement.
    before the passkey prompt and again before submission.
 3. The page submits only the credential. The consuming Rust session checks
    the assertion, the exact review and the protected files. Only a durable
-   successor reservation and journal can return `replacement_recorded`.
+   successor reservation and journal can return a [matching receipt](#physical-replacement-review).
    This receipt refers to the proposal digest. It establishes neither
    dispatch nor a device outcome. A lost reply requires inspection.
 

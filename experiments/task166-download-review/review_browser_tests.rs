@@ -31,6 +31,7 @@ fn ready() -> Value {
 
 #[derive(Clone, Copy)]
 enum Outcome {
+    DeviceRecorded,
     Recorded,
     WrongDigest,
     Lost,
@@ -69,9 +70,14 @@ fn software_peer(mut stream: UnixStream, view: Value, outcome: Outcome) -> JoinH
             } else {
                 DIGEST.into()
             };
+            let (schema, status) = if matches!(outcome, Outcome::DeviceRecorded) {
+                (2, "device_replacement_recorded")
+            } else {
+                (1, "replacement_recorded")
+            };
             write_frame(
                 &mut stream,
-                &json!({"schema":1,"status":"replacement_recorded","proposal_digest":digest}),
+                &json!({"schema":schema,"status":status,"proposal_digest":digest}),
                 deadline,
             )
             .unwrap();
@@ -234,4 +240,30 @@ fn replacement_browser_expired_service_view_cannot_create_a_browser_session() {
     let service = software_peer(service, view, Outcome::NoSubmission);
     assert!(matches!(Client::synthetic(client), Err(Error::Timeout)));
     service.join().unwrap();
+}
+
+#[test]
+fn same_digest_receipt_for_another_purpose_is_invalid() {
+    for (device, receipt, ok) in [
+        (true, Outcome::DeviceRecorded, true),
+        (false, Outcome::DeviceRecorded, false),
+        (true, Outcome::Recorded, false),
+    ] {
+        let (client, service) = UnixStream::pair().unwrap();
+        let mut view = ready();
+        if device {
+            view["schema"] = 2.into();
+            view["status"] = "device_replacement_ready".into();
+        }
+        let peer = software_peer(service, view, receipt);
+        let (client, _) =
+            Client::synthetic_until(client, Instant::now() + Duration::from_secs(3)).unwrap();
+        let result = client.finish(SUBMISSION);
+        if ok {
+            assert!(result.is_ok());
+        } else {
+            assert_eq!(result, Err(Error::InvalidReply));
+        }
+        peer.join().unwrap();
+    }
 }

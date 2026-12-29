@@ -970,3 +970,46 @@ fn replacement_handler_composes_review_and_preserves_terminal_on_cancel_or_lost_
         fixture.unchanged();
     }
 }
+
+#[test]
+fn loopback_cannot_use_a_device_journal_or_publish_a_rehearsal_receipt() {
+    let plan = replacement_plan(3);
+    let reviewed = plan.review(plan.digest()).unwrap();
+    let before = replacement_start();
+    let scope = ProposalScope {
+        gateway: "10.18.3.9:3671".parse().unwrap(),
+        ..replacement_scope()
+    };
+    let proposal = reviewed
+        .propose_device_replacement(scope, &before, 100)
+        .unwrap();
+    let (mut verifier, mut authenticator) = verifier_fixture();
+    let response = sign(
+        &mut authenticator,
+        verifier.begin_replacement(&proposal, 100).unwrap(),
+    );
+    let reservation = private_journal_directory();
+    let parent = std::fs::File::open(reservation.path()).unwrap();
+    let directory = private_journal_directory();
+    let file = std::fs::File::open(directory.path()).unwrap();
+    let journal = verifier
+        .synthetic_replacement(&proposal, &response, 101, &parent, false)
+        .unwrap()
+        .synthetic_journal(&reviewed, scope, &before, 102, &file, None)
+        .unwrap();
+    let report = journal.run_loopback(
+        &reviewed,
+        &std::sync::atomic::AtomicBool::new(false),
+        knust::protocol::AuthorizeRequest::new(0x1234_abcd),
+    );
+    assert_eq!(report.result, Err(LinkFailure::Route));
+    assert!(report.quarantine);
+    assert!(
+        report
+            .sessions
+            .iter()
+            .all(|s| s.device_close.is_none() && s.gateway_close.is_none())
+    );
+    assert_eq!(journal_records(directory.path()).len(), 1);
+    assert!(!directory.path().join("loopback-terminal.json").exists());
+}

@@ -338,7 +338,10 @@ impl Handler {
             .as_secs();
         let scope = material.scope();
         let (gateway, _) = lease.route();
-        if *gateway.ip() != Ipv4Addr::LOCALHOST || gateway.port() == 0 {
+        if material.is_device_replacement()
+            || *gateway.ip() != Ipv4Addr::LOCALHOST
+            || gateway.port() == 0
+        {
             return Err(HandlerFailure::Route);
         }
         lease

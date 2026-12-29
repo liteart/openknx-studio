@@ -89,18 +89,22 @@ impl Source {
         Ok(())
     }
 
-    fn matches(&self, review: &OperatorReview<'_>) -> bool {
+    fn matches(&self, parent: &File, review: &OperatorReview<'_>) -> bool {
         match self {
             Self::Protected {
-                proposal, expires, ..
+                proposal,
+                expires,
+                material,
+                ..
             } => {
                 let actual = review.proposal();
                 actual.expires_at_utc_seconds() == *expires
+                    && material::matching_purpose(parent, *material, actual.is_device_replacement())
                     && <[u8; 32]>::from(Sha256::digest(actual.private_record().as_bytes()))
                         == *proposal
             }
             #[cfg(test)]
-            Self::Synthetic => true,
+            Self::Synthetic => !review.proposal().is_device_replacement(),
         }
     }
 }
@@ -393,7 +397,7 @@ impl RouteLease {
         let (gateway, target) = review.proposal().route();
         if gateway != self.history.gateway
             || target.to_string() != self.history.target
-            || !self.source.matches(&review)
+            || !self.source.matches(&self.parent, &review)
         {
             return Err(Error::PlanMismatch);
         }
