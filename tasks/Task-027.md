@@ -46,7 +46,6 @@ Prove the end-to-end KNXPROD-to-device chain on the approved reference device, w
 - [Task-022](Task-022.md): Record PoC B hardware read-write evidence. Required predecessor behavior/evidence must be accepted.
 - [Task-026](Task-026.md): Assemble the minimum complete reference download plan. Required predecessor behavior/evidence must be accepted.
 - [Task-004](Task-004.md): Register reference artifacts and the test environment. Required predecessor behavior/evidence must be accepted.
-
 - [Task-165](Task-165.md) is required for the hardware path. The separate offline failure proof uses the accepted Task-026 simulator.
 
 **Required phase gate:** None; execute only satisfied prerequisites and approved lab actions.
@@ -114,3 +113,23 @@ group are synthetic. Before hardware execution, qualify the long-write path,
 bind the actual device and group, check the different starting state and
 restore source, and implement durable execution with a fresh exact approval.
 The consumed property grant cannot authorize this download.
+
+### Transport and private preflight review
+
+[Task-165](Task-165.md) passed its synthetic transport checks. The current
+[offline proof](../docs/POC-C-DOWNLOAD-PLAN.md#connected-transport-prerequisite)
+uses the new pin. Reproducing the original TEST-003 above requires editor
+`3b26967` and the original Task-021 fork.
+
+The private review reused the pinned Task-158 trace checks and the Task-025
+sparse address and association checks. The earlier trace gives a six-byte
+serial with matching manufacturer prefix. Require the same serial on a
+fresh physical read. The former object 0 operated blinds. Never transfer its
+old address to the new switch output. The earlier linked switch and the
+home automation ceiling light use different addresses. Confirm the intended
+recipients before binding. A temporary one-link image removes the other
+associations, including blind control and temperature reporting. Record
+these effects and verify the restore source with the operator.
+
+This review supplied no live identity, new operation grant or executor.
+The hardware tests remain blocked. Task-028 remains closed.
