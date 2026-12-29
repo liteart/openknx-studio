@@ -29,6 +29,10 @@ pub(super) struct Set {
     pub(super) preview: String,
 }
 
+pub(super) fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|v| format!("{v:02x}")).collect()
+}
+
 impl Set {
     pub(super) fn load(
         parent: &File,
@@ -54,11 +58,7 @@ impl Set {
         }
         // Privileged placement never parses a substituted review. Ordinary
         // inspection establishes the pin without touching the protected store.
-        let pin: String = digest
-            .finalize()
-            .iter()
-            .map(|v| format!("{v:02x}"))
-            .collect();
+        let pin = hex(&digest.finalize());
         if expected_pin.is_some_and(|expected| expected != pin) {
             return Err(Error::Changed);
         }
@@ -78,11 +78,7 @@ impl Set {
             return Err(Error::Changed);
         }
         let selected: Selection = unique_json(&selection.bytes).map_err(|_| Error::Inputs)?;
-        let proposal = selected
-            .proposal_sha256
-            .iter()
-            .map(|v| format!("{v:02x}"))
-            .collect();
+        let proposal = hex(&selected.proposal_sha256);
         let preview = sha256(&page.bytes);
         let set = Self {
             owner,

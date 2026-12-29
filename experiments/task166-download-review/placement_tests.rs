@@ -34,6 +34,10 @@ impl Placement {
     }
 
     fn prepare(edit: impl FnOnce(&mut serde_json::Value)) -> Self {
+        Self::with_acl(&placement_facts().unwrap().acl, edit)
+    }
+
+    fn with_acl(acl: &str, edit: impl FnOnce(&mut serde_json::Value)) -> Self {
         use super::replacement::successor::preparation;
         use std::{fs, os::unix::fs::PermissionsExt};
         let (mut old, mut value) =
@@ -43,6 +47,7 @@ impl Placement {
         let mut manifest: serde_json::Value = unique_json(&fs::read(&prior).unwrap()).unwrap();
         manifest["operator_uid"] = uid.into();
         manifest["agent_uid"] = uid.into();
+        manifest["operator_acl_uuid"] = acl.into();
         let bytes = serde_json::to_vec(&manifest).unwrap();
         fs::write(&prior, &bytes).unwrap();
         value["property_manifest_sha256"] =

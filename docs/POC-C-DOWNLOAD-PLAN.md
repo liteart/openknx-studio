@@ -857,6 +857,87 @@ The test build uses disposable directories, native ACLs and temporary
 Unix sockets with a same-account peer. It does not install anything or
 qualify access across accounts on the intended machine.
 
+### Preserve a closed diagnostic endpoint
+
+[Task-199](../tasks/Task-199.md) supplies a separate offline command,
+`task199-preserve-diagnostic`. It can preserve a single retained
+diagnostic socket after the [operator comparison](#checking-the-operator-connection-without-a-device-read).
+It never starts either participant, grants review access, issues an
+assertion or contacts a KNX interface. Use it only for an explicitly
+authorized diagnostic with no other privileged writer or service start.
+
+**Retain both results.** Use the original private review directory.
+Create `connection-host.txt` and `connection-operator.txt` separately
+under the operator account with mode 0600 and exclusive creation.
+Capture each command's standard output in its own file, keeping
+diagnostics separate. Record the exit status immediately after the
+respective command. A successful record contains exactly these three
+LF-terminated lines, including the final newline.
+
+```text
+connection_check.correlation=<64 lowercase hexadecimal digits>
+proposal_sha256=<64 lowercase hexadecimal digits>
+exit=0
+```
+
+The first two lines must come from the actual commands. The last
+line records the command's exit status. Preserve failures and partial
+records for investigation. Never copy the first result to create the
+second. Independently observe both exits and compare the complete
+values with each other and the reviewed proposal. An absent, changed,
+ambiguous or unsuccessful result ends the procedure. These operator
+files cannot authenticate the process exits.
+
+**Compare without connecting.** After both processes exit, use
+`--check-diagnostic` followed by the [original file set digest](#place-a-verified-review-in-the-protected-store).
+The ordinary account checks its six original files and the two records,
+each bounded to 256 bytes. A record that predates the socket's last
+metadata change is ineligible. The account examines the fixed directory
+and socket metadata without opening the protected store or connecting.
+Check `archived=false` and compare `proposal_sha256` again. Retain
+`diagnostic_sha256` separately.
+
+For the diagnostic SHA-256 concatenate the following bytes in order.
+Each integer is big-endian and eight bytes wide. Times use signed
+seconds and nanoseconds separately. All other integers are unsigned.
+
+1. ASCII `openknx-studio.closed-diagnostic.v1`, a zero byte, and the
+   64 ASCII characters of the file set digest.
+2. Device and inode of the protected directory, device and inode of
+   the retained socket, and the socket's change time.
+3. For the host file and then the operator file, append the ASCII
+   basename and a zero byte, device and inode, modification and change
+   times, length and exact file bytes.
+
+**Preserve once.** Only the fixed installed
+`/Library/PrivilegedHelperTools/org.openknxstudio.replacement-archive`
+may run the administrator action as root and wheel. Its sole action
+takes `--preserve-diagnostic` followed by the file set digest, diagnostic
+digest, archive helper SHA-256 and archive helper CDHash. Obtain the
+two image pins independently. The existing lease must still select the
+same physical proposal, selected account and prior operation with
+an empty execution directory. Check the fixed images, deadline, store,
+evidence and absence of the foreground process. Require one single-link
+mode 0600 socket with the exact operator write ACL.
+
+This step attempts a bounded **local Unix socket connection** and
+sends no request bytes. Only a connection refusal qualifies. An
+unexpected successful connection can consume a listener and requires
+investigation. The command renames `replacement.sock` to
+`replacement-diagnostic.sock` without replacement, syncs the parent,
+and checks the same inode, ACL, inactivity and absence of the old
+name. It leaves `operator.sock` unchanged. Only a confirmed result
+prints `archived=true`. Check both returned digests against the retained
+values. Preservation provides no evidence of a device effect. On any
+failure or lost result, keep the files, stop and reconcile the state.
+Never delete, retry or automatically launch a service.
+
+Run `python3 -B "$PROOF/verify.py" --archive-only` with the
+[offline test inputs](#reproduce-with-the-historical-writer). This
+uses temporary local sockets and same-account fixtures. Installed
+access and the administrator's actual process observation require
+separate evidence.
+
 ### One protected device ceremony
 
 [Task-187](../tasks/Task-187.md) consumes the retained continuous

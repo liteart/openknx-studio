@@ -195,21 +195,19 @@ pub(crate) fn verify_installed_image(
 // Fixed system executable and arguments, never a shell or receipt-selected
 // program. Both pipes are nonblocking, capped, and deadline-bound. Empty output
 // with lsof's documented no-match status is the only accepted observation.
-fn no_open_service_image() -> Result<(), Error> {
+pub(crate) fn no_open_service_image(image: &'static str) -> Result<(), Error> {
+    if !matches!(
+        image,
+        "/Library/PrivilegedHelperTools/org.openknxstudio.operator"
+            | "/Library/PrivilegedHelperTools/org.openknxstudio.replacement"
+    ) {
+        return Err(Error::ProcessInspectionInconclusive);
+    }
     let system = macos_config::checked_directory(Path::new("/usr/sbin"))
         .map_err(|_| Error::ProcessInspectionInconclusive)?;
     checked(&system, "lsof", 0, 0o755, false).map_err(|_| Error::ProcessInspectionInconclusive)?;
     let mut child = Command::new("/usr/sbin/lsof")
-        .args([
-            "-n",
-            "-P",
-            "-a",
-            "-d",
-            "txt",
-            "-F",
-            "p",
-            "/Library/PrivilegedHelperTools/org.openknxstudio.operator",
-        ])
+        .args(["-n", "-P", "-a", "-d", "txt", "-F", "p", image])
         .env_clear()
         .env("LC_ALL", "C")
         .stdin(Stdio::null())
@@ -459,7 +457,7 @@ pub fn run(args: Vec<OsString>) -> Result<(), Error> {
     if entries(&store)? != expected || !entries(&execution)?.is_empty() {
         return Err(Error::StateRejected);
     }
-    no_open_service_image()?;
+    no_open_service_image("/Library/PrivilegedHelperTools/org.openknxstudio.operator")?;
     // Recheck evidence after the process inspection; no cooperating root writer
     // or start is permitted during this operator-coordinated transaction.
     if entries(&store)? != expected

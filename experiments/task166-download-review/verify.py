@@ -39,7 +39,8 @@ def copy_review_source(name, target):
 
 def stage_placement(broker, journal):
     for name in ("placement.rs", "placement_tests.rs", "placement_source.rs",
-                 "placement_store.rs", "placement_store_tests.rs"):
+                 "placement_store.rs", "placement_store_tests.rs", "archive.rs",
+                 "archive_evidence.rs", "archive_socket.rs", "archive_socket_tests.rs", "archive_tests.rs"):
         copy_review_source(name, journal / name)
     with (journal / "preparation.rs").open("a") as source:
         source.write('\n#[path = "placement.rs"] pub(crate) mod placement;\n')
@@ -49,11 +50,16 @@ def stage_placement(broker, journal):
     with (broker / "src/root_passkey.rs").open("a") as source:
         source.write("\npub use replacement::successor::preparation::placement::{"
                      "Failure as PlacementFailure, run as run_placement, Receipt as PlacementReceipt};\n")
+        source.write("pub use replacement::successor::preparation::placement::archive::{"
+                     "run as run_diagnostic_archive, Receipt as DiagnosticArchiveReceipt};\n")
     with (journal.parent / "tests.rs").open("a") as source:
         source.write('\ninclude!("replacement/placement_tests.rs");\n')
+        source.write('include!("replacement/archive_tests.rs");\n')
     copy_review_source("placement_main.rs", broker / "src/placement_main.rs")
+    copy_review_source("archive_main.rs", broker / "src/archive_main.rs")
     with (broker / "Cargo.toml").open("a") as manifest:
         manifest.write('\n[[bin]]\nname = "task198-place-review"\npath = "src/placement_main.rs"\n')
+        manifest.write('\n[[bin]]\nname = "task199-preserve-diagnostic"\npath = "src/archive_main.rs"\n')
 
 
 def check_placement_command(base, broker):
@@ -82,12 +88,34 @@ def check_placement_command(base, broker):
                 result.stderr != f"review_files.refused: The review file check was refused. ({reason})\n".encode()):
             raise ValueError("Unexpected placement command result")
     print(f"PLACEMENT refusals={len(cases)}", flush=True)
+    command = target / "debug/task199-preserve-diagnostic"
+    preserve = ["--preserve-diagnostic", "1" * 64, "2" * 64, "3" * 64, "4" * 40]
+    cases = [
+        ([], "Arguments"), (["--help"], "Arguments"), (["--check-diagnostic"], "Arguments"),
+        (["--check-diagnostic", preserve[1]], "Source"),
+        (["--check-diagnostic", preserve[1], "extra"], "Arguments"),
+        (["--publish-review-files", *publish[1:]], "Arguments"),
+        (["--serve-connection-check"], "Arguments"), (["--approve"], "Arguments"),
+        (preserve[:-1], "Arguments"), (preserve + ["extra"], "Arguments"),
+        ([*preserve[:-1], "F" * 40], "Arguments"),
+        ([*preserve[:-1], "0" * 40], "Arguments"),
+        ([preserve[0], preserve[1], preserve[1], *preserve[3:]], "Arguments"),
+        (preserve, "RootRequired"),
+    ]
+    message = "diagnostic_archive.refused: The diagnostic record or requested operation was refused."
+    for args, reason in cases:
+        result = subprocess.run([command, *args], cwd=empty, stdin=subprocess.DEVNULL,
+                                capture_output=True, timeout=15)
+        if (result.returncode != 1 or result.stdout or any(empty.iterdir()) or
+                result.stderr != f"{message} ({reason})\n".encode()):
+            raise ValueError("Unexpected diagnostic preservation result")
+    print(f"ARCHIVE refusals={len(cases)}", flush=True)
 
 
 def run(connected=False, *, terminal_only=False, device_only=False, after_reader=None,
-        connection_only=False, transfer_only=False, build_foreground=False, placement_only=False):
-    if placement_only and connected:
-        raise ValueError("Placement is an offline proof.")
+        connection_only=False, transfer_only=False, build_foreground=False, placement_only=False, archive_only=False):
+    if (placement_only or archive_only) and (connected or (placement_only and archive_only)):
+        raise ValueError("Choose one offline proof.")
     if build_foreground and (not connected or terminal_only or device_only or
                              connection_only or transfer_only or after_reader is not None):
         raise ValueError("The foreground build cannot run a proof.")
@@ -261,7 +289,7 @@ def run(connected=False, *, terminal_only=False, device_only=False, after_reader
             clients.extend(["--bin", "task192-replacement-host", "--bin", "task194-collect-review",
                             "--bin", "task196-replacement-session"])
         else:
-            clients.extend(["--bin", "task198-place-review"])
+            clients.extend(["--bin", "task198-place-review", "--bin", "task199-preserve-diagnostic"])
         cargo("build", "--locked", "--offline", "--lib", *clients)
         cargo("clippy", "--locked", "--offline", "--lib", "--tests", *clients, "--", "-D", "warnings")
         if not connected:
@@ -269,7 +297,12 @@ def run(connected=False, *, terminal_only=False, device_only=False, after_reader
             if placement_only:
                 cargo("test", "--locked", "--offline", "--lib", "--", "--show-output",
                       "root_passkey::tests::placement_",
-                      "root_passkey::replacement::successor::preparation::placement::")
+                      "root_passkey::replacement::successor::preparation::placement::store::")
+                return
+            if archive_only:
+                cargo("test", "--locked", "--offline", "--lib", "--", "--show-output",
+                      "root_passkey::tests::archive_",
+                      "root_passkey::replacement::successor::preparation::placement::archive::")
                 return
         if connected and not (after_reader or connection_only or device_only):
             verify_connected.check_foreground_commands()
@@ -306,6 +339,6 @@ def run(connected=False, *, terminal_only=False, device_only=False, after_reader
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] not in ([], ["--placement-only"]):
-        raise SystemExit("Expected no argument or --placement-only.")
-    run(placement_only=bool(sys.argv[1:]))
+    if sys.argv[1:] not in ([], ["--placement-only"], ["--archive-only"]):
+        raise SystemExit("Expected no argument, --placement-only or --archive-only.")
+    run(placement_only=sys.argv[1:] == ["--placement-only"], archive_only=sys.argv[1:] == ["--archive-only"])

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Offline, one-use placement only. No listener, device client, assertion,
 //! challenge, enrollment, service launch, retry or cleanup.
+#[path = "archive.rs"]
+pub(crate) mod archive;
 #[path = "placement_source.rs"]
 mod source;
 #[path = "placement_store.rs"]
@@ -159,15 +161,38 @@ fn clock() -> Result<u64, Failure> {
 }
 
 #[cfg(not(test))]
-fn publish(files: &str, image: &str, cdhash: &str) -> Result<Receipt, Failure> {
-    use crate::{macos_config, macos_service, service_upgrade};
+fn operator_directory() -> Result<File, Failure> {
     use nix::{
         fcntl::{OFlag, open},
         sys::stat::Mode,
     };
+
+    open(
+        ".",
+        OFlag::O_RDONLY | OFlag::O_DIRECTORY | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC,
+        Mode::empty(),
+    )
+    .map(File::from)
+    .map_err(|_| Failure::Source)
+}
+
+#[cfg(not(test))]
+enum Tool {
+    Placement,
+    Preservation,
+}
+
+#[cfg(not(test))]
+fn installed(tool: Tool, image: &str, cdhash: &str) -> Result<(File, (u64, u64)), Failure> {
+    use crate::{macos_config, macos_service, service_upgrade};
     use std::{os::unix::fs::MetadataExt, path::Path};
 
-    const PLACER: &str = "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-place";
+    let executable = match tool {
+        Tool::Placement => "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-place",
+        Tool::Preservation => {
+            "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-archive"
+        }
+    };
     const BAD: Failure = Failure::Installation;
     let mut sha = [0u8; 32];
     // checked_hex has required exactly 64 ASCII digits in the lower-case
@@ -176,31 +201,27 @@ fn publish(files: &str, image: &str, cdhash: &str) -> Result<Receipt, Failure> {
         *slot =
             u8::from_str_radix(std::str::from_utf8(pair).map_err(|_| BAD)?, 16).map_err(|_| BAD)?;
     }
-    let installed = || {
-        if std::env::current_exe().map_err(|_| BAD)? != Path::new(PLACER) {
-            return Err(BAD);
-        }
-        macos_service::verify_running_image(cdhash).map_err(|_| BAD)?;
-        service_upgrade::verify_installed_image(Path::new(PLACER), sha, cdhash).map_err(|_| BAD)?;
-        let path = Path::new(macos_config::CONFIGURATION).parent().ok_or(BAD)?;
-        let parent = macos_config::checked_directory(path).map_err(|_| BAD)?;
-        let m = parent.metadata().map_err(|_| BAD)?;
-        if m.gid() != 0 || m.mode() & 0o7777 != 0o711 {
-            return Err(BAD);
-        }
-        Ok((parent, (m.dev(), m.ino())))
-    };
-    let (parent, directory) = installed()?;
-    let operator = File::from(
-        open(
-            ".",
-            OFlag::O_RDONLY | OFlag::O_DIRECTORY | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC,
-            Mode::empty(),
-        )
-        .map_err(|_| Failure::Source)?,
-    );
+    if std::env::current_exe().map_err(|_| BAD)? != Path::new(executable) {
+        return Err(BAD);
+    }
+    macos_service::verify_running_image(cdhash).map_err(|_| BAD)?;
+    service_upgrade::verify_installed_image(Path::new(executable), sha, cdhash).map_err(|_| BAD)?;
+    let path = Path::new(macos_config::CONFIGURATION).parent().ok_or(BAD)?;
+    let parent = macos_config::checked_directory(path).map_err(|_| BAD)?;
+    let m = parent.metadata().map_err(|_| BAD)?;
+    if m.gid() != 0 || m.mode() & 0o7777 != 0o711 {
+        return Err(BAD);
+    }
+    Ok((parent, (m.dev(), m.ino())))
+}
+
+#[cfg(not(test))]
+fn publish(files: &str, image: &str, cdhash: &str) -> Result<Receipt, Failure> {
+    const BAD: Failure = Failure::Installation;
+    let (parent, directory) = installed(Tool::Placement, image, cdhash)?;
+    let operator = operator_directory()?;
     place(&parent, &operator, files, clock, |host, previous| {
-        if installed()?.1 != directory {
+        if installed(Tool::Placement, image, cdhash)?.1 != directory {
             return Err(BAD);
         }
         identity::installed(host, previous).map_err(|_| BAD)
