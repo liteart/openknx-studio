@@ -865,7 +865,810 @@ namespace Task201
             Need(name == "MDT-DaliDcaPlus" && version == new Version(4, 0, 0, 0), "INPUT_IDENTITY");
         }
 
+        sealed class QuerySignature
+        {
+            internal string ReturnType;
+            internal string[] Parameters;
+            internal bool Instance;
+            internal int GenericCount;
+            internal string Render()
+            {
+                return (Instance ? "instance " : "static ") + ReturnType + "("
+                    + String.Join(",", Parameters) + ") generic=" + GenericCount;
+            }
+        }
+
+        static string QueryNamed(MetadataReader r, EntityHandle handle, int depth, ref int nodes)
+        {
+            Need(depth <= 8 && ++nodes <= 128, "QUERY_SIGNATURE_LIMIT");
+            if (handle.Kind == HandleKind.TypeSpecification)
+            {
+                var blob = r.GetBlobReader(r.GetTypeSpecification((TypeSpecificationHandle)handle).Signature);
+                Need(blob.Length <= 256, "QUERY_SIGNATURE_LIMIT");
+                string value = QueryType(r, ref blob, depth + 1, ref nodes, false);
+                Need(blob.RemainingBytes == 0, "QUERY_SIGNATURE");
+                return value;
+            }
+            string name = TypeName(r, handle);
+            Need(name.Length <= 512, "QUERY_STRING_LIMIT");
+            if (handle.Kind == HandleKind.TypeReference)
+            {
+                var type = r.GetTypeReference((TypeReferenceHandle)handle);
+                Need(type.ResolutionScope.Kind == HandleKind.AssemblyReference, "QUERY_TYPE_SCOPE");
+                var assembly = r.GetAssemblyReference((AssemblyReferenceHandle)type.ResolutionScope);
+                string scope = r.GetString(assembly.Name);
+                Need(scope.Length <= 128, "QUERY_STRING_LIMIT");
+                return scope + "@" + assembly.Version + "::" + name;
+            }
+            return name;
+        }
+
+        static string QueryType(MetadataReader r, ref BlobReader blob, int depth, ref int nodes, bool allowVoid)
+        {
+            Need(depth <= 8 && ++nodes <= 128 && blob.RemainingBytes > 0, "QUERY_SIGNATURE_LIMIT");
+            var code = blob.ReadSignatureTypeCode();
+            switch (code)
+            {
+                case SignatureTypeCode.Void:
+                    Need(allowVoid, "QUERY_SIGNATURE");
+                    return "Void";
+                case SignatureTypeCode.TypeHandle:
+                    return QueryNamed(r, blob.ReadTypeHandle(), depth + 1, ref nodes);
+                case SignatureTypeCode.ByReference:
+                case SignatureTypeCode.Pointer:
+                case SignatureTypeCode.SZArray:
+                    string suffix = code == SignatureTypeCode.ByReference ? "&"
+                        : code == SignatureTypeCode.Pointer ? "*" : "[]";
+                    return QueryType(r, ref blob, depth + 1, ref nodes,
+                        code == SignatureTypeCode.Pointer) + suffix;
+                case SignatureTypeCode.GenericTypeInstance:
+                    byte kind = blob.ReadByte();
+                    Need(kind == 0x11 || kind == 0x12, "QUERY_SIGNATURE");
+                    string owner = QueryNamed(r, blob.ReadTypeHandle(), depth + 1, ref nodes);
+                    int count = blob.ReadCompressedInteger();
+                    Need(count >= 1 && count <= 16, "QUERY_SIGNATURE_LIMIT");
+                    var arguments = new string[count];
+                    for (int i = 0; i < count; i++)
+                        arguments[i] = QueryType(r, ref blob, depth + 1, ref nodes, false);
+                    return owner + "<" + String.Join(",", arguments) + ">";
+                case SignatureTypeCode.GenericMethodParameter:
+                case SignatureTypeCode.GenericTypeParameter:
+                    int index = blob.ReadCompressedInteger();
+                    Need(index >= 0 && index <= 32, "QUERY_SIGNATURE_LIMIT");
+                    return (code == SignatureTypeCode.GenericMethodParameter ? "!!" : "!") + index;
+                case SignatureTypeCode.Boolean:
+                case SignatureTypeCode.Char:
+                case SignatureTypeCode.SByte:
+                case SignatureTypeCode.Byte:
+                case SignatureTypeCode.Int16:
+                case SignatureTypeCode.UInt16:
+                case SignatureTypeCode.Int32:
+                case SignatureTypeCode.UInt32:
+                case SignatureTypeCode.Int64:
+                case SignatureTypeCode.UInt64:
+                case SignatureTypeCode.Single:
+                case SignatureTypeCode.Double:
+                case SignatureTypeCode.IntPtr:
+                case SignatureTypeCode.UIntPtr:
+                case SignatureTypeCode.Object:
+                case SignatureTypeCode.String:
+                    return code.ToString();
+                default:
+                    throw Fail("QUERY_SIGNATURE_UNSUPPORTED");
+            }
+        }
+
+        static QuerySignature QueryMethodSignature(MetadataReader r, BlobHandle signature)
+        {
+            var blob = r.GetBlobReader(signature);
+            Need(blob.Length <= 256, "QUERY_SIGNATURE_LIMIT");
+            var header = blob.ReadSignatureHeader();
+            Need(header.Kind == SignatureKind.Method
+                && header.CallingConvention == SignatureCallingConvention.Default, "QUERY_SIGNATURE");
+            int generic = header.IsGeneric ? blob.ReadCompressedInteger() : 0;
+            Need(generic >= 0 && generic <= 16 && (!header.IsGeneric || generic != 0), "QUERY_SIGNATURE_LIMIT");
+            int count = blob.ReadCompressedInteger(), nodes = 0;
+            Need(count >= 0 && count <= 16, "QUERY_SIGNATURE_LIMIT");
+            string result = QueryType(r, ref blob, 0, ref nodes, true);
+            var parameters = new string[count];
+            for (int i = 0; i < count; i++)
+                parameters[i] = QueryType(r, ref blob, 0, ref nodes, false);
+            Need(blob.RemainingBytes == 0, "QUERY_SIGNATURE");
+            return new QuerySignature { ReturnType = result, Parameters = parameters,
+                Instance = header.IsInstance, GenericCount = generic };
+        }
+
+        static string QueryFieldType(MetadataReader r, BlobHandle signature)
+        {
+            var blob = r.GetBlobReader(signature);
+            Need(blob.Length <= 256 && blob.ReadSignatureHeader().Kind == SignatureKind.Field, "QUERY_SIGNATURE");
+            int nodes = 0;
+            string result = QueryType(r, ref blob, 0, ref nodes, false);
+            Need(blob.RemainingBytes == 0, "QUERY_SIGNATURE");
+            return result;
+        }
+
+        static Dictionary<string, object> QueryMember(MetadataReader r, int token, bool field,
+            SortedSet<string> flags)
+        {
+            var handle = MetadataTokens.EntityHandle(token);
+            if (handle.Kind == HandleKind.MethodSpecification && !field)
+            {
+                var method = r.GetMethodSpecification((MethodSpecificationHandle)handle).Method;
+                Need(method.Kind == HandleKind.MethodDefinition || method.Kind == HandleKind.MemberReference,
+                    "QUERY_MEMBER_UNSUPPORTED");
+                flags.Add("METHOD_SPECIFICATION_NOT_INSTANTIATED");
+                var result = QueryMember(r, MetadataTokens.GetToken(method), false, flags);
+                result["token"] = Hex(token);
+                return result;
+            }
+            string owner, name, type;
+            int attributes = -1;
+            if (handle.Kind == HandleKind.MethodDefinition && !field)
+            {
+                var method = r.GetMethodDefinition((MethodDefinitionHandle)handle);
+                owner = TypeName(r, method.GetDeclaringType());
+                name = r.GetString(method.Name);
+                type = QueryMethodSignature(r, method.Signature).Render();
+                attributes = (int)method.Attributes;
+            }
+            else if (handle.Kind == HandleKind.FieldDefinition && field)
+            {
+                var member = r.GetFieldDefinition((FieldDefinitionHandle)handle);
+                owner = TypeName(r, member.GetDeclaringType());
+                name = r.GetString(member.Name);
+                type = QueryFieldType(r, member.Signature);
+                attributes = (int)member.Attributes;
+            }
+            else if (handle.Kind == HandleKind.MemberReference)
+            {
+                var member = r.GetMemberReference((MemberReferenceHandle)handle);
+                Need((member.GetKind() == MemberReferenceKind.Field) == field, "QUERY_MEMBER_KIND");
+                int nodes = 0;
+                owner = QueryNamed(r, member.Parent, 0, ref nodes);
+                name = r.GetString(member.Name);
+                type = field ? QueryFieldType(r, member.Signature)
+                    : QueryMethodSignature(r, member.Signature).Render();
+                if (field) flags.Add("EXTERNAL_FIELD_ATTRIBUTES_UNRESOLVED");
+            }
+            else
+                throw Fail("QUERY_MEMBER_UNSUPPORTED");
+            Need(owner.Length <= 1024 && name.Length <= 256 && type.Length <= 2048, "QUERY_STRING_LIMIT");
+            return Obj("token", Hex(token), "owner", owner, "name", name,
+                "attributes", attributes, field ? "type" : "signature", type);
+        }
+
+        static Dictionary<string, object> QueryRegion(string kind, int start, int length,
+            int handler, int handlerLength, string catchType, int filter, int selected, int selectedEnd,
+            int bodyLength, HashSet<int> boundaries)
+        {
+            Need(kind == "Catch" || kind == "Filter" || kind == "Finally" || kind == "Fault", "QUERY_REGION_KIND");
+            Need(start >= 0 && length > 0 && length <= bodyLength - start
+                && handler >= 0 && handlerLength > 0 && handlerLength <= bodyLength - handler,
+                "QUERY_REGION_RANGE");
+            Need(boundaries.Contains(start) && boundaries.Contains(start + length)
+                && boundaries.Contains(handler) && boundaries.Contains(handler + handlerLength),
+                "QUERY_REGION_BOUNDARY");
+            Need(kind != "Catch" || catchType != null, "QUERY_CATCH_TYPE");
+            Need(kind != "Filter" || filter >= 0 && filter < handler && boundaries.Contains(filter),
+                "QUERY_FILTER_RANGE");
+            bool overlap = selected >= 0 && selected < start + length && selectedEnd > start;
+            bool covered = selected >= start && selectedEnd <= start + length && selected >= 0;
+            Need(!overlap || covered, "QUERY_REGION_PARTIAL_CALL");
+            return Obj("kind", kind, "try_offset", start, "try_length", length,
+                "handler_offset", handler, "handler_length", handlerLength,
+                "catch_type", catchType, "filter_offset", filter, "covers_selected_call", covered);
+        }
+
+        static string QueryFieldAccess(OpCode op)
+        {
+            if (op == OpCodes.Ldfld || op == OpCodes.Ldsfld) return "read";
+            if (op == OpCodes.Stfld || op == OpCodes.Stsfld) return "write";
+            if (op == OpCodes.Ldflda || op == OpCodes.Ldsflda) return "address";
+            throw Fail("QUERY_FIELD_ACCESS");
+        }
+
+        static void QueryPatterns(Ins instruction, SortedSet<string> flags)
+        {
+            var op = instruction.Op;
+            if (op == OpCodes.Calli) flags.Add("INDIRECT_CALL");
+            if (op == OpCodes.Jmp) flags.Add("METHOD_JUMP_TRANSFER");
+            if (op == OpCodes.Ldftn || op == OpCodes.Ldvirtftn) flags.Add("METHOD_POINTER_LOAD");
+            if (op == OpCodes.Ldtoken) flags.Add("METADATA_HANDLE_LOAD");
+            if (op == OpCodes.Ldstr) flags.Add("STRING_LITERAL_REFERENCE_NOT_READ");
+            string name = op.Name;
+            if (name.StartsWith("stind.", StringComparison.Ordinal)
+                || name.StartsWith("stelem", StringComparison.Ordinal)
+                || op == OpCodes.Stobj || op == OpCodes.Initobj || op == OpCodes.Cpobj
+                || op == OpCodes.Cpblk || op == OpCodes.Initblk)
+                flags.Add("INDIRECT_OR_OBJECT_MEMORY_WRITE");
+        }
+
+        static Dictionary<string, object> QueryMethodInfo(PEReader pe, MetadataReader r,
+            int token, string expected, string role, Ins selected, SortedSet<string> flags)
+        {
+            var method = Method(r, token, expected);
+            var block = pe.GetMethodBody(method.RelativeVirtualAddress);
+            var bytes = block.GetILBytes();
+            var instructions = Decode(bytes);
+            Need(block.ExceptionRegions.Length <= 8, "QUERY_REGION_LIMIT");
+            var calls = new List<object>();
+            var fields = new List<object>();
+            foreach (var instruction in instructions)
+            {
+                QueryPatterns(instruction, flags);
+                if (IsCall(instruction) || instruction.Op == OpCodes.Jmp)
+                {
+                    Need(calls.Count < 16, "QUERY_MEMBER_LIMIT");
+                    var member = QueryMember(r, instruction.Token, false, flags);
+                    member.Add("offset", instruction.Offset);
+                    member.Add("kind", instruction.Op == OpCodes.Jmp ? "jump"
+                        : instruction.Op == OpCodes.Newobj ? "constructor"
+                        : instruction.Op == OpCodes.Callvirt ? "virtual" : "call");
+                    string owner = (string)member["owner"];
+                    if (owner.Contains("System.Reflection.") || owner.EndsWith("::System.Type", StringComparison.Ordinal))
+                        flags.Add("REFLECTION_API_REFERENCE");
+                    if (owner.EndsWith("::System.Delegate", StringComparison.Ordinal)
+                        || owner.EndsWith("::System.Activator", StringComparison.Ordinal)
+                        || owner.Contains("::System.Linq.Expressions."))
+                        flags.Add("DYNAMIC_CODE_API_REFERENCE");
+                    calls.Add(member);
+                }
+                if (instruction.Op.OperandType == OperandType.InlineField)
+                {
+                    Need(fields.Count < 16, "QUERY_MEMBER_LIMIT");
+                    var member = QueryMember(r, instruction.Token, true, flags);
+                    member.Add("offset", instruction.Offset);
+                    member.Add("access", QueryFieldAccess(instruction.Op));
+                    fields.Add(member);
+                }
+            }
+            Need(calls.Count <= 16 && fields.Count <= 16, "QUERY_MEMBER_LIMIT");
+            var boundaries = new HashSet<int>(instructions.Select(x => x.Offset));
+            boundaries.Add(bytes.Length);
+            var regions = new List<object>();
+            foreach (var region in block.ExceptionRegions)
+            {
+                int nodes = 0;
+                string catchType = region.Kind == ExceptionRegionKind.Catch
+                    ? QueryNamed(r, region.CatchType, 0, ref nodes) : null;
+                regions.Add(QueryRegion(region.Kind.ToString(), region.TryOffset, region.TryLength,
+                    region.HandlerOffset, region.HandlerLength, catchType,
+                    region.Kind == ExceptionRegionKind.Filter ? region.FilterOffset : -1,
+                    selected == null ? -1 : selected.Offset, selected == null ? -1 : selected.Next,
+                    bytes.Length, boundaries));
+            }
+            var signature = QueryMethodSignature(r, method.Signature);
+            return Obj("role", role, "token", Hex(token), "owner", TypeName(r, method.GetDeclaringType()),
+                "name", r.GetString(method.Name), "attributes", (int)method.Attributes,
+                "impl_attributes", (int)method.ImplAttributes, "return_type", signature.ReturnType,
+                "parameter_types", signature.Parameters, "body_bytes", bytes.Length,
+                "selected_call_offset", selected == null ? -1 : selected.Offset,
+                "calls", calls, "fields", fields, "exception_regions", regions);
+        }
+
+        static int[] QueryCovered(Dictionary<string, object> method)
+        {
+            var result = new List<int>();
+            var regions = (List<object>)method["exception_regions"];
+            for (int i = 0; i < regions.Count; i++)
+                if ((bool)((Dictionary<string, object>)regions[i])["covers_selected_call"]) result.Add(i);
+            return result.ToArray();
+        }
+
+        static string QueryExactTypeIdentity(MetadataReader r, EntityHandle handle)
+        {
+            string name = TypeName(r, handle), assemblyName, culture, token;
+            Version version;
+            if (handle.Kind == HandleKind.TypeDefinition)
+            {
+                var assembly = r.GetAssemblyDefinition();
+                assemblyName = r.GetString(assembly.Name);
+                version = assembly.Version;
+                culture = assembly.Culture.IsNil ? "neutral" : r.GetString(assembly.Culture);
+                token = PublicKeyToken(r, assembly.PublicKey);
+            }
+            else
+            {
+                Need(handle.Kind == HandleKind.TypeReference, "QUERY_COMMAND_BASE_UNSUPPORTED");
+                var type = r.GetTypeReference((TypeReferenceHandle)handle);
+                Need(type.ResolutionScope.Kind == HandleKind.AssemblyReference, "QUERY_COMMAND_BASE_UNSUPPORTED");
+                var assembly = r.GetAssemblyReference((AssemblyReferenceHandle)type.ResolutionScope);
+                assemblyName = r.GetString(assembly.Name);
+                version = assembly.Version;
+                culture = assembly.Culture.IsNil ? "neutral" : r.GetString(assembly.Culture);
+                byte[] key = r.GetBlobBytes(assembly.PublicKeyOrToken);
+                Need(key.Length <= 16384, "QUERY_SIGNATURE_LIMIT");
+                if ((assembly.Flags & AssemblyFlags.PublicKey) != 0 && key.Length != 0)
+                {
+                    byte[] digest = SHA1.HashData(key);
+                    key = digest.Skip(digest.Length - 8).Reverse().ToArray();
+                }
+                Need(key.Length == 0 || key.Length == 8, "QUERY_COMMAND_ASSEMBLY_TOKEN");
+                token = key.Length == 0 ? "null" : Convert.ToHexString(key).ToLowerInvariant();
+            }
+            Need(assemblyName.Length <= 256 && culture.Length <= 64 && name.Length <= 512,
+                "QUERY_STRING_LIMIT");
+            return assemblyName + ", Version=" + version + ", Culture=" + culture
+                + ", PublicKeyToken=" + token + "::" + name;
+        }
+
+        static bool QueryCommandMethodName(string name, string expected)
+        {
+            Need(name.Length <= 256, "QUERY_STRING_LIMIT");
+            int dot = name.LastIndexOf('.');
+            return String.Equals(dot < 0 ? name : name.Substring(dot + 1), expected, StringComparison.Ordinal);
+        }
+
+        static string QueryImplementationName(MetadataReader r, EntityHandle handle)
+        {
+            Need(handle.Kind == HandleKind.MethodDefinition || handle.Kind == HandleKind.MemberReference,
+                "QUERY_COMMAND_IMPLEMENTATION");
+            return handle.Kind == HandleKind.MethodDefinition
+                ? r.GetString(r.GetMethodDefinition((MethodDefinitionHandle)handle).Name)
+                : r.GetString(r.GetMemberReference((MemberReferenceHandle)handle).Name);
+        }
+
+        static Dictionary<string, object> QueryCommandType(MetadataReader r, int fieldToken,
+            int registrationToken, SortedSet<string> flags)
+        {
+            var field = r.GetFieldDefinition(MetadataTokens.FieldDefinitionHandle(fieldToken & 0xffffff));
+            var signature = r.GetBlobReader(field.Signature);
+            Need(signature.Length <= 256 && signature.ReadSignatureHeader().Kind == SignatureKind.Field
+                && signature.ReadByte() == 0x12, "QUERY_COMMAND_FIELD_SHAPE");
+            var handle = signature.ReadTypeHandle();
+            Need(signature.RemainingBytes == 0 && handle.Kind == HandleKind.TypeDefinition,
+                "QUERY_COMMAND_NOT_LOCAL");
+            var registration = r.GetMethodDefinition(MetadataTokens.MethodDefinitionHandle(registrationToken & 0xffffff));
+            Need(registration.GetDeclaringType() == (TypeDefinitionHandle)handle
+                && r.GetString(registration.Name) == "RegisterBindings", "QUERY_COMMAND_OWNER");
+            var type = r.GetTypeDefinition((TypeDefinitionHandle)handle);
+            var canExecute = new List<object>();
+            var execute = new List<object>();
+            int methodCount = 0;
+            foreach (var methodHandle in type.GetMethods())
+            {
+                Need(++methodCount <= 64, "QUERY_COMMAND_METHOD_LIMIT");
+                string name = r.GetString(r.GetMethodDefinition(methodHandle).Name);
+                bool can = QueryCommandMethodName(name, "CanExecute");
+                if (can || QueryCommandMethodName(name, "Execute"))
+                {
+                    Need(canExecute.Count + execute.Count < 8, "QUERY_COMMAND_METHOD_LIMIT");
+                    (can ? canExecute : execute).Add(QueryMember(r, MetadataTokens.GetToken(methodHandle), false, flags));
+                }
+            }
+            var implementations = new List<object>();
+            int implementationCount = 0, otherImplementations = 0;
+            foreach (var implementationHandle in type.GetMethodImplementations())
+            {
+                Need(++implementationCount <= 16, "QUERY_COMMAND_IMPLEMENTATION_LIMIT");
+                var implementation = r.GetMethodImplementation(implementationHandle);
+                string bodyName = QueryImplementationName(r, implementation.MethodBody);
+                string declarationName = QueryImplementationName(r, implementation.MethodDeclaration);
+                if (!QueryCommandMethodName(bodyName, "CanExecute") && !QueryCommandMethodName(bodyName, "Execute")
+                    && !QueryCommandMethodName(declarationName, "CanExecute")
+                    && !QueryCommandMethodName(declarationName, "Execute"))
+                {
+                    otherImplementations++;
+                    continue;
+                }
+                var body = QueryMember(r, MetadataTokens.GetToken(implementation.MethodBody), false, flags);
+                var declaration = QueryMember(r, MetadataTokens.GetToken(implementation.MethodDeclaration), false, flags);
+                if (implementation.MethodBody.Kind != HandleKind.MethodDefinition
+                    || r.GetMethodDefinition((MethodDefinitionHandle)implementation.MethodBody).GetDeclaringType()
+                        != (TypeDefinitionHandle)handle)
+                    flags.Add("COMMAND_METHOD_IMPL_BODY_NOT_LOCAL");
+                implementations.Add(Obj("body_token", body["token"], "body_name", bodyName,
+                    "body_attributes", body["attributes"], "declaration_token", declaration["token"],
+                    "declaration_owner", declaration["owner"], "declaration_name", declarationName,
+                    "declaration_signature", declaration["signature"]));
+            }
+            var interfaces = new List<string>();
+            int interfaceCount = 0;
+            foreach (var interfaceHandle in type.GetInterfaceImplementations())
+            {
+                Need(++interfaceCount <= 16, "QUERY_COMMAND_INTERFACE_LIMIT");
+                var implemented = r.GetInterfaceImplementation(interfaceHandle).Interface;
+                if (implemented.Kind == HandleKind.TypeSpecification)
+                {
+                    flags.Add("COMMAND_INTERFACE_TYPESPEC_UNRESOLVED");
+                    continue;
+                }
+                if (TypeName(r, implemented) == "System.Windows.Input.ICommand")
+                    interfaces.Add(QueryExactTypeIdentity(r, implemented));
+            }
+            string baseIdentity = null;
+            if (type.BaseType.Kind == HandleKind.TypeSpecification)
+                flags.Add("COMMAND_BASE_TYPESPEC_UNRESOLVED");
+            else if (!type.BaseType.IsNil)
+                baseIdentity = QueryExactTypeIdentity(r, type.BaseType);
+            return Obj("role", "command", "token", Hex(MetadataTokens.GetToken(handle)),
+                "name", TypeName(r, handle), "attributes", (int)type.Attributes, "base", baseIdentity,
+                "surface", Obj("declared_can_execute", canExecute, "declared_execute", execute,
+                    "method_impls", implementations, "direct_icommand", interfaces.Count != 0,
+                    "icommand_references", interfaces, "other_method_impl_count", otherImplementations));
+        }
+
+        static object QueryObservations(PEReader pe, MetadataReader r)
+        {
+            var flags = new SortedSet<string>(StringComparer.Ordinal);
+            var handler = Body(pe, r, 0x0600035f, View + ".CmdSwitchGroup_CanExecute");
+            var busyCall = Call(r, handler, Manager + ".get_IsBusy");
+            var availabilityCall = Call(r, handler, Manager + ".get_IsConnectionAvailable");
+            Need((busyCall.Token & unchecked((int)0xff000000)) == 0x06000000,
+                "QUERY_BUSY_GETTER_NOT_LOCAL");
+            var busy = Body(pe, r, busyCall.Token, Manager + ".get_IsBusy");
+            var availability = Body(pe, r, 0x06000131, Manager + ".get_IsConnectionAvailable");
+            var query = Call(r, availability, "Knx.Ets.Sdk.Root.IsConnectionAvailable");
+            var types = new List<object>();
+            int[] typeTokens = { 0x0200003e, 0x0200001a };
+            string[] typeNames = { View, Manager };
+            for (int i = 0; i < typeTokens.Length; i++)
+            {
+                var handle = MetadataTokens.TypeDefinitionHandle(typeTokens[i] & 0xffffff);
+                var type = r.GetTypeDefinition(handle);
+                Need(TypeName(r, handle) == typeNames[i], "QUERY_TYPE_IDENTITY");
+                types.Add(Obj("role", i == 0 ? "view" : "manager", "token", Hex(typeTokens[i]),
+                    "name", typeNames[i], "attributes", (int)type.Attributes,
+                    "base", type.BaseType.IsNil ? null : TypeName(r, type.BaseType)));
+            }
+            types.Add(QueryCommandType(r, 0x0400015b, 0x060002eb, flags));
+            var fields = new List<object>();
+            var cacheReads = availability.Where(x => x.Op == OpCodes.Ldfld
+                && Member(r, x.Token) == Manager + ".mIsConnectionAvailable")
+                .Select(x => x.Token).Distinct().ToArray();
+            Need(cacheReads.Length == 1, "QUERY_CACHE_FIELD");
+            int cache = cacheReads[0];
+            int[] tokens = { 0x0400015b, 0x04000167, cache };
+            string[] roles = { "command", "tree", "cache" };
+            for (int i = 0; i < tokens.Length; i++)
+            {
+                var field = QueryMember(r, tokens[i], true, flags);
+                field.Add("role", roles[i]);
+                fields.Add(field);
+            }
+            var busyFields = busy.Where(x => x.Op == OpCodes.Ldfld || x.Op == OpCodes.Ldsfld)
+                .Select(x => x.Token).Distinct().ToArray();
+            if (busyFields.Length == 1)
+            {
+                var field = QueryMember(r, busyFields[0], true, flags);
+                if ((string)field["type"] == "Boolean" && (string)field["owner"] == Manager)
+                {
+                    field.Add("role", "busy");
+                    fields.Add(field);
+                }
+                else flags.Add("BUSY_BACKING_NOT_UNIQUE_DIRECT_FIELD");
+            }
+            else flags.Add("BUSY_BACKING_NOT_UNIQUE_DIRECT_FIELD");
+            var handlerInfo = QueryMethodInfo(pe, r, 0x0600035f,
+                View + ".CmdSwitchGroup_CanExecute", "handler", availabilityCall, flags);
+            var busyInfo = QueryMethodInfo(pe, r, busyCall.Token, Manager + ".get_IsBusy", "busy", null, flags);
+            var availabilityInfo = QueryMethodInfo(pe, r, 0x06000131,
+                Manager + ".get_IsConnectionAvailable", "availability", query, flags);
+            return Obj("types", types, "fields", fields,
+                "methods", new[] { handlerInfo, busyInfo, availabilityInfo },
+                "sdk_query", Obj("method_token", "06000131", "call_token", Hex(query.Token),
+                    "offset", query.Offset, "covering_regions", QueryCovered(availabilityInfo),
+                    "handler_covering_regions", QueryCovered(handlerInfo)),
+                "unsupported_patterns", flags.ToArray(),
+                "limitations", new[] {
+                    "Only the selected handler and two manager getter bodies are inventoried.",
+                    "References and covering exception regions do not establish effects or exception propagation.",
+                    "Called methods, WPF dispatch, SDK execution, dynamic targets and runtime values remain unexamined.",
+                    "The command surface covers local declarations and direct interfaces. Inherited dispatch is unexamined."
+                });
+        }
+
+        static void QueryOutputLimit(string result)
+        {
+            Need(Utf8.GetByteCount(result) < 16384
+                && result.Count(x => x == '{' || x == '[') <= 96, "QUERY_OUTPUT_LIMIT");
+        }
+
+        static int SelfTestQueryCommand()
+        {
+            int passed = 0;
+            for (int profile = 0; profile < 6; profile++)
+            {
+                var metadata = new MetadataBuilder();
+                metadata.AddModule(0, metadata.GetOrAddString("Owned.CommandSurface"),
+                    metadata.GetOrAddGuid(Guid.Empty), default, default);
+                var dependency = metadata.AddAssemblyReference(metadata.GetOrAddString("Owned.Contracts"),
+                    new Version(1, 2, 3, 4), default,
+                    metadata.GetOrAddBlob(new byte[] { 1, 2, 3, 4, 5, 6, 7, 8 }), 0, default);
+                var baseType = metadata.AddTypeReference(dependency,
+                    metadata.GetOrAddString("Owned"), metadata.GetOrAddString("Base"));
+                var contract = metadata.AddTypeReference(dependency,
+                    metadata.GetOrAddString("System.Windows.Input"), metadata.GetOrAddString("ICommand"));
+                metadata.AddTypeDefinition(TypeAttributes.NotPublic, default,
+                    metadata.GetOrAddString("<Module>"), default,
+                    MetadataTokens.FieldDefinitionHandle(1), MetadataTokens.MethodDefinitionHandle(1));
+                var command = metadata.AddTypeDefinition(TypeAttributes.Public,
+                    metadata.GetOrAddString("Owned"), metadata.GetOrAddString("Command"), baseType,
+                    MetadataTokens.FieldDefinitionHandle(1), MetadataTokens.MethodDefinitionHandle(1));
+                if (profile == 2)
+                    metadata.AddTypeDefinition(TypeAttributes.Public,
+                        metadata.GetOrAddString("Owned"), metadata.GetOrAddString("Other"), baseType,
+                        MetadataTokens.FieldDefinitionHandle(2), MetadataTokens.MethodDefinitionHandle(1));
+                metadata.AddFieldDefinition(FieldAttributes.Public | FieldAttributes.Static,
+                    metadata.GetOrAddString("Selected"), metadata.GetOrAddBlob(new byte[] { 6, 0x12,
+                        (byte)(profile == 3 ? 5 : 8) }));
+                var noArgs = metadata.GetOrAddBlob(new byte[] { 0, 0, 1 });
+                var canSignature = metadata.GetOrAddBlob(new byte[] { 0x20, 1, 2, 0x1c });
+                var executeSignature = metadata.GetOrAddBlob(new byte[] { 0x20, 1, 1, 0x1c });
+                metadata.AddMethodDefinition(MethodAttributes.Public | MethodAttributes.Static,
+                    MethodImplAttributes.IL, metadata.GetOrAddString("RegisterBindings"), noArgs,
+                    0, MetadataTokens.ParameterHandle(1));
+                if (profile == 1)
+                {
+                    var can = metadata.AddMethodDefinition(MethodAttributes.Private | MethodAttributes.Virtual,
+                        MethodImplAttributes.IL, metadata.GetOrAddString("System.Windows.Input.ICommand.CanExecute"),
+                        canSignature, 0, MetadataTokens.ParameterHandle(1));
+                    var execute = metadata.AddMethodDefinition(MethodAttributes.Public,
+                        MethodImplAttributes.IL, metadata.GetOrAddString("Execute"),
+                        executeSignature, 0, MetadataTokens.ParameterHandle(1));
+                    var adapted = metadata.AddMethodDefinition(MethodAttributes.Private,
+                        MethodImplAttributes.IL, metadata.GetOrAddString("Adapted"),
+                        executeSignature, 0, MetadataTokens.ParameterHandle(1));
+                    var canDeclaration = metadata.AddMemberReference(contract,
+                        metadata.GetOrAddString("CanExecute"), canSignature);
+                    var executeDeclaration = metadata.AddMemberReference(contract,
+                        metadata.GetOrAddString("Execute"), executeSignature);
+                    metadata.AddMethodImplementation(command, can, canDeclaration);
+                    metadata.AddMethodImplementation(command, adapted, executeDeclaration);
+                    metadata.AddInterfaceImplementation(command, contract);
+                }
+                if (profile == 4)
+                {
+                    var generic = metadata.AddTypeSpecification(metadata.GetOrAddBlob(
+                        new byte[] { 0x15, 0x12, 5, 1, 0x1c }));
+                    metadata.AddInterfaceImplementation(command, generic);
+                }
+                if (profile == 5)
+                    for (int i = 0; i < 17; i++) metadata.AddInterfaceImplementation(command, contract);
+                var image = new BlobBuilder();
+                new MetadataRootBuilder(metadata).Serialize(image, 0, 0);
+                using (var provider = MetadataReaderProvider.FromMetadataImage(ImmutableArray.Create(image.ToArray())))
+                {
+                    var reader = provider.GetMetadataReader();
+                    var flags = new SortedSet<string>(StringComparer.Ordinal);
+                    if (profile == 2)
+                        Reject(() => QueryCommandType(reader, 0x04000001, 0x06000001, flags), "QUERY_COMMAND_OWNER");
+                    else if (profile == 3)
+                        Reject(() => QueryCommandType(reader, 0x04000001, 0x06000001, flags), "QUERY_COMMAND_NOT_LOCAL");
+                    else if (profile == 5)
+                        Reject(() => QueryCommandType(reader, 0x04000001, 0x06000001, flags), "QUERY_COMMAND_INTERFACE_LIMIT");
+                    else
+                    {
+                        var value = QueryCommandType(reader, 0x04000001, 0x06000001, flags);
+                        var surface = (Dictionary<string, object>)value["surface"];
+                        RequireQueryCommandTestBase(value);
+                        Need((bool)surface["direct_icommand"] == (profile == 1), "QUERY_SELFTEST");
+                        Need(((List<object>)surface["declared_can_execute"]).Count == (profile == 1 ? 1 : 0)
+                            && ((List<object>)surface["declared_execute"]).Count == (profile == 1 ? 1 : 0)
+                            && ((List<object>)surface["method_impls"]).Count == (profile == 1 ? 2 : 0), "QUERY_SELFTEST");
+                        Need(flags.Contains("COMMAND_INTERFACE_TYPESPEC_UNRESOLVED") == (profile == 4),
+                            "QUERY_SELFTEST");
+                    }
+                    passed++;
+                }
+            }
+            return passed;
+        }
+
+        static void RequireQueryCommandTestBase(Dictionary<string, object> value)
+        {
+            Need((string)value["name"] == "Owned.Command"
+                && (string)value["base"] == "Owned.Contracts, Version=1.2.3.4, Culture=neutral, "
+                    + "PublicKeyToken=0102030405060708::Owned.Base", "QUERY_SELFTEST");
+        }
+
+        static int SelfTestQueryExceptionSection()
+        {
+            var metadata = new MetadataBuilder();
+            metadata.AddModule(0, metadata.GetOrAddString("Owned.ExceptionSection"),
+                metadata.GetOrAddGuid(Guid.Empty), default, default);
+            metadata.AddAssembly(metadata.GetOrAddString("Owned.ExceptionSection"),
+                new Version(1, 0, 0, 0), default, default, 0, AssemblyHashAlgorithm.None);
+            var dependency = metadata.AddAssemblyReference(metadata.GetOrAddString("Owned.Dependency"),
+                new Version(1, 0, 0, 0), default, default, 0, default);
+            var runtime = metadata.AddAssemblyReference(metadata.GetOrAddString("mscorlib"),
+                new Version(4, 0, 0, 0), default, default, 0, default);
+            var external = metadata.AddTypeReference(dependency,
+                metadata.GetOrAddString("Owned"), metadata.GetOrAddString("External"));
+            var exception = metadata.AddTypeReference(runtime,
+                metadata.GetOrAddString("System"), metadata.GetOrAddString("Exception"));
+            var objectType = metadata.AddTypeReference(runtime,
+                metadata.GetOrAddString("System"), metadata.GetOrAddString("Object"));
+            var target = metadata.AddMemberReference(external, metadata.GetOrAddString("Check"),
+                metadata.GetOrAddBlob(new byte[] { 0, 0, 2 }));
+            metadata.AddTypeDefinition(TypeAttributes.NotPublic, default,
+                metadata.GetOrAddString("<Module>"), default,
+                MetadataTokens.FieldDefinitionHandle(1), MetadataTokens.MethodDefinitionHandle(1));
+            metadata.AddTypeDefinition(TypeAttributes.Public, metadata.GetOrAddString("Owned"),
+                metadata.GetOrAddString("ExceptionQuery"), objectType,
+                MetadataTokens.FieldDefinitionHandle(1), MetadataTokens.MethodDefinitionHandle(1));
+
+            // The first call starts the try range. The second starts the catch handler.
+            // The third starts at the handler's exclusive end. None of this owned IL is executed.
+            byte[] body = Bytes(w => {
+                w.Write((byte)0x28); w.Write(MetadataTokens.GetToken(target)); w.Write((byte)0x26);
+                w.Write((byte)0xde); w.Write((byte)9);
+                w.Write((byte)0x28); w.Write(MetadataTokens.GetToken(target)); w.Write((byte)0x26);
+                w.Write((byte)0x26); w.Write((byte)0xde); w.Write((byte)0);
+                w.Write((byte)0x28); w.Write(MetadataTokens.GetToken(target)); w.Write((byte)0x26);
+                w.Write((byte)0x2a);
+            });
+            Need(body.Length == 24, "QUERY_SELFTEST");
+            var stream = new BlobBuilder();
+            stream.WriteInt32(0);
+            // A three-word fat method header carries the MoreSects flag and max stack two.
+            stream.WriteUInt16(0x300b);
+            stream.WriteUInt16(2);
+            stream.WriteInt32(body.Length);
+            stream.WriteInt32(0);
+            stream.WriteBytes(body);
+            // One small exception section: catch [0,8), handler [8,17).
+            stream.WriteByte(1);
+            stream.WriteByte(16);
+            stream.WriteUInt16(0);
+            stream.WriteUInt16(0);
+            stream.WriteUInt16(0);
+            stream.WriteByte(8);
+            stream.WriteUInt16(8);
+            stream.WriteByte(9);
+            stream.WriteInt32(MetadataTokens.GetToken(exception));
+            metadata.AddMethodDefinition(MethodAttributes.Public | MethodAttributes.Static,
+                MethodImplAttributes.IL, metadata.GetOrAddString("Check"),
+                metadata.GetOrAddBlob(new byte[] { 0, 0, 1 }), 4, MetadataTokens.ParameterHandle(1));
+            var image = new BlobBuilder();
+            new ManagedPEBuilder(new PEHeaderBuilder(), new MetadataRootBuilder(metadata), stream,
+                flags: CorFlags.ILOnly).Serialize(image);
+            using (var pe = new PEReader(ImmutableArray.Create(image.ToArray())))
+            {
+                var reader = pe.GetMetadataReader();
+                var instructions = Body(pe, reader, 0x06000001, "Owned.ExceptionQuery.Check");
+                int passed = 0;
+                foreach (int offset in new[] { 0, 8, 17 })
+                {
+                    var selected = instructions.Single(x => x.Offset == offset && IsCall(x));
+                    var flags = new SortedSet<string>(StringComparer.Ordinal);
+                    var method = QueryMethodInfo(pe, reader, 0x06000001,
+                        "Owned.ExceptionQuery.Check", "owned", selected, flags);
+                    var regions = (List<object>)method["exception_regions"];
+                    Need(regions.Count == 1 && (int)method["selected_call_offset"] == offset,
+                        "QUERY_SELFTEST");
+                    var region = (Dictionary<string, object>)regions[0];
+                    Need((string)region["kind"] == "Catch"
+                        && (int)region["try_offset"] == 0 && (int)region["try_length"] == 8
+                        && (int)region["handler_offset"] == 8 && (int)region["handler_length"] == 9
+                        && (string)region["catch_type"] == "mscorlib@4.0.0.0::System.Exception"
+                        && (bool)region["covers_selected_call"] == (offset == 0), "QUERY_SELFTEST");
+                    Need(QueryCovered(method).SequenceEqual(offset == 0 ? new[] { 0 } : new int[0]),
+                        "QUERY_SELFTEST");
+                    passed++;
+                }
+                return passed;
+            }
+        }
+
+        public static string SelfTestQuery()
+        {
+            int passed = 0;
+            var boundaries = new HashSet<int> { 0, 1, 3, 4, 6, 7, 8 };
+            var covered = QueryRegion("Catch", 0, 4, 4, 3, "Owned.Error", -1, 1, 3, 8, boundaries);
+            Need((bool)covered["covers_selected_call"], "QUERY_SELFTEST");
+            passed++;
+            var outside = QueryRegion("Finally", 0, 4, 4, 3, null, -1, 6, 7, 8, boundaries);
+            Need(!(bool)outside["covers_selected_call"], "QUERY_SELFTEST");
+            passed++;
+            Reject(() => QueryRegion("Catch", 0, 4, 4, 3, "Owned.Error", -1, 3, 6, 8, boundaries),
+                "QUERY_REGION_PARTIAL_CALL");
+            passed++;
+            Reject(() => QueryRegion("Finally", 0, 2, 4, 3, null, -1, 0, 1, 8, boundaries),
+                "QUERY_REGION_BOUNDARY");
+            passed++;
+            Reject(() => QueryRegion("Filter", 0, 4, 4, 3, null, 6, 1, 3, 8, boundaries),
+                "QUERY_FILTER_RANGE");
+            passed++;
+            Reject(() => QueryRegion("Catch", 0, 4, 4, 3, null, -1, 1, 3, 8, boundaries),
+                "QUERY_CATCH_TYPE");
+            passed++;
+            QueryOutputLimit(new string('x', 16383));
+            QueryOutputLimit(new string('[', 96));
+            passed++;
+            Reject(() => QueryOutputLimit(new string('x', 16384)), "QUERY_OUTPUT_LIMIT");
+            Reject(() => QueryOutputLimit(new string('[', 97)), "QUERY_OUTPUT_LIMIT");
+            Reject(() => QueryOutputLimit(new string('\u00e9', 8192)), "QUERY_OUTPUT_LIMIT");
+            passed += 3;
+            var flags = new SortedSet<string>(StringComparer.Ordinal);
+            foreach (var op in new[] { OpCodes.Calli, OpCodes.Ldftn, OpCodes.Ldtoken, OpCodes.Stobj,
+                OpCodes.Jmp, OpCodes.Cpobj, OpCodes.Stelem_I4 })
+                QueryPatterns(new Ins { Op = op }, flags);
+            Need(flags.SetEquals(new[] { "INDIRECT_CALL", "METHOD_POINTER_LOAD", "METADATA_HANDLE_LOAD",
+                "INDIRECT_OR_OBJECT_MEMORY_WRITE", "METHOD_JUMP_TRANSFER" }), "QUERY_SELFTEST");
+            passed++;
+            Need(QueryFieldAccess(OpCodes.Ldfld) == "read" && QueryFieldAccess(OpCodes.Stsfld) == "write"
+                && QueryFieldAccess(OpCodes.Ldflda) == "address", "QUERY_SELFTEST");
+            passed++;
+            var metadata = new MetadataBuilder();
+            metadata.AddModule(0, metadata.GetOrAddString("Owned.Query"),
+                metadata.GetOrAddGuid(Guid.Empty), default, default);
+            var dependency = metadata.AddAssemblyReference(metadata.GetOrAddString("Owned.Dependency"),
+                new Version(1, 0, 0, 0), default, default, 0, default);
+            var external = metadata.AddTypeReference(dependency,
+                metadata.GetOrAddString("Owned"), metadata.GetOrAddString("External"));
+            var target = metadata.AddMemberReference(external, metadata.GetOrAddString("Check"),
+                metadata.GetOrAddBlob(new byte[] { 0, 0, 2 }));
+            var fieldSignature = metadata.GetOrAddBlob(new byte[] { 6, 2 });
+            var excessive = metadata.GetOrAddBlob(new byte[] { 0, 127, 2 });
+            var trailing = metadata.GetOrAddBlob(new byte[] { 6, 2, 0 });
+            var deep = metadata.GetOrAddBlob(new byte[] { 6, 0x1d, 0x1d, 0x1d, 0x1d, 0x1d,
+                0x1d, 0x1d, 0x1d, 0x1d, 2 });
+            metadata.AddTypeDefinition(TypeAttributes.NotPublic, default,
+                metadata.GetOrAddString("<Module>"), default,
+                MetadataTokens.FieldDefinitionHandle(1), MetadataTokens.MethodDefinitionHandle(1));
+            metadata.AddTypeDefinition(TypeAttributes.Public, metadata.GetOrAddString("Owned"),
+                metadata.GetOrAddString("Query"), default,
+                MetadataTokens.FieldDefinitionHandle(1), MetadataTokens.MethodDefinitionHandle(1));
+            metadata.AddFieldDefinition(FieldAttributes.Private, metadata.GetOrAddString("Value"), fieldSignature);
+            // Owned IL is parsed as bytes only. No fixture method is loaded or invoked.
+            byte[] body = Bytes(w => {
+                w.Write((byte)0x02); w.Write((byte)0x7b); w.Write(0x04000001); w.Write((byte)0x26);
+                w.Write((byte)0x02); w.Write((byte)0x17); w.Write((byte)0x7d); w.Write(0x04000001);
+                w.Write((byte)0x28); w.Write(MetadataTokens.GetToken(target)); w.Write((byte)0x2a);
+            });
+            var stream = new BlobBuilder();
+            stream.WriteInt32(0);
+            stream.WriteByte((byte)((body.Length << 2) | 2));
+            stream.WriteBytes(body);
+            metadata.AddMethodDefinition(MethodAttributes.Public, MethodImplAttributes.IL,
+                metadata.GetOrAddString("Check"), metadata.GetOrAddBlob(new byte[] { 0x20, 0, 2 }),
+                4, MetadataTokens.ParameterHandle(1));
+            var image = new BlobBuilder();
+            new ManagedPEBuilder(new PEHeaderBuilder(), new MetadataRootBuilder(metadata), stream,
+                flags: CorFlags.ILOnly).Serialize(image);
+            using (var pe = new PEReader(ImmutableArray.Create(image.ToArray())))
+            {
+                var reader = pe.GetMetadataReader();
+                flags.Clear();
+                var method = QueryMethodInfo(pe, reader, 0x06000001, "Owned.Query.Check", "owned", null, flags);
+                var calls = (List<object>)method["calls"];
+                var fields = (List<object>)method["fields"];
+                Need(calls.Count == 1 && fields.Count == 2 && (string)method["return_type"] == "Boolean"
+                    && (string)((Dictionary<string, object>)fields[0])["access"] == "read"
+                    && (string)((Dictionary<string, object>)fields[1])["access"] == "write"
+                    && ((List<object>)method["exception_regions"]).Count == 0, "QUERY_SELFTEST");
+                passed++;
+                var field = QueryMember(reader, 0x04000001, true, flags);
+                Need((int)field["attributes"] == (int)FieldAttributes.Private
+                    && (string)field["type"] == "Boolean", "QUERY_SELFTEST");
+                passed++;
+                Reject(() => QueryMethodSignature(reader, excessive), "QUERY_SIGNATURE_LIMIT");
+                Reject(() => QueryFieldType(reader, trailing), "QUERY_SIGNATURE");
+                Reject(() => QueryFieldType(reader, deep), "QUERY_SIGNATURE_LIMIT");
+                Reject(() => QueryMember(reader, 0x04000001, false, flags), "QUERY_MEMBER_UNSUPPORTED");
+                passed += 4;
+                Need(JsonSerializer.Serialize(method) == JsonSerializer.Serialize(QueryMethodInfo(pe, reader,
+                    0x06000001, "Owned.Query.Check", "owned", null, flags)), "QUERY_SELFTEST");
+                passed++;
+            }
+            passed += SelfTestQueryCommand();
+            passed += SelfTestQueryExceptionSection();
+            return "PASS owned_query_cases=" + passed + " original_input=NOT_READ runtime_execution=NOT_RUN";
+        }
+
         public static string Read(string path, string suppliedHash)
+        {
+            return ReadProfile(path, suppliedHash, false);
+        }
+
+        public static string ReadQuery(string path, string suppliedHash)
+        {
+            return ReadProfile(path, suppliedHash, true);
+        }
+
+        static string ReadProfile(string path, string suppliedHash, bool query)
         {
             Need(Path.IsPathFullyQualified(path) && !path.StartsWith("//", StringComparison.Ordinal) && !path.StartsWith("\\\\", StringComparison.Ordinal), "LOCAL_PATH");
             var f = new FileInfo(path);
@@ -917,15 +1720,20 @@ namespace Task201
                         "The selected getter skips the SDK request when HasIndividualAddress is false.",
                         "No SDK implementation, host callback, denial, isolation or hardware result is established."
                     });
+                if (query)
+                    observations.Add("query", QueryObservations(pe, r));
                 string result = JsonSerializer.Serialize(Obj(
-                    "schema_version", 1, "operation", "static_dca_group_availability",
+                    "schema_version", 1, "operation", query ? "static_dca_group_query" : "static_dca_group_availability",
                     "runtime_execution", "NOT_RUN", "rights", "UNRESOLVED",
                     "inputs", new[] { Obj("filename", "MDT-DaliDcaPlus.dll",
                         "bytes", InputSize, "sha256", InputHash,
                         "identity", name + ", Version=" + a.Version +
                             ", Culture=neutral, PublicKeyToken=" + PublicKeyToken(r, a.PublicKey)) },
                     "observations", observations));
-                Need(Utf8.GetByteCount(result) <= 16384, "OUTPUT_LIMIT");
+                if (query)
+                    QueryOutputLimit(result);
+                else
+                    Need(Utf8.GetByteCount(result) <= 16384, "OUTPUT_LIMIT");
                 return result;
             }
         }

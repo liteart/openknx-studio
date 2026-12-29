@@ -11,3 +11,4 @@ if (-not ('Task201.GroupAvailabilityMetadata' -as [type])) {
   ) -TypeDefinition ([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'GroupAvailabilityMetadata.cs')))
 }
 [Task201.GroupAvailabilityMetadata]::SelfTest()
+[Task201.GroupAvailabilityMetadata]::SelfTestQuery()

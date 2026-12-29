@@ -64,7 +64,7 @@ class SdkAddressTests(unittest.TestCase):
             mock.patch.object(
                 probe,
                 "SDK_ADDRESS_REPORT_SHA256",
-                probe.sdk_address_digest(self.report()),
+                probe.typed_digest(self.report()),
             )
         )
 
@@ -154,7 +154,7 @@ class SdkAddressTests(unittest.TestCase):
         report["methods"].insert(0, selected)
         report["unresolved"].pop(0)
         with mock.patch.object(
-            probe, "SDK_ADDRESS_REPORT_SHA256", probe.sdk_address_digest(report)
+            probe, "SDK_ADDRESS_REPORT_SHA256", probe.typed_digest(report)
         ):
             probe.check_sdk_address(report)
         report["runtime_execution"] = "PASS"

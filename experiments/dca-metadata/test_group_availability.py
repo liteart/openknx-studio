@@ -65,6 +65,75 @@ class GroupAvailabilityTests(unittest.TestCase):
             "observations": copy.deepcopy(probe.GROUP_OBSERVATIONS),
         }
 
+    def query(self):
+        report = self.report()
+        report["operation"] = "static_dca_group_query"
+        report["observations"]["query"] = {"observed": 1, "masked": False}
+        return report
+
+    def test_query_is_distinct_and_compares_every_field(self):
+        fixture = self.query()
+        expected = probe.typed_digest(fixture["observations"]["query"])
+        with mock.patch.object(probe, "GROUP_QUERY_DIGEST", expected):
+            self.child.side_effect = [reply(DENIAL), reply(fixture)]
+            probe.run(self.stage, self.pwsh, self.output, experiment="group-query")
+            self.assertEqual(json.loads(self.output.read_bytes())["metadata"], fixture)
+            self.assertEqual(stat.S_IMODE(self.output.stat().st_mode), 0o600)
+            args, env = self.child.call_args_list[1].args
+            self.assertEqual(Path(env["DCAMETA_WORKER"]), CANDIDATE)
+            self.assertEqual(len(json.loads(env["DCAMETA_INPUTS_JSON"])), 1)
+            self.assertEqual(
+                base64.b64decode(args[-1]).decode("utf-16le"),
+                probe.PROJECT_ID_COMMAND.rstrip() + " -Query\n",
+            )
+            self.assertIn("::ReadQuery($InputPath,$InputSha256)", CANDIDATE.read_text())
+            self.output.unlink()
+            for changed in [
+                {"observed": True, "masked": False},
+                {"observed": 1, "masked": 0},
+                {"observed": 1.0, "masked": False},
+                {"observed": 1, "masked": True},
+                {"observed": 1, "masked": False, "dispatch": True},
+                {},
+                [],
+                None,
+            ]:
+                item = self.query()
+                item["observations"]["query"] = changed
+                self.deny_query(reply(item), "REPORT_SHAPE")
+            drift = self.query()
+            drift["observations"]["availability"]["getter_token"] = "changed"
+            self.deny_query(reply(drift), "REPORT_SHAPE")
+            self.deny_query(reply(self.report()), "REPORT_SHAPE")
+            self.deny(fixture)
+        self.deny_query(reply(fixture), "REPORT_SHAPE")
+
+    def deny_query(self, raw, code):
+        self.child.side_effect = [reply(DENIAL), raw]
+        with self.assertRaisesRegex(probe.ProbeError, code):
+            probe.run(self.stage, self.pwsh, self.output, experiment="group-query")
+        self.assertFalse(self.output.exists())
+
+    def test_query_refuses_before_worker_or_output(self):
+        with self.assertRaisesRegex(probe.ProbeError, "OUTPUT_PATH"):
+            probe.run(self.stage, self.pwsh, experiment="group-query")
+        link = self.stage / "extra"
+        os.link(self.target, link)
+        with self.assertRaisesRegex(probe.ProbeError, "INPUT_ATTRIBUTES"):
+            probe.run(self.stage, self.pwsh, self.output, experiment="group-query")
+        link.unlink()
+        self.child.assert_not_called()
+        self.child.side_effect = [reply({**DENIAL, "network_denied": 1})]
+        with self.assertRaisesRegex(probe.ProbeError, "RESTRICTION"):
+            probe.run(self.stage, self.pwsh, self.output, experiment="group-query")
+        self.child.assert_called_once()
+        for malformed, code in [
+            (b"[" * 97, "OUTPUT_LIMIT"),
+            (b" " * 16385, "OUTPUT_LIMIT"),
+            (b'{"query":{},"query":{}}', "INVALID_JSON"),
+        ]:
+            self.deny_query((0, malformed, b""), code)
+
     def test_restrictions_require_true_booleans(self):
         for key in ("write_denied", "network_denied"):
             for value in (1, 1.0, "true", False, None):

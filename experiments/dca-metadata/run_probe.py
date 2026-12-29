@@ -46,6 +46,7 @@ EXPERIMENTS = (
     "project-trace-encryptor-construction",
     "project-trace-encryptor-parameter",
     "group-availability",
+    "group-query",
     "sdk-address",
 )
 PINS = (
@@ -284,6 +285,7 @@ def private_output(path, data):
 
 # One previously identified compatibility candidate. Validate every reported
 # relationship, including the limits, before retaining the private observation.
+GROUP_QUERY_DIGEST = "45150ebebd5dd3a4622a8174af640e4a66f61c62ff850fc26bb410adb3210cd0"
 GROUP_OBSERVATIONS = {
     "control": {
         "owner": "Dali.DcaApp.CommissioningView",
@@ -326,7 +328,7 @@ GROUP_OBSERVATIONS = {
 }
 
 
-def check_group_availability(report):
+def check_group_availability(report, *, query=False):
     filename, size, digest = PINS[0]
     expected = {
         "schema_version": 1,
@@ -338,13 +340,20 @@ def check_group_availability(report):
     }
     # Boolean true, integer 1 and floating point 1.0 are distinct here.
     try:
+        if query:
+            observations = report.get("observations")
+            details = observations.get("query") if isinstance(observations, dict) else None
+            if type(details) is not dict or typed_digest(details) != GROUP_QUERY_DIGEST:
+                raise ProbeError("DCAPROBE_REPORT_SHAPE")
+            expected["operation"] = "static_dca_group_query"
+            expected["observations"] = {**GROUP_OBSERVATIONS, "query": details}
         if json.dumps(report, sort_keys=True, allow_nan=False) != json.dumps(expected, sort_keys=True):
             raise ProbeError("DCAPROBE_REPORT_SHAPE")
     except (ValueError, RecursionError) as error:
         raise ProbeError("DCAPROBE_INVALID_JSON") from error
 
 
-def sdk_address_digest(report):
+def typed_digest(report):
     """Hash a typed report without storing private member names in owned source."""
     canonical = json.dumps(report, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False)
     return hashlib.sha256(canonical.encode("ascii")).hexdigest()
@@ -429,7 +438,7 @@ def check_sdk_address(report):
         roles[role][0] + ": declared HasIndividualAddress getter absent. Inherited or external paths are unexamined."
         for role in ("sdk_getter", "object_model_getter") if role not in seen
     ])
-    if sdk_address_digest(report) != SDK_ADDRESS_REPORT_SHA256:
+    if typed_digest(report) != SDK_ADDRESS_REPORT_SHA256:
         raise ProbeError("DCAPROBE_REPORT_DRIFT")
 
 
@@ -438,7 +447,8 @@ def run(stage_value, pwsh_value, output_value=None, *, experiment="reference-map
         raise ProbeError("DCAPROBE_EXPERIMENT")
     if sys.platform != "darwin":
         raise ProbeError("DCAPROBE_MACOS_REQUIRED")
-    if experiment in ("group-availability", "sdk-address") and output_value is None:
+    group = experiment in ("group-availability", "group-query")
+    if (group or experiment == "sdk-address") and output_value is None:
         raise ProbeError("DCAPROBE_OUTPUT_PATH")
     stage = checked_path(stage_value)
     attributes = stage.stat()
@@ -454,6 +464,7 @@ def run(stage_value, pwsh_value, output_value=None, *, experiment="reference-map
     worker_path = {
         "sdk-address": worker_base.parent / "dca-integration" / "Read-SdkAddressMetadata.ps1",
         "group-availability": worker_base.parent / "dca-integration" / "Read-GroupAvailabilityMetadata.ps1",
+        "group-query": worker_base.parent / "dca-integration" / "Read-GroupAvailabilityMetadata.ps1",
         "reference-map": worker_base / "Read-ReferenceMetadata.ps1",
         "member-map": worker_base.parent / "dca-member-map" / "Read-MemberMetadata.ps1",
         "entrypoint-map": worker_base.parent / "dca-integration" / "Read-EntrypointMetadata.ps1",
@@ -479,7 +490,7 @@ def run(stage_value, pwsh_value, output_value=None, *, experiment="reference-map
     selected_pins = PINS + (OBJECT_MODEL_PIN,) if experiment in ("project-construction", "project-services", "project-providers", "project-constructors") else PINS
     if experiment == "sdk-address":
         selected_pins = (SDK_STATIC_FACTORIES_PIN, OBJECT_MODEL_PIN)
-    if experiment == "group-availability":
+    if group:
         selected_pins = PINS[:1]
     if experiment == "project-id":
         selected_pins = (PROJECT_ID_PIN,)
@@ -508,7 +519,7 @@ def run(stage_value, pwsh_value, output_value=None, *, experiment="reference-map
         path = checked_path(stage / filename)
         info = path.stat()
         if (not stat.S_ISREG(info.st_mode) or info.st_size != size or info.st_uid != os.getuid()
-                or (experiment in ("group-availability", "sdk-address") and info.st_nlink != 1)
+                or ((group or experiment == "sdk-address") and info.st_nlink != 1)
                 or stat.S_IMODE(info.st_mode) != 0o600):
             raise ProbeError("DCAPROBE_INPUT_ATTRIBUTES")
         pins.append({"filename": filename, "path": str(path), "bytes": size, "sha256": digest})
@@ -525,6 +536,8 @@ def run(stage_value, pwsh_value, output_value=None, *, experiment="reference-map
     command = CONSTRUCTORS_COMMAND if experiment == "project-constructors" else PROVIDERS_COMMAND if experiment == "project-providers" else SERVICES_COMMAND if experiment == "project-services" else CONSTRUCTION_COMMAND if experiment == "project-construction" else PROJECT_COMMAND if experiment == "project-context" else METADATA_COMMAND
     if experiment in ("project-id", "group-availability"):
         command = PROJECT_ID_COMMAND
+    if experiment == "group-query":
+        command = PROJECT_ID_COMMAND.rstrip() + " -Query\n"
     if experiment == "project-undo-manager":
         command = PROJECT_ID_COMMAND
     if experiment == "project-undo-store-provider":
@@ -548,11 +561,11 @@ def run(stage_value, pwsh_value, output_value=None, *, experiment="reference-map
     if experiment == "sdk-address":
         command = SDK_ADDRESS_COMMAND
     raw = bounded_child(sandbox_command(pwsh, command), env)
-    if experiment == "group-availability":
-        # This fixed report has fewer than 24 containers. Count opening
-        # delimiters even inside strings to bound nesting before decoding.
+    if group:
+        # Count opening delimiters even inside strings before decoding.
         output = raw[1]
-        if len(output) > 16384 or output.count(b"{") + output.count(b"[") > 24:
+        containers = 96 if experiment == "group-query" else 24
+        if len(output) > 16384 or output.count(b"{") + output.count(b"[") > containers:
             raise ProbeError("DCAPROBE_OUTPUT_LIMIT")
     if experiment == "sdk-address":
         output = raw[1]
@@ -568,6 +581,7 @@ def run(stage_value, pwsh_value, output_value=None, *, experiment="reference-map
             or report["schema_version"] != 1 or report.get("operation") != {
                 "sdk-address": "static_dca_sdk_address",
                 "group-availability": "static_dca_group_availability",
+                "group-query": "static_dca_group_query",
                 "reference-map": "static_candidate_contract_map",
                 "member-map": "static_candidate_member_map",
                 "entrypoint-map": "static_dca_entrypoint_map",
@@ -597,8 +611,8 @@ def run(stage_value, pwsh_value, output_value=None, *, experiment="reference-map
         raise ProbeError("DCAPROBE_REPORT_PINS")
     if experiment == "sdk-address":
         check_sdk_address(report)
-    if experiment == "group-availability":
-        check_group_availability(report)
+    if group:
+        check_group_availability(report, query=experiment == "group-query")
     if experiment in ("project-construction", "project-services", "project-providers", "project-constructors") and observed[3].get("identity") != OBJECT_MODEL_IDENTITY:
         raise ProbeError("DCAPROBE_REPORT_IDENTITY")
     if experiment == "project-id" and observed[0].get("identity") != PROJECT_ID_IDENTITY:

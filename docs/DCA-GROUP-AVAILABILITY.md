@@ -2,8 +2,8 @@
 
 [Task-201](../tasks/Task-201.md) identifies a possible way for
 [Task-013](../tasks/Task-013.md) to observe a connection request before
-a user executes any command. All relationships below come from one
-static inspection. Menu display, command routing, SDK callbacks and
+a user executes any command. The original relationships below come
+from static inspection. Original menu display, routing, SDK callbacks and
 denial on Windows remain untested by this experiment.
 
 ## Pinned input and method
@@ -75,6 +75,70 @@ availability cache is already true, or the SDK device reports
 `HasIndividualAddress` as false. This analysis covers selected calls and
 branches only. The effects of callees, other handlers and event timing
 remain open.
+
+## Direct effects of the selected query
+
+[Task-205](../tasks/Task-205.md) extends the same experiment for
+`CmdSwitchGroup_CanExecute` only. Use another fresh stage with the
+same restrictions and input as above.
+
+```sh
+python3 -IB experiments/dca-metadata/run_probe.py --experiment group-query \
+  --stage "$PRIVATE_STAGE" --pwsh "$PWSH" --output "$PRIVATE_STAGE/observation.json"
+```
+
+This profile allows up to 96 opening containers within the same 16,384
+byte limit. The wrapper checks the original map, operation and the
+SHA-256 of the complete additional observation, serialized as sorted,
+compact Python JSON with ASCII escaping and finite numbers only.
+The accepted digest is
+`45150ebebd5dd3a4622a8174af640e4a66f61c62ff850fc26bb410adb3210cd0`.
+The original profile still accepts only its original report.
+
+The view (`0200003E`) declares a public static read-only command field
+(`0400015B`). Its type `Dali.DcaApp.Command` (`02000030`) also owns
+`RegisterBindings`. Its direct base reference is
+`System.Windows.Input.RoutedUICommand` in `PresentationCore` 4.0.0.0,
+neutral culture, public key token `31bf3856ad364e35`. The selected type
+declares neither `CanExecute` nor `Execute`, has no MethodImpl rows and
+lists no direct `ICommand` implementation. No base call, inherited
+behavior or actual WPF route was observed.
+
+The table gives decimal byte offsets within each body. Tokens remain
+hexadecimal. All three method bodies contain zero exception regions.
+
+| Method | Direct calls in order | Direct field access |
+|---|---|---|
+| Handler `0600035F`, 46 bytes | 1 DataContext getter, 17 busy getter, 25 availability getter, 33 CanExecute setter, 40 Handled setter | None |
+| Busy getter `06000139`, 7 bytes | None | 1 read `0400008D` |
+| Availability getter `06000131`, 64 bytes | 15 HasIndividualAddress getter, 28 Project getter, 33 Root getter, 44 IsConnectionAvailable (`0A00016F`) | 1 read cache `0400008F`, 10 read device `04000087`, 23 read context `0400008B`, 39 read device again, 52 write cache, 58 read cache |
+
+The getter can update the availability cache and the handler can alter
+event arguments. Neither the selected SDK call nor its caller is
+covered by a local exception region. No direct execution call appears
+in these three inventories. A failed call might still be transformed
+by a callee or an outer handler. The absence of a local catch cannot
+prove a denial reaches the observer.
+
+The [earlier SDK inventory](../tasks/Task-013.md) for
+`Knx.Ets.Sdk.dll` (6,979,024 bytes, SHA-256
+`7d28a8d549dd25b08fe798b8e0ee072eb5d5916713808f7ceffa1c35eaf7d989`)
+agrees in two independently selected reports. SDK
+`Root.IsConnectionAvailable` (`060002AF`) takes a project `Device`.
+Its body contains two host contract getter references (`0600015A`),
+a typed object getter (`06001159`) and the Boolean
+`IHostContext.IsConnectionAvailable` (`06000182`) taking an object-model
+`Project.IDevice`. That body also has zero exception regions.
+These tokens are local to the SDK. The SDK host boundary receives a
+different argument type from the public SDK wrapper.
+
+For a future isolated observation, use only the existing bound command
+and target. Identify the actual handler during the callback and test
+the offline failure independently of the return value. A busy manager,
+a true cache, an absent capability, an ambiguous binding, or missing
+attribution leaves the observation inconclusive. Do not set the cache,
+supply a new address, invoke a command or grant a connection to make
+the callback happen.
 
 ## Consequences for an isolated test
 

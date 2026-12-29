@@ -4,7 +4,8 @@
 [CmdletBinding()]
 param(
  [Parameter(Mandatory)][string] $InputPath,
- [Parameter(Mandatory)][string] $InputSha256
+ [Parameter(Mandatory)][string] $InputSha256,
+ [switch] $Query
 )
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
@@ -17,7 +18,11 @@ try {
    'System.Linq', 'System.Reflection.Primitives', 'System.Reflection.Emit.ILGeneration'
   ) -TypeDefinition ([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'GroupAvailabilityMetadata.cs')))
  }
- [Task201.GroupAvailabilityMetadata]::Read($InputPath,$InputSha256)
+ if ($Query) {
+  [Task201.GroupAvailabilityMetadata]::ReadQuery($InputPath,$InputSha256)
+ } else {
+  [Task201.GroupAvailabilityMetadata]::Read($InputPath,$InputSha256)
+ }
 } catch {
  $code='DCAGROUP_IO_OR_METADATA'
  if ($_.Exception.ToString() -match 'DCAGROUP_[A-Z_]+') { $code=$Matches[0] }
