@@ -85,6 +85,19 @@ The packaging process includes signing. The available pre-upgrade review
 and owner report do not independently bind the running image to the export.
 Do not infer either byte identity or a failed installation from this difference.
 
+On 2026-12-29 the installed macOS service file matched the upgrade receipt's
+new executable hash. Both the installed file and the archived export passed
+`codesign --verify --strict`. Read-only comparison using `otool -l` found
+the same Mach-O UUID, names, offsets and sizes for all 17 sections and
+matching SHA-256 values for the 14 file-backed sections. This comparison
+excludes other file regions. It cannot identify the process running on
+Nov 8. Neither executable was launched.
+
+The historical plan was single-use. A new operation requires a fresh,
+independently approved plan and its own protected journal. Preserve the
+original journal. The existing recovery helper is limited to unused stores
+after failed startup and cannot renew a consumed approval.
+
 Private records below live under `private/evidence/`. Their SHA-256 pins
 distinguish the raw plan file from the validated plan digest
 `218597ef337c7001d8d7469434d1eb02f5d894860104fce40b17507cc7d3c165`.
@@ -165,6 +178,9 @@ execution capability.
 Private review directory `task022-poc-b-20261229/` contains the following
 logs. Run `python3 -B private/evidence/task022-poc-b-20261229/review_sources.py`
 for the independent source and route comparison with the private archive.
+The installed-file comparison used
+`python3 -B private/evidence/task022-poc-b-20261229/compare_installed.py`
+on the development Mac.
 The first local compile failed because the SHA-256 output lacked a lower-hex
 formatter. The corrected test formats each byte explicitly.
 
@@ -174,6 +190,8 @@ formatter. The corrected test formats each byte explicitly.
 | `editor-retest.log` | `535b7cbf819e5adcb53fed2e7ece7ca5ea2e9f8af6020f42aea221a415e6e207` |
 | `review_sources.py` | `2d2e27c284313a9502490974638b2ecfb2733c3bb469aed2322a00b50d7ce22c` |
 | `provenance.log` | `2d0ce88cc5b33fe8963c8c6ae5061f1bd948dce24db8165f4153109a2e3b086f` |
+| `compare_installed.py` | `4120fcc7354b8a807ebcabddd2069d8ba1bcb3be5d11e4c94f961db510a1d6cc` |
+| `installed-comparison.log` | `744e695e87b4b73100664a282d88fc17664ee346e559f514da64c0518ad756b9` |
 
 ## Result, review and next decision
 
