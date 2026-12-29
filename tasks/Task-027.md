@@ -743,3 +743,10 @@ without the archive. The receipt passed and ten changed cases failed.
 | `inspect_function_route.py` | `52e5227e612943777be4818d5567474a09e6f18b70e031424279719a32deb574` |
 | `historical_function_route.json` | `1e061f677ef07ecac40ae395c61b7bc4e08af32990021b29d7056239ceed6bd3` |
 | `verify_function_route.py` | `4b3a833d595c0451d71a728870f66ff2ed95a0c7a74ff98cdfec67cd18bd8096` |
+
+### Passive receiver pin · 2026-12-29
+
+[Task-173](Task-173.md#technical-acceptance--2026-12-29) supplies
+local fork `7c444cb48a1960e967adb744180db5b35d0ea2ee` for passive
+observation only. No physical observation ran. The execution fork and
+plan digest are unchanged.
