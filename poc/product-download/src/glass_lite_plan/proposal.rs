@@ -26,6 +26,8 @@ pub struct ProposalScope {
 pub struct DownloadProposal {
     record: String,
     digest: String,
+    gateway: SocketAddrV4,
+    address: IndividualAddress,
     effects: [u8; 32],
     recovery: [u8; 32],
     expires_at_utc_seconds: u64,
@@ -129,6 +131,8 @@ impl Reviewed<'_> {
         );
         Ok(DownloadProposal {
             digest: sha256(record.as_bytes()),
+            gateway: scope.gateway,
+            address: IndividualAddress::from_raw(self.0.target.address),
             effects: scope.effects_record_sha256,
             recovery: scope.recovery_record_sha256,
             expires_at_utc_seconds: scope.expires_at_utc_seconds,
@@ -185,6 +189,12 @@ impl DownloadProposal {
             effects,
             recovery,
         })
+    }
+
+    /// The direct path and target already covered by the proposal digest.
+    /// These values require fresh, independent qualification before use.
+    pub fn route(&self) -> (SocketAddrV4, IndividualAddress) {
+        (self.gateway, self.address)
     }
 
     pub fn expires_at_utc_seconds(&self) -> u64 {

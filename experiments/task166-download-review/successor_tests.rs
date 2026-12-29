@@ -19,9 +19,13 @@ struct SuccessorFixture {
     config: Vec<u8>,
     assertion: Vec<u8>,
     property_response: Vec<u8>,
+    prior_files: std::collections::BTreeMap<std::ffi::OsString, Vec<u8>>,
 }
 impl SuccessorFixture {
     fn new() -> Self {
+        Self::on_route(replacement_scope().gateway)
+    }
+    fn on_route(gateway: std::net::SocketAddrV4) -> Self {
         let directory = private_journal_directory();
         let parent = std::fs::File::open(directory.path()).unwrap();
         let (config, mut authenticator) = enrollment_fixture();
@@ -32,7 +36,19 @@ impl SuccessorFixture {
             .open(directory.path().join("config.json"))
             .unwrap();
         std::io::Write::write_all(&mut file, &config).unwrap();
-        let plan = ConfiguredPlan::new(input()).unwrap();
+        let mut selected = input();
+        selected.route.gateway = gateway.to_string();
+        selected.route.bus_path = "knxnetip-udp".into();
+        selected.route.target = "1.1.1".into();
+        selected.expires_at_utc_seconds = 150;
+        let plan = ConfiguredPlan::new(selected).unwrap();
+        let mut source = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(directory.path().join("write-plan.json"))
+            .unwrap();
+        std::io::Write::write_all(&mut source, plan.summary().as_bytes()).unwrap();
         let mut verifier = RootPasskeyVerifier::from_record(&config).unwrap();
         let response = sign(&mut authenticator, verifier.begin(&plan, 90).unwrap());
         verifier
@@ -49,11 +65,12 @@ impl SuccessorFixture {
             std::fs::create_dir(&path).unwrap();
             std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700)).unwrap();
         }
-        std::fs::write(
-            directory.path().join("execution/sentinel"),
-            b"spent property evidence",
-        )
-        .unwrap();
+        let execution = directory.path().join("execution");
+        let mut grant = [0; 16];
+        grant.copy_from_slice(&Sha256::digest(&response)[..16]);
+        crate::guard::synthetic_restored_property(&execution, plan.summary(), grant);
+        let prior_files = Self::history(&execution);
+        assert_eq!(prior_files.len(), 6);
         let pins = Pins {
             property_plan: plan.digest(),
             assertion: Sha256::digest(&assertion).into(),
@@ -66,7 +83,19 @@ impl SuccessorFixture {
             config,
             assertion,
             property_response: response,
+            prior_files,
         }
+    }
+    fn history(
+        directory: &std::path::Path,
+    ) -> std::collections::BTreeMap<std::ffi::OsString, Vec<u8>> {
+        std::fs::read_dir(directory)
+            .unwrap()
+            .map(|entry| {
+                let entry = entry.unwrap();
+                (entry.file_name(), std::fs::read(entry.path()).unwrap())
+            })
+            .collect()
     }
     fn unchanged(&self) {
         let read = |name| std::fs::read(self.directory.path().join(name)).unwrap();
@@ -76,7 +105,7 @@ impl SuccessorFixture {
             "predecessor changed"
         );
         assert!(
-            read("execution/sentinel") == b"spent property evidence",
+            Self::history(&self.directory.path().join("execution")) == self.prior_files,
             "journal changed"
         );
     }
@@ -112,7 +141,11 @@ fn successor_carries_public_credential_and_holds_lock_until_journal_drop() {
         .path()
         .join("replacement-execution/replacement-assertion.json");
     let record: serde_json::Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
-    assert_eq!(record["schema"], 1);
+    assert_eq!(record["schema"], 2);
+    assert_eq!(
+        record["property_history_sha256"].as_array().unwrap().len(),
+        32
+    );
     assert!(record["predecessor_sha256"] == serde_json::json!(fixture.pins.assertion));
     let replacement = &record["replacement_assertion"];
     assert_eq!(replacement["schema"], 2);
@@ -279,4 +312,163 @@ fn successor_interrupted_reservation_is_retained_and_cannot_be_reopened() {
         "reservation changed"
     );
     fixture.unchanged();
+}
+
+#[test]
+fn successor_requires_restoration_cleanup_and_no_unresolved_route() {
+    let proposal = replacement(3);
+    for suffix in [
+        "intent",
+        "consumed-grant",
+        "desired-readback",
+        "restore-intent",
+        "complete",
+        "cleanup",
+        "unresolved-route",
+    ] {
+        let fixture = SuccessorFixture::new();
+        let directory = fixture.directory.path().join("execution");
+        if suffix == "unresolved-route" {
+            std::fs::write(directory.join("old-unresolved-route.json"), b"pending").unwrap();
+        } else {
+            let key = fixture
+                .prior_files
+                .keys()
+                .find(|key| {
+                    key.to_string_lossy().split_once('-').unwrap().1 == format!("{suffix}.json")
+                })
+                .unwrap();
+            std::fs::rename(
+                directory.join(key),
+                fixture.directory.path().join("missing"),
+            )
+            .unwrap();
+        }
+        assert!(
+            Successor::synthetic(&fixture.parent, fixture.pins, test_review(&proposal), 100)
+                .is_err(),
+            "accepted incomplete property history for {suffix}"
+        );
+    }
+}
+
+#[test]
+fn successor_rejects_broken_evidence_even_with_all_six_names() {
+    let proposal = replacement(3);
+    for case in 0..13 {
+        let fixture = SuccessorFixture::new();
+        let base = fixture.directory.path();
+        let suffix = match case {
+            0..=2 => "intent",
+            3 => "consumed-grant",
+            _ => "cleanup",
+        };
+        let file = fixture
+            .prior_files
+            .keys()
+            .find(|key| {
+                key.to_string_lossy().split_once('-').unwrap().1 == format!("{suffix}.json")
+            })
+            .unwrap();
+        let path = base.join("execution").join(file);
+        let mut record: serde_json::Value =
+            serde_json::from_slice(&fixture.prior_files[file]).unwrap();
+        match case {
+            0 => record["approval_id"] = serde_json::to_value([0u8; 16]).unwrap(),
+            1 => record["plan"]["purpose"] = "changed".into(),
+            2 => record["consumed_at_utc_seconds"] = 90.into(),
+            3 => record = "changed".into(),
+            4 => record["state"] = "RESTORED_VERIFIED".into(),
+            5 => record["at_utc_seconds"] = 94.into(),
+            6 => record["at_utc_seconds"] = 101.into(),
+            7 => record["plan_digest"] = serde_json::to_value([0u8; 32]).unwrap(),
+            8 => std::fs::hard_link(&path, base.join("alias")).unwrap(),
+            9 => {
+                std::fs::rename(&path, base.join("outside")).unwrap();
+                std::os::unix::fs::symlink(base.join("outside"), &path).unwrap();
+            }
+            10 => std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o666)).unwrap(),
+            11 => std::fs::write(&path, vec![b'x'; 16385]).unwrap(),
+            _ => {
+                let changed =
+                    serde_json::to_string(&record)
+                        .unwrap()
+                        .replacen('{', "{\"schema\":1,", 1);
+                std::fs::write(&path, changed).unwrap();
+            }
+        }
+        if case < 8 {
+            std::fs::write(&path, serde_json::to_vec(&record).unwrap()).unwrap();
+        }
+        assert!(
+            Successor::synthetic(&fixture.parent, fixture.pins, test_review(&proposal), 100)
+                .is_err(),
+            "accepted damaged property history case {case}"
+        );
+    }
+    let other = SuccessorFixture::on_route("192.0.2.14:3671".parse().unwrap());
+    assert!(Successor::synthetic(&other.parent, other.pins, test_review(&proposal), 100).is_err());
+}
+
+#[test]
+fn successor_detects_changed_valid_history_during_confirmation() {
+    let plan = replacement_plan(3);
+    let reviewed = plan.review(plan.digest()).unwrap();
+    let before = replacement_start();
+    let scope = replacement_scope();
+    let proposal = reviewed.propose_replacement(scope, &before, 100).unwrap();
+    let mut fixture = SuccessorFixture::new();
+    let (pending, challenge) =
+        Successor::synthetic(&fixture.parent, fixture.pins, test_review(&proposal), 100).unwrap();
+    let response = sign(&mut fixture.authenticator, challenge);
+    let key = fixture
+        .prior_files
+        .keys()
+        .find(|k| k.to_string_lossy().ends_with("-cleanup.json"))
+        .unwrap();
+    let mut changed: serde_json::Value = serde_json::from_slice(&fixture.prior_files[key]).unwrap();
+    changed["at_utc_seconds"] = 97.into();
+    std::fs::write(
+        fixture.directory.path().join("execution").join(key),
+        serde_json::to_vec(&changed).unwrap(),
+    )
+    .unwrap();
+    assert!(
+        pending
+            .finish(&response, &reviewed, scope, &before, 101)
+            .is_err()
+    );
+    assert_eq!(
+        std::fs::read_dir(fixture.directory.path().join("replacement-execution"))
+            .unwrap()
+            .count(),
+        0
+    );
+}
+
+#[test]
+fn private_history_accepts_legacy_umask_and_restoration_after_start_expiry() {
+    let fixture = SuccessorFixture::new();
+    let directory = fixture.directory.path().join("execution");
+    for (key, bytes) in &fixture.prior_files {
+        let path = directory.join(key);
+        if key.to_string_lossy().ends_with("-cleanup.json") {
+            let mut record: serde_json::Value = serde_json::from_slice(bytes).unwrap();
+            record["at_utc_seconds"] = 155.into();
+            std::fs::write(&path, serde_json::to_vec(&record).unwrap()).unwrap();
+        }
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+    }
+    let plan = replacement_plan(3);
+    let reviewed = plan.review(plan.digest()).unwrap();
+    let scope = ProposalScope {
+        expires_at_utc_seconds: 220,
+        ..replacement_scope()
+    };
+    let proposal = reviewed
+        .propose_replacement(scope, &replacement_start(), 160)
+        .unwrap();
+    assert!(
+        Successor::synthetic(&fixture.parent, fixture.pins, test_review(&proposal), 160).is_ok()
+    );
 }

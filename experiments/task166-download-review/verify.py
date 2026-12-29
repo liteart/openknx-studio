@@ -16,6 +16,14 @@ PRODUCT = ROOT / "poc/product-download"
 LOCK = "68dfbcf5abfb4f8d3a751102e68bdc5aa96605bc50e82e48bc4feb6837eee2e0"
 
 
+# git show de571a6a582c87a0af8386c7431968037e8d1ba5:experiments/task020-guard/<name>
+PROPERTY_SOURCES = {
+    "guard.rs": "9207a71a8a490b7155f44999ebd947439744bec401573005390bbd9f6744f4e4",
+    "dispatcher.rs": "44f3ebc689741e0899d9211c598c846883b636321471cfa618ab87965b65a160",
+    "dispatcher_tests.rs": "8bdd0d7f0f693c0416ef57e6f1e29fc1f31e2aca7617fa17e4b23b088c467b01",
+}
+
+
 def pinned_packages(path):
     return {(p["name"], p["version"], p.get("source"), p.get("checksum"))
             for p in tomllib.loads(path.read_text())["package"]}
@@ -48,6 +56,25 @@ def run(connected=False):
                 raise ValueError("Invalid guard source")
             shutil.copyfile(path, guard / path.name)
         broker = base / BROKER.relative_to(ROOT)
+        # Keep the current plan types and the optional archived test writer
+        # in separate modules. Never compile this fixture into the service.
+        fixture = broker / "src/guard"
+        fixture.mkdir()
+        archived = os.environ.get("TASK027_PROPERTY_SOURCE")
+        for name, expected in PROPERTY_SOURCES.items():
+            path = Path(archived or guard) / name
+            if path.is_symlink() or not path.is_file() or path.stat().st_size > 128 * 1024:
+                raise ValueError("Invalid property writer source")
+            data = path.read_bytes()
+            if archived and hashlib.sha256(data).hexdigest() != expected:
+                raise ValueError("Unexpected Task-153 property writer")
+            (fixture / name).write_bytes(data)
+        shutil.copyfile(HERE / "property_fixture.rs", fixture / "property_fixture.rs")
+        with (fixture / "guard.rs").open("a") as source:
+            source.write('\n#[cfg(test)] include!("property_fixture.rs");\n')
+        with (broker / "src/lib.rs").open("a") as source:
+            source.write('\n#[cfg(test)] #[allow(dead_code)] #[path="guard/guard.rs"] mod guard;\n')
+
         with (broker / "Cargo.toml").open("a") as manifest:
             manifest.write('\n[dependencies.knx-selected-product-parser]\n'
                            'path = "../../poc/product-download"\n'
@@ -63,7 +90,7 @@ def run(connected=False):
             shutil.copyfile(HERE / source, verifier / source)
         journal = verifier / "replacement"
         journal.mkdir()
-        for source in ("step_journal.rs", "step_journal_tests.rs", "successor.rs", "successor_tests.rs"):
+        for source in ("step_journal.rs", "step_journal_tests.rs", "successor.rs", "successor_tests.rs", "property_history.rs"):
             shutil.copyfile(HERE / source, journal / source)
         with (broker / "src/root_passkey.rs").open("a") as source:
             source.write("\n#[allow(dead_code)]\npub(crate) mod replacement;\n")

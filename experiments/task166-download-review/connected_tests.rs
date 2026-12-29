@@ -84,7 +84,7 @@ fn connected_peer_runs_only_on_loopback() {
             .as_secs();
         scope.expires_at_utc_seconds = now + 90;
         let proposal = reviewed.propose_replacement(scope, &before, now).unwrap();
-        let mut fixture = SuccessorFixture::new();
+        let mut fixture = SuccessorFixture::on_route(scope.gateway);
         let (pending, challenge) =
             Successor::synthetic(&fixture.parent, fixture.pins, test_review(&proposal), now)
                 .unwrap();

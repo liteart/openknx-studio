@@ -14,6 +14,9 @@ use serde::Deserialize;
 use std::{fs::File, io::Write, os::unix::fs::MetadataExt};
 use webauthn_rs::prelude::Passkey;
 
+#[path = "property_history.rs"]
+mod property_history;
+
 const REJECT: Error = Error::ProtectedLedgerUnavailable;
 const NEXT: &str = "replacement-execution";
 const RECEIPT: &str = "replacement-assertion.json";
@@ -81,7 +84,12 @@ fn snapshot(parent: &File, name: &str) -> Result<Vec<u8>, Error> {
     }
 }
 
-fn load(parent: &File, pins: Pins, now: u64) -> Result<RootPasskeyVerifier, Error> {
+fn load(
+    parent: &File,
+    pins: Pins,
+    review: &OperatorReview<'_>,
+    now: u64,
+) -> Result<(RootPasskeyVerifier, [u8; 32]), Error> {
     macos_config::ensure_no_activation_fence(parent).map_err(|_| REJECT)?;
     let bytes = snapshot(parent, "verified-assertion.json")?;
     if pins.property_plan == [0; 32]
@@ -107,15 +115,16 @@ fn load(parent: &File, pins: Pins, now: u64) -> Result<RootPasskeyVerifier, Erro
         return Err(REJECT);
     }
     // Keep the updated counter and backup state, never a pending challenge.
+    let history = property_history::checked_history(parent, &spent, review, now)?;
     verifier.credential = spent.credential;
-    Ok(verifier)
+    Ok((verifier, history))
 }
 
-fn fresh(parent: &File) -> Result<File, Error> {
+fn private_directory(parent: &File, name: &str) -> Result<File, Error> {
     let dir = File::from(
         openat(
             parent,
-            NEXT,
+            name,
             OFlag::O_DIRECTORY | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC | OFlag::O_RDONLY,
             Mode::empty(),
         )
@@ -126,6 +135,11 @@ fn fresh(parent: &File) -> Result<File, Error> {
         return Err(REJECT);
     }
     macos_config::no_granting_acl(&dir).map_err(|_| REJECT)?;
+    Ok(dir)
+}
+
+fn fresh(parent: &File) -> Result<File, Error> {
+    let dir = private_directory(parent, NEXT)?;
     let mut entries = rustix::fs::Dir::read_from(&dir).map_err(|_| REJECT)?;
     while let Some(entry) = entries.read() {
         if !matches!(
@@ -141,6 +155,7 @@ fn fresh(parent: &File) -> Result<File, Error> {
 pub(crate) struct Successor<'a> {
     parent: File,
     directory: File,
+    history: [u8; 32],
     lock: File,
     verifier: RootPasskeyVerifier,
     review: OperatorReview<'a>,
@@ -188,12 +203,13 @@ impl<'a> Successor<'a> {
     ) -> Result<(Self, RequestChallengeResponse), Error> {
         let lock = enrollment_store::exclusive_store_lock(&parent).map_err(|_| REJECT)?;
         let directory = fresh(&parent)?;
-        let mut verifier = load(&parent, pins, now)?;
+        let (mut verifier, history) = load(&parent, pins, &review, now)?;
         let challenge = verifier.begin_replacement(review.proposal(), now)?;
         Ok((
             Self {
                 parent,
                 directory,
+                history,
                 lock,
                 verifier,
                 review,
@@ -254,7 +270,11 @@ impl<'a> Successor<'a> {
             .store_replacement(proposal, response, now, |record| {
                 use assertion_store::Error as Store;
                 // Check again under the same lock after the operator interaction.
-                load(&self.parent, self.pins, now).map_err(|_| Store::ConfigurationChanged)?;
+                let (_, history) = load(&self.parent, self.pins, &self.review, now)
+                    .map_err(|_| Store::ConfigurationChanged)?;
+                if history != self.history {
+                    return Err(Store::ConfigurationChanged);
+                }
                 let current = fresh(&self.parent).map_err(|_| Store::Unavailable)?;
                 let old = self.directory.metadata().map_err(|_| Store::Io)?;
                 let new = current.metadata().map_err(|_| Store::Io)?;
@@ -265,11 +285,13 @@ impl<'a> Successor<'a> {
                 struct Receipt<'r> {
                     schema: u8,
                     predecessor_sha256: [u8; 32],
+                    property_history_sha256: [u8; 32],
                     replacement_assertion: &'r super::VerifiedAssertionRecord<'r>,
                 }
                 let bytes = serde_json::to_vec(&Receipt {
-                    schema: 1,
+                    schema: 2,
                     predecessor_sha256: self.pins.assertion,
+                    property_history_sha256: history,
                     replacement_assertion: record,
                 })
                 .map_err(|_| Store::RecordRejected)?;
