@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Task ID | Task-163 |
-| Status | In review |
+| Status | Done |
 | Stage | PoC protocol codec |
 | Component | knust-fork / classic memory services |
 | Dependencies | Task-016, Task-019, Task-151; related: Task-021, Task-160, Task-162 |
@@ -31,6 +31,28 @@ is included.
 
 ## Completion record
 
+### Technical acceptance — 2026-12-29
+
+The seven long-block tests and six memory regressions passed again.
+The vectors exercise counts 1, 12, 13, 52 and 63, invalid sizes,
+wrapping address ranges and exact reply matching. The implementation
+diff is confined to protocol types and exports. Standard constructors
+still reject counts above 12 and no dispatch path was added.
+
+The following checks passed on macOS arm64 with Rust 1.99.1 at local fork
+`bc8133e9912ea31bfabf5921fd3dd43cf9c51f55`, an ancestor of Task-021 revision
+`4cc15e1af93f5570fafc57676520f0441895b349`. The private log is
+`private/evidence/open-tasks-20261229/163.log`. The fork package was rebuilt in a private target directory. No device was contacted.
+
+```sh
+cargo test --locked --offline --no-default-features --test test_classic_long_memory
+cargo test --locked --offline --no-default-features --lib protocol::memory
+cargo clippy --locked --offline --no-default-features --lib --test test_classic_long_memory -- -D warnings
+cargo fmt --all -- --check
+```
+
+### Earlier evidence
+
 The explicit classic long-memory codecs are committed in local unpublished
 fork `bc8133e9912ea31bfabf5921fd3dd43cf9c51f55`, based on
 `f9441237b878b48c4423076044c50a80ec0f4202`. Existing standard constructors
@@ -42,5 +64,5 @@ specification. Exact commands and evidence are in
 `TASK163-CLASSIC-LONG-MEMORY.md` at the fork commit.
 
 Windows, hardware, route qualification, long-frame session dispatch and the
-full download remain NOT RUN. Final acceptance is in review; the fork is not
-published.
+full download remain NOT RUN. The fork remains
+unpublished.
