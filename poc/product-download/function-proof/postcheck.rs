@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 mod acquire;
 mod evidence;
+mod writer;
 
 use evidence::{
     Check, Refused, digest, directory, hash, read_private, record, reserve, snapshot, wall,
@@ -76,6 +77,8 @@ struct Input {
     direct_line_confirmed: bool,
     plan_sha256: String,
     #[serde(default, deserialize_with = "present")]
+    proposal_sha256: Option<String>,
+    #[serde(default, deserialize_with = "present")]
     download_receipt_sha256: Option<String>,
     #[serde(default, deserialize_with = "present")]
     before_image_sha256: Option<String>,
@@ -98,9 +101,19 @@ impl Input {
             value.exclusive_commissioning_confirmed,
             value.download_receipt_sha256.as_deref(),
             value.before_image_sha256.as_deref(),
+            value.proposal_sha256.as_deref(),
         ) {
-            (ReadbackStage::After, 1, Some(true), None, Some(receipt), None) => receipt,
-            (ReadbackStage::Before, 2, None, Some(true), None, Some(image)) => image,
+            // Only an observed local rehearsal can currently produce this
+            // journal. Do not accept it as retirement on a physical path.
+            (ReadbackStage::After, 3, Some(true), None, Some(receipt), None, Some(proposal))
+                if *ip == std::net::Ipv4Addr::LOCALHOST
+                    && digest(proposal)
+                    && proposal != value.plan_sha256
+                    && proposal != receipt =>
+            {
+                receipt
+            }
+            (ReadbackStage::Before, 2, None, Some(true), None, Some(image), None) => image,
             _ => return Err(Refused),
         };
         if value.secure_required
@@ -216,9 +229,22 @@ fn run(args: &[OsString]) -> Check<Outcome> {
     let product = archive(&parent)?;
     let (plan, target) = input.compile(&product, &cancel)?;
     let reviewed = plan.review(&input.plan_sha256).map_err(|_| Refused)?;
+    let writer = match stage {
+        ReadbackStage::Before => None,
+        ReadbackStage::After => Some(writer::verify(
+            &parent,
+            &input,
+            &reviewed,
+            target,
+            first.as_secs(),
+        )?),
+    };
     let stable = || {
         snapshot(&parent).is_ok_and(|data| data == bytes)
             && archive(&parent).is_ok_and(|data| data == product)
+            && writer
+                .as_ref()
+                .is_none_or(|verified| verified.stable(&parent))
     };
     if !contact {
         let now = wall()?;
@@ -254,7 +280,12 @@ fn run(args: &[OsString]) -> Check<Outcome> {
         }
         ReadbackStage::After => {
             scope["purpose"] = json!("sectional_after");
+            let verified = writer.as_ref().ok_or(Refused)?;
             scope["download_receipt_sha256"] = json!(input.download_receipt_sha256);
+            scope["proposal_sha256"] = json!(input.proposal_sha256);
+            scope["assertion_sha256"] = json!(verified.assertion);
+            scope["writer_image_sha256"] = json!(verified.image);
+            scope["writer_kind"] = json!("device_rehearsal_terminal.v1");
         }
     }
     let intent = record(
@@ -295,7 +326,12 @@ fn run(args: &[OsString]) -> Check<Outcome> {
         && !cancelled
         && timely
         && match stage {
-            ReadbackStage::After => matches_plan(&result, &input.plan_sha256),
+            ReadbackStage::After => {
+                matches_plan(&result, &input.plan_sha256)
+                    && writer
+                        .as_ref()
+                        .is_some_and(|prior| result["observed_image_sha256"] == prior.image)
+            }
             ReadbackStage::Before => reproduced_before(&result, &input),
         };
     result["event"] = json!("terminal");
@@ -313,7 +349,18 @@ fn run(args: &[OsString]) -> Check<Outcome> {
     result["physical_success"] = json!(false);
     result["download_verified"] = json!(false);
     let complete = record(&parent, &mut report, &intent, result)?;
-    if !verified {
+    let filed_unchanged = stable();
+    // Signal handlers use this current-thread runtime. Poll them again
+    // after synchronous filing and descriptor checks, before release.
+    rt.block_on(tokio::task::yield_now());
+    if !verified
+        || !filed_unchanged
+        || Instant::now() >= deadline
+        || !wall().is_ok_and(|now| {
+            finished.is_some_and(|end| now >= end) && now.as_secs() < input.expires_at_utc_seconds
+        })
+        || cancel.load(Ordering::Acquire)
+    {
         return Err(Refused);
     }
     Ok(match stage {
@@ -351,10 +398,10 @@ fn main() {
 mod tests {
     use super::*;
     fn valid() -> Value {
-        json!({"schema":1,"gateway":"127.0.0.1:3671","individual":[1,1,1],"group":[1,2,3],
+        json!({"schema":3,"gateway":"127.0.0.1:3671","individual":[1,1,1],"group":[1,2,3],
         "serial":[0,131,1,2,3,4],"mask":1797,"application":[0,131,0,144,19],
         "secure_required":false,"writer_retired":true,"direct_line_confirmed":true,
-        "plan_sha256":"a".repeat(64),"download_receipt_sha256":"b".repeat(64),"expires_at_utc_seconds":500})
+        "plan_sha256":"a".repeat(64),"download_receipt_sha256":"b".repeat(64),"proposal_sha256":"d".repeat(64),"expires_at_utc_seconds":500})
     }
     fn parse(value: Value) -> Check<Input> {
         let bytes = serde_json::to_vec(&value).unwrap();
@@ -376,6 +423,13 @@ mod tests {
         let dup = valid().to_string().replacen('{', "{\"schema\":1,", 1);
         assert!(Input::parse(dup.as_bytes(), &hash(dup.as_bytes()), ReadbackStage::After).is_err());
         for (key, v) in [
+            ("schema", json!(1)),
+            ("proposal_sha256", Value::Null),
+            ("proposal_sha256", json!("b".repeat(64))),
+            ("proposal_sha256", json!("a".repeat(64))),
+            ("proposal_sha256", json!("0".repeat(64))),
+            ("gateway", json!("127.0.0.2:3671")),
+            ("gateway", json!("10.18.0.2:3671")),
             ("gateway", json!("8.8.8.8:3671")),
             ("gateway", json!("127.0.0.1:0")),
             ("secure_required", json!(true)),
@@ -414,6 +468,7 @@ mod tests {
         assert!(parse_before(&input).is_err());
         let map = input.as_object_mut().unwrap();
         map.remove("download_receipt_sha256");
+        map.remove("proposal_sha256");
         map.remove("writer_retired");
         input["schema"] = json!(2);
         input["exclusive_commissioning_confirmed"] = json!(true);
@@ -423,6 +478,7 @@ mod tests {
         for (key, value) in [
             ("schema", json!(1)),
             ("download_receipt_sha256", Value::Null),
+            ("proposal_sha256", json!("d".repeat(64))),
             ("writer_retired", json!(true)),
             ("exclusive_commissioning_confirmed", json!(false)),
             ("secure_required", json!(true)),

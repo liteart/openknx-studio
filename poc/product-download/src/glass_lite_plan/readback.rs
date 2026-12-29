@@ -152,32 +152,15 @@ fn image_hash(spans: &[ReadbackSpan<'_>]) -> String {
         .collect()
 }
 
+fn sparse_spans(planned: &[Vec<u8>; 5]) -> [ReadbackSpan<'_>; 5] {
+    std::array::from_fn(|i| ReadbackSpan {
+        address: SPANS[i].0,
+        data: &planned[i],
+    })
+}
+
 impl Reviewed<'_> {
-    /// Compare all 868 selected bytes and three load states without I/O.
-    /// `Before` and `After` label caller-supplied evidence, not elapsed time.
-    /// No result grants permission or establishes physical device success.
-    pub fn compare_readback(
-        &self,
-        stage: ReadbackStage,
-        observed: &Readback<'_>,
-    ) -> Result<ReadbackComparison, ReadbackError> {
-        if observed.target.validate().is_err() || observed.target != self.0.target {
-            return Err(ReadbackError::Identity);
-        }
-        if observed.load_states.contains(&ReadbackLoadState::Unknown) {
-            return Err(ReadbackError::IncompleteLoadState);
-        }
-        if observed.spans.len() != SPANS.len()
-            || observed
-                .spans
-                .iter()
-                .zip(SPANS)
-                .any(|(span, (address, length))| {
-                    span.address != address || span.data.len() != length
-                })
-        {
-            return Err(ReadbackError::SpanLayout);
-        }
+    fn planned_bytes(&self) -> Result<[Vec<u8>; 5], ReadbackError> {
         // Plan is immutable and normally constructed by build(). Enforce the
         // exact bounded image again rather than accepting a future plan shape.
         if self.0.steps.len() != 54 {
@@ -204,10 +187,42 @@ impl Reviewed<'_> {
         if writes.next().is_some() {
             return Err(ReadbackError::PlanLayout);
         }
-        let planned_spans: [_; 5] = std::array::from_fn(|i| ReadbackSpan {
-            address: SPANS[i].0,
-            data: &planned[i],
-        });
+        Ok(planned)
+    }
+
+    /// Reconstruct the same sparse digest for checking a prior writer
+    /// observation before contacting the target. This performs no I/O.
+    pub fn planned_image_sha256(&self) -> Result<String, ReadbackError> {
+        Ok(image_hash(&sparse_spans(&self.planned_bytes()?)))
+    }
+
+    /// Compare all 868 selected bytes and three load states without I/O.
+    /// `Before` and `After` label caller-supplied evidence, not elapsed time.
+    /// No result grants permission or establishes physical device success.
+    pub fn compare_readback(
+        &self,
+        stage: ReadbackStage,
+        observed: &Readback<'_>,
+    ) -> Result<ReadbackComparison, ReadbackError> {
+        if observed.target.validate().is_err() || observed.target != self.0.target {
+            return Err(ReadbackError::Identity);
+        }
+        if observed.load_states.contains(&ReadbackLoadState::Unknown) {
+            return Err(ReadbackError::IncompleteLoadState);
+        }
+        if observed.spans.len() != SPANS.len()
+            || observed
+                .spans
+                .iter()
+                .zip(SPANS)
+                .any(|(span, (address, length))| {
+                    span.address != address || span.data.len() != length
+                })
+        {
+            return Err(ReadbackError::SpanLayout);
+        }
+        let planned = self.planned_bytes()?;
+        let planned_spans = sparse_spans(&planned);
         let state_mismatch = observed
             .load_states
             .iter()
@@ -296,6 +311,10 @@ mod tests {
                 .unwrap()
         };
         let loaded = [ReadbackLoadState::Loaded; 3];
+        assert_eq!(
+            reviewed.planned_image_sha256().unwrap(),
+            compare(&data, ReadbackStage::After, loaded).observed_image_sha256
+        );
         assert_eq!(
             compare(&data, ReadbackStage::Before, loaded).outcome,
             ReadbackOutcome::AlreadyMatchingBefore

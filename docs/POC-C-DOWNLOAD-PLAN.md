@@ -1115,6 +1115,58 @@ No installed listener or hardware invocation is added here.
 
 ## Independent image readback
 
+### Reader acceptance of a closed writer journal
+
+[Task-189](../tasks/Task-189.md) replaces the former After declaration
+with a pinned transcript. The current producer is the protected
+**local rehearsal**. It can transfer evidence only to a reader using
+the same IPv4 loopback socket. A physical writer requires its own
+qualified producer and an independently trusted reference. A file,
+its name, a receipt hash or a statement of retirement grants no
+authority. The continuous Before command retains schema 2 and needs
+no writer journal.
+
+The rehearsal finishes inside the existing protected journal. Its
+terminal record includes the observed endpoint, plan digest, assertion
+file digest and SHA-256 of every preceding byte including the last LF.
+The digest handed to the reader covers the **entire** closed journal,
+including the terminal LF. Obtain that digest from a trusted source
+after the writer has finished. It cannot be stored in the file it
+identifies. A digest supplied alongside arbitrary replacement bytes
+does not authenticate those bytes. Do not copy the credential or
+assertion to the reader.
+
+Use the exact 108 compact JSON lines emitted by the successful writer.
+Limit each line to 2,048 bytes including LF and the file to 64 KiB.
+Reject duplicate keys, optional decoration, unsupported records, torn
+writes, trailing bytes and any later refusal. Validate the exclusive
+lifetime and ordered timestamps. The reader checks each recorded
+intent and outcome against the locally rebuilt plan. The sequence
+includes one level-zero authorization observation, a different
+starting image before the first unload, matching memory addresses,
+lengths and digests, acknowledged restart and retirement, pending
+postconditions and a matching full image. Both device and gateway
+closures in both sessions must be confirmed. Quarantine remains in
+effect. The transfer makes no claim about a physical load.
+
+The readback records carry the input, plan, review, original assertion,
+writer journal and image digests. Recheck private inputs before and
+after acquiring the image and before returning a digest. The reader
+must match both the locally compiled image and the writer's observation.
+A later functional observation cannot be inferred from these records.
+
+Use `python3 -IB poc/product-download/function-proof/postcheck_check.py --handoff`
+with the same fork, both peer trees, archive and prior writer inputs
+as [the protected rehearsal](#connected-loopback-rehearsal). The
+temporary build compiles the reader with only the fork's `dpt` feature.
+It stages that exact executable with the separate operator test build.
+The writer releases the lease before a fresh process checks the same
+peer. The test transfers the original journal unchanged, checks all
+13 fresh sections and separately exercises a rejected filing and
+uncertain device closure. It accepts no reader path or gateway argument.
+
+### Independent command and inputs
+
 [Task-180](../tasks/Task-180.md) covers one independent observation after
 the writer has retired. Check the original operation receipt, actual
 retirement, absence of concurrent commissioning, direct route and target
@@ -1129,22 +1181,23 @@ the registered private `KNXPROD_GLASS_LITE_FIXTURE` and stock `PLAN_SIM`
 from the connected rehearsal. It uses synthetic identity and a selected
 memory image supplied to the local simulator through its public product
 model. Only `--build-readback` exports a private uninstalled binary.
-Neither builder mode accepts an operator endpoint.
+The local builders accept no operator endpoint.
 
 Use a private directory with mode 0700. Keep the exact registered
-`replacement.knxprod` and `switch-readback.json` as separately owned
-regular files with mode 0600, one link and no granting ACL. The input
-is a single JSON object of at most 4096 bytes with exactly these fields.
+`replacement.knxprod`, `switch-readback.json` and, for After only,
+`download-steps.jsonl` as separate operator-owned regular files with
+mode 0600, one link and no granting ACL. The After input is a single
+JSON object of at most 4096 bytes with exactly these fields.
 
 | Field | Meaning |
 |---|---|
-| `schema` | Integer 1 |
-| `gateway` | Private or loopback IPv4 socket with nonzero port. The final octet must be 1 through 254 |
+| `schema` | Integer 3. The earlier declaration-only schema 1 is refused |
+| `gateway` | The observed 127.0.0.1 socket with its original nonzero port |
 | `individual`, `group` | Individual target and selected command group, each as three unsigned byte components |
 | `serial`, `mask`, `application` | Array of six bytes, unsigned 16-bit integer and array of five bytes |
 | `secure_required` | False |
 | `direct_line_confirmed`, `writer_retired` | Both true after independent confirmation |
-| `plan_sha256`, `download_receipt_sha256` | Distinct nonzero lowercase SHA-256 strings for the selected plan and the prior operation receipt |
+| `plan_sha256`, `proposal_sha256`, `download_receipt_sha256` | Distinct nonzero lowercase SHA-256 strings for the plan, reviewed proposal and complete closed journal |
 | `expires_at_utc_seconds` | Exclusive integer deadline with more than 90 and at most 300 seconds remaining |
 
 Run the binary from this directory. `--check-readback` with the exact

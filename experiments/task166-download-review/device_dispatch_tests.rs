@@ -2,6 +2,13 @@
 // Device-purpose dispatch only to the same owned loopback peer as Before.
 
 fn exercise_device_dispatch(case: &str) {
+    exercise_device_dispatch_with(case, |_, _, _| {});
+}
+
+fn exercise_device_dispatch_with(
+    case: &str,
+    transfer: impl FnOnce(&std::path::Path, std::net::SocketAddrV4, &str),
+) {
     use crate::{
         macos_service::review_endpoint::Endpoint,
         operator_browser::review_client::Client,
@@ -209,6 +216,23 @@ fn exercise_device_dispatch(case: &str) {
         let terminal_index = terminal.unwrap();
         let terminal = &records[terminal_index];
         assert_eq!(terminal["proposal_sha256"], digest);
+        assert_eq!(terminal["observed_gateway"], gateway.to_string());
+        assert_eq!(terminal["plan_sha256"], replacement_plan(3).digest());
+        assert_eq!(
+            terminal["assertion_sha256"],
+            knx_selected_product_parser::sha256(
+                &std::fs::read(execution.join("replacement-assertion.json")).unwrap()
+            )
+        );
+        let mut prefix = Vec::new();
+        for row in &records[..terminal_index] {
+            serde_json::to_writer(&mut prefix, row).unwrap();
+            prefix.push(b'\n');
+        }
+        assert_eq!(
+            terminal["journal_prefix_sha256"],
+            knx_selected_product_parser::sha256(&prefix)
+        );
         assert_eq!(terminal["physical_success"], false);
         assert_eq!(terminal["functional_effect"], "not_tested");
         assert_eq!(
@@ -349,6 +373,7 @@ fn exercise_device_dispatch(case: &str) {
         );
     }
     fixture.unchanged();
+    transfer(&execution, gateway, &digest);
 }
 
 #[test]

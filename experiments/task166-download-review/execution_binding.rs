@@ -77,6 +77,10 @@ impl ExecutionBinding {
         }
     }
 
+    pub(crate) fn assertion_sha256(&self) -> &[u8; 32] {
+        &self.receipt_digest
+    }
+
     fn store(&self) -> Result<(), Error> {
         // In the installed build also verify the fixed path from its root.
         // Unprivileged fixtures have no authority over that directory.

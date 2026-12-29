@@ -4,7 +4,7 @@
 use knust::protocol::{GroupAddress, dpt::DptType};
 use knx_selected_product_parser::{
     GLASS_LITE_REGISTERED_SHA256, GlassLiteBinding,
-    glass_lite_plan::{Step, Target, build},
+    glass_lite_plan::{Event, Step, Target, build},
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -21,6 +21,7 @@ use std::{
 const WAIT: Duration = Duration::from_secs(60);
 const INPUT: &str = "switch-readback.json";
 const RECORD: &str = "switch-readback.jsonl";
+const WRITER: &str = "download-steps.jsonl";
 const LIMIT: usize = 65_536;
 const TARGET: Target = Target {
     address: 0x1101,
@@ -81,6 +82,8 @@ struct Compiled {
     image: Vec<u8>,
     baseline: Vec<u8>,
     before_pin: String,
+    after_pin: String,
+    outcomes: Vec<Value>,
 }
 fn compiled() -> Compiled {
     let path = std::env::var_os("KNXPROD_GLASS_LITE_FIXTURE").unwrap();
@@ -156,13 +159,98 @@ fn compiled() -> Compiled {
         )
         .unwrap()
         .observed_image_sha256;
+    let after_pin = reviewed
+        .compare_readback(
+            ReadbackStage::After,
+            &Readback {
+                target: TARGET,
+                load_states: [ReadbackLoadState::Loaded; 3],
+                spans: &spans,
+            },
+        )
+        .unwrap()
+        .planned_image_sha256;
+    let outcomes = reviewed.simulation_steps(TARGET).unwrap()[..51]
+        .iter()
+        .map(simulated_outcome)
+        .collect();
     Compiled {
         archive,
         digest: plan.digest().into(),
         image,
         baseline,
         before_pin,
+        after_pin,
+        outcomes,
     }
+}
+
+// Explicitly fabricated simulator history for reader validation only. This is
+// never protected operator evidence and cannot establish a real writer run.
+fn simulated_outcome(step: &Step) -> Value {
+    let blob =
+        |kind: &str, bytes: &[u8]| json!({"type":kind,"length":bytes.len(),"sha256":hash(bytes)});
+    match step {
+        Step::Connect => json!({"type":"connected"}),
+        Step::Descriptor(value) => json!({"type":"descriptor","value":value}),
+        Step::Property { expected, .. } => blob("property", expected),
+        Step::AuthorizeOnce => json!({"type":"authorization_level","value":0}),
+        Step::Load { event, .. } => json!({"type":"load_state","value":match event {
+            Event::Unload => "unloaded", Event::Start => "loading", Event::Complete => "loaded",
+        }}),
+        Step::Allocate { .. } | Step::Task { .. } => json!({"type":"load_state","value":"loading"}),
+        Step::EnableVerifyMode => blob("verify_mode", &[4]),
+        Step::Memory { address, data } => {
+            json!({"type":"memory","address":address,"data":blob("bytes", data)})
+        }
+        Step::Restart => {
+            json!({"type":"restart_retired","acknowledged":true,"disconnected":true,"seconds":6})
+        }
+        _ => panic!("fixture only models the ordered writer prefix"),
+    }
+}
+
+fn encode_rows(rows: &[Value]) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    for row in rows {
+        bytes.extend_from_slice(&serde_json::to_vec(row).unwrap());
+        bytes.push(b'\n');
+    }
+    bytes
+}
+
+fn seal_writer(rows: &mut [Value]) -> Vec<u8> {
+    let terminal = rows
+        .iter()
+        .position(|row| row["kind"] == "device_rehearsal_terminal.v1")
+        .unwrap();
+    rows[terminal]["journal_prefix_sha256"] = hash(&encode_rows(&rows[..terminal])).into();
+    encode_rows(rows)
+}
+
+fn simulated_writer(compiled: &Compiled, gateway: SocketAddrV4, now: u64) -> Vec<Value> {
+    let proposal = "a".repeat(64);
+    let mut rows = vec![json!({"schema":2,"kind":"device_step_journal.v2",
+        "proposal_sha256":proposal,"created_at_utc_seconds":now-15,
+        "expires_at_utc_seconds":now+90,"physical_success":false})];
+    assert_eq!(compiled.outcomes.len(), 51);
+    for (index, evidence) in compiled.outcomes.iter().enumerate() {
+        if index == 10 {
+            rows.push(json!({"kind":"before_confirmed","observed_image_sha256":compiled.before_pin,"at_utc_seconds":now-14}));
+        }
+        let through = if index == 50 { 52 } else { index };
+        rows.push(json!({"kind":"attempted","index":index,"through_index":through,"at_utc_seconds":now-14}));
+        rows.push(json!({"kind":"outcome","index":index,"through_index":through,"at_utc_seconds":if index == 50 { now-8 } else { now-14 },"matches":true,"evidence":evidence}));
+    }
+    rows.push(json!({"kind":"cleanup_accounted","indices":[51,52],"evidence":"included_in_restart_retirement","at_utc_seconds":now-8}));
+    rows.push(json!({"kind":"independent_postconditions_pending","index":53,"physical_success":false,"at_utc_seconds":now-8}));
+    rows.push(json!({"kind":"independent_readback","matches":true,"observed_image_sha256":compiled.after_pin,"physical_success":false,"at_utc_seconds":now-7}));
+    rows.push(json!({"kind":"device_rehearsal_terminal.v1","proposal_sha256":proposal,"at_utc_seconds":now-6,
+        "index":53,"result":"matching_after","sessions":[{"device_close":true,"gateway_close":true},{"device_close":true,"gateway_close":true}],
+        "quarantine":true,"physical_success":false,"functional_effect":"not_tested",
+        "plan_sha256":compiled.digest,"observed_gateway":gateway,"assertion_sha256":"d".repeat(64),"journal_prefix_sha256":""}));
+    assert_eq!(rows.len(), 108);
+    rows
 }
 
 fn start_peer(image: Option<&[u8]>) -> (OwnedChild, SocketAddrV4) {
@@ -241,6 +329,19 @@ impl Observation {
             input["schema"] = json!(2);
             input["before_image_sha256"] = json!(compiled.before_pin);
             input["exclusive_commissioning_confirmed"] = json!(true);
+        } else {
+            let writer = seal_writer(&mut simulated_writer(compiled, gateway, now));
+            let mut file = OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(directory.path().join(WRITER))
+                .unwrap();
+            file.write_all(&writer).unwrap();
+            file.sync_all().unwrap();
+            input["schema"] = json!(3);
+            input["proposal_sha256"] = json!("a".repeat(64));
+            input["download_receipt_sha256"] = json!(hash(&writer));
         }
         let bytes = serde_json::to_vec(&input).unwrap();
         for (name, data) in [
@@ -265,6 +366,15 @@ impl Observation {
     }
     fn run(&self, operation: &str) -> (ExitStatus, String) {
         self.run_with(operation, |_| {})
+    }
+    fn repin_writer(&mut self, bytes: &[u8]) {
+        fs::write(self.directory.path().join(WRITER), bytes).unwrap();
+        let path = self.directory.path().join(INPUT);
+        let mut input: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        input["download_receipt_sha256"] = hash(bytes).into();
+        let bytes = serde_json::to_vec(&input).unwrap();
+        self.digest = hash(&bytes);
+        fs::write(path, bytes).unwrap();
     }
     fn run_with(
         &self,
@@ -505,6 +615,110 @@ fn postcheck_wrong_plan_stops_before_intent_and_contact() {
         socket.recv_from(&mut [0; 1]).unwrap_err().kind(),
         std::io::ErrorKind::WouldBlock
     );
+}
+
+#[test]
+fn postcheck_rejects_untrusted_writer_transfer_before_intent_or_contact() {
+    let compiled = compiled();
+    let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    let std::net::SocketAddr::V4(gateway) = socket.local_addr().unwrap() else {
+        unreachable!()
+    };
+    socket.set_nonblocking(true).unwrap();
+    for case in [
+        "tampered",
+        "missing_outcome",
+        "wrong_plan",
+        "wrong_gateway",
+        "uncertain_close",
+        "filing_refusal",
+        "duplicate_key",
+        "missing_lf",
+        "permissions",
+        "short_restart",
+        "wrong_memory",
+        "matching_before",
+        "missing_comparison",
+        "wrong_result",
+        "legacy_schema",
+    ] {
+        let mut selected = Observation::new(&compiled, gateway);
+        let path = selected.directory.path().join(WRITER);
+        let original = fs::read(&path).unwrap();
+        let mut rows: Vec<Value> = original
+            .split(|b| *b == b'\n')
+            .filter(|row| !row.is_empty())
+            .map(|row| serde_json::from_slice(row).unwrap())
+            .collect();
+        let terminal = rows.len() - 1;
+        match case {
+            "missing_outcome" => { rows.remove(2); },
+            "wrong_plan" => rows[terminal]["plan_sha256"] = "f".repeat(64).into(),
+            "wrong_gateway" => rows[terminal]["observed_gateway"] = "127.0.0.1:1".into(),
+            "uncertain_close" => rows[terminal]["sessions"][0]["device_close"] = false.into(),
+            "filing_refusal" => rows.push(json!({"kind":"device_rehearsal_filing_refusal.v1","proposal_sha256":"a".repeat(64),"at_utc_seconds":rows[terminal]["at_utc_seconds"],"result":"download_link.expired","quarantine":true,"physical_success":false})),
+            "short_restart" => {
+                let row = rows.iter_mut().find(|r| r["kind"] == "outcome" && r["index"] == 50).unwrap();
+                row["evidence"]["seconds"] = 5.into();
+            }
+            "wrong_memory" => {
+                let row = rows.iter_mut().find(|r| r["evidence"]["type"] == "memory").unwrap();
+                row["evidence"]["data"]["sha256"] = "e".repeat(64).into();
+            }
+            "matching_before" => {
+                let row = rows.iter_mut().find(|r| r["kind"] == "before_confirmed").unwrap();
+                row["observed_image_sha256"] = compiled.after_pin.clone().into();
+            }
+            "missing_comparison" => rows.retain(|r| r["kind"] != "independent_readback"),
+            "wrong_result" => rows[terminal]["result"] = "download_link.readback".into(),
+            _ => {},
+        }
+        // Structural attacks retain both the exact-prefix and whole-file
+        // digest, so a reader must inspect the evidence instead of its hash.
+        let mut bytes = seal_writer(&mut rows);
+        if case == "duplicate_key" {
+            let terminal = rows.len() - 1;
+            let prefix = String::from_utf8(encode_rows(&rows[..terminal]))
+                .unwrap()
+                .replacen("\"schema\":2", "\"schema\":2,\"schema\":2", 1)
+                .into_bytes();
+            rows[terminal]["journal_prefix_sha256"] = hash(&prefix).into();
+            bytes = prefix;
+            bytes.extend_from_slice(&encode_rows(&rows[terminal..]));
+        } else if case == "missing_lf" {
+            assert_eq!(bytes.pop(), Some(b'\n'));
+        }
+        if case == "tampered" {
+            bytes[0] ^= 1;
+            fs::write(&path, &bytes).unwrap(); // Keep the separately pinned digest unchanged.
+        } else {
+            selected.repin_writer(&bytes);
+        }
+        if case == "permissions" {
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+        } else if case == "legacy_schema" {
+            let path = selected.directory.path().join(INPUT);
+            let mut input: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+            input["schema"] = 1.into();
+            input.as_object_mut().unwrap().remove("proposal_sha256");
+            let bytes = serde_json::to_vec(&input).unwrap();
+            selected.digest = hash(&bytes);
+            fs::write(path, bytes).unwrap();
+        }
+        let retained = fs::read(&path).unwrap();
+        for mode in ["--check-readback", "--readback-after"] {
+            let (status, stdout) = selected.run(mode);
+            assert_eq!(status.code(), Some(1), "{case}");
+            assert!(stdout.is_empty(), "{case}");
+            assert!(!selected.directory.path().join(RECORD).exists(), "{case}");
+            assert_eq!(fs::read(&path).unwrap(), retained, "{case}");
+            assert_eq!(
+                socket.recv_from(&mut [0; 1]).unwrap_err().kind(),
+                std::io::ErrorKind::WouldBlock,
+                "{case}"
+            );
+        }
+    }
 }
 
 #[test]

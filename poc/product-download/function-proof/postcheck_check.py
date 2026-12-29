@@ -29,6 +29,7 @@ def prepare(work, src, tests, copy, manifest):
     path.write_text("\n".join(lines) + "\n")
     copy("postcheck.rs", src / "main.rs")
     copy("acquire.rs", src / "acquire.rs")
+    copy("writer.rs", src / "writer.rs")
     copy("postcheck_peer.rs", tests / "command.rs")
     return manifest.replace("task179-switch-observer", NAME).replace(
         "[dev-dependencies]",
@@ -54,6 +55,13 @@ def peer(work, env, tools):
     env["KNXPROD_GLASS_LITE_FIXTURE"] = str(fixture)
     os.environ["CARGO_TARGET_DIR"] = str(work)
     env["TASK180_PEER"] = str(verify_connected.build_peer(work, "PLAN_SIM", verify_connected.SIM))
+
+
+def handoff(binary):
+    sys.path.insert(0, str(HERE.parents[2] / "experiments/task166-download-review"))
+    import verify
+
+    verify.run(connected=True, after_reader=binary)
 
 
 if __name__ == "__main__":

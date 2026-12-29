@@ -47,7 +47,7 @@ def main(args, readback=None):
     name = readback.NAME if readback else "task179-switch-observer"
     build_mode = "--build-readback" if readback else "--build-observer"
     expected_lock = readback.LOCK if readback else LOCK
-    if args not in ([], ["--loopback"], [build_mode]):
+    if args not in ([], ["--loopback"], [build_mode]) and not (readback and args == ["--handoff"]):
         raise ValueError("unexpected mode")
     if os.geteuid() == 0 or sys.platform != "darwin" or os.uname().machine != "arm64":
         raise ValueError("unprivileged macOS arm64 required")
@@ -177,6 +177,10 @@ def main(args, readback=None):
             or tools["digest"](source / "Cargo.lock") != POLICY["LOCK"]
         ):
             raise ValueError("lock changed")
+        if readback and args == ["--handoff"]:
+            # Use the just-checked read-only binary while it remains
+            # private to this isolated build. No exported binary or path.
+            readback.handoff(work / "target/debug" / name)
         if args == [build_mode]:
             # No endpoint or observation arguments reach the binary here.
             binary = work / "target/debug" / name

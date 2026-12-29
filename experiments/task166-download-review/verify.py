@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -36,7 +37,9 @@ def copy_review_source(name, target):
     shutil.copyfile(path, target)
 
 
-def run(connected=False, *, terminal_only=False, device_only=False):
+def run(connected=False, *, terminal_only=False, device_only=False, after_reader=None):
+    if after_reader is not None and (not connected or terminal_only or device_only):
+        raise ValueError("Unexpected independent reader mode")
     if device_only and (terminal_only or not connected):
         raise ValueError("The device suite requires the local connected proof.")
     if sys.platform != "darwin" or os.geteuid() == 0:
@@ -141,6 +144,31 @@ def run(connected=False, *, terminal_only=False, device_only=False):
             allowed |= pinned_packages(verify_connected.configure(
                 base, broker, journal, terminal_only=terminal_only))
             lock = verify_connected.LOCK
+        if after_reader is not None:
+            # Supplied only by the independent temporary build, never via
+            # an argument or environment variable of the operator service.
+            if after_reader.name != "task180-image-readback":
+                raise ValueError("Unexpected independent reader")
+            flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+            with os.fdopen(os.open(after_reader, flags), "rb") as source:
+                meta = os.fstat(source.fileno())
+                if (not stat.S_ISREG(meta.st_mode) or meta.st_uid != os.geteuid()
+                        or not 0 < meta.st_size <= 134217728):
+                    raise ValueError("Unexpected independent reader")
+                binary = source.read(meta.st_size + 1)
+                if len(binary) != meta.st_size:
+                    raise ValueError("Independent reader changed")
+            selected = broker / "checked-after-reader"
+            with selected.open("xb+") as target:
+                target.write(binary)
+                target.seek(0)
+                if target.read(len(binary) + 1) != binary:
+                    raise ValueError("Independent reader copy failed")
+                os.fchmod(target.fileno(), 0o700)
+            del binary
+            copy_review_source("writer_handoff_tests.rs", journal / "writer_handoff_tests.rs")
+            with (journal.parent / "tests.rs").open("a") as src:
+                src.write('include!("replacement/writer_handoff_tests.rs");\n')
 
         def cargo(*args):
             subprocess.run(["cargo", *args], cwd=broker, check=True, timeout=360)
@@ -166,6 +194,10 @@ def run(connected=False, *, terminal_only=False, device_only=False):
         clients = ["--bin", "task169-replacement-review", "--bin", "task172-replacement-check", "--bin", "task176-prepare-review"]
         cargo("build", "--locked", "--offline", "--lib", *clients)
         cargo("clippy", "--locked", "--offline", "--lib", "--tests", *clients, "--", "-D", "warnings")
+        if after_reader is not None:
+            cargo("test", "--locked", "--offline", "--lib", "--", "--show-output",
+                  "--test-threads=1", "protected_writer_handoff")
+            return
         if device_only:
             cargo("test", "--locked", "--offline", "--lib", "--", "--show-output",
                   "--test-threads=1", "device_before", "device_review", "device_dispatch")

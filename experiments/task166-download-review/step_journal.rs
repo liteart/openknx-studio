@@ -97,6 +97,7 @@ pub(crate) struct StepJournal<'a> {
     gateway: std::net::SocketAddrV4,
     target: knx_selected_product_parser::glass_lite_plan::Target,
     before_sha256: String,
+    plan_sha256: String,
     proposal_sha256: String,
     // Keep cooperating enrollment and assertion writers excluded through cleanup.
     binding: Option<Box<ExecutionBinding>>,
@@ -263,13 +264,12 @@ impl<'a> StepJournal<'a> {
         {
             return Err(JournalError::UnsupportedPlan);
         }
-        let before_sha256 = reviewed
+        let comparison = reviewed
             .compare_readback(
                 knx_selected_product_parser::glass_lite_plan::ReadbackStage::Before,
                 before,
             )
-            .map_err(|_| JournalError::UnsupportedPlan)?
-            .observed_image_sha256;
+            .map_err(|_| JournalError::UnsupportedPlan)?;
         let (parent, binding) = match home {
             JournalHome::Standalone(directory) => (directory, None),
             JournalHome::Successor(binding) => (
@@ -288,7 +288,8 @@ impl<'a> StepJournal<'a> {
             device_replacement,
             gateway: scope.gateway,
             target: before.target,
-            before_sha256,
+            before_sha256: comparison.observed_image_sha256,
+            plan_sha256: comparison.plan_sha256,
             proposal_sha256: witness.proposal.digest().to_owned(),
             binding,
             journal_hash: Sha256::new(),

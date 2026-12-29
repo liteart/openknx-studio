@@ -9,6 +9,7 @@ use crate::operator_connection::review_channel::device_before::device_review::{
     RecordedDevice, RehearsalParts,
 };
 use serde_json::json;
+use sha2::Digest;
 
 fn input_limit(started: Instant, deadline: Instant) -> Result<Instant, Failure> {
     let left = deadline.saturating_duration_since(started);
@@ -142,8 +143,20 @@ impl RehearsalParts<'_> {
             report.result = Err(error);
             report.quarantine = true;
         }
+        let binding = self.journal.binding.as_ref().ok_or(Failure::Selection)?;
+        let prefix = self.journal.journal_hash.clone().finalize();
+        let hex = |bytes: &[u8]| {
+            bytes
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<String>()
+        };
         self.journal.persist(json!({
             "kind": "device_rehearsal_terminal.v1",
+            "plan_sha256": self.journal.plan_sha256,
+            "observed_gateway": self.peer,
+            "assertion_sha256": hex(binding.assertion_sha256()),
+            "journal_prefix_sha256": hex(&prefix),
             "proposal_sha256": self.journal.proposal_sha256,
             "at_utc_seconds": now(),
             "index": self.journal.index,
