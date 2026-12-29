@@ -80,10 +80,11 @@ remain open.
 
 The existing diagnostic invokes the SDK directly before original UI
 construction. It cannot prove that the original UI made the request.
-The current fixture passes no individual address to the factory. Verify
-the SDK's actual address semantics and observe the resulting device state
-before drawing any conclusion from a missing callback. Keep synthetic
-fixture identifiers distinct from the physical installation.
+The current fixture passes no individual address to the factory.
+[Task-202](DCA-SDK-ADDRESS.md) found a separate hardware capability
+behind the SDK query. The nullable address alone cannot predict that
+result. Observe the actual getter before interpreting a missing
+callback. Keep synthetic identifiers distinct from the installation.
 
 Only consider observing availability in an independently isolated,
 instrumented session. Establish the data context, busy state and cached

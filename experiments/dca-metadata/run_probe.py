@@ -10,6 +10,7 @@ Raw output is private. --output must be a new basename inside the private stage.
 
 import argparse
 import base64
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -45,6 +46,7 @@ EXPERIMENTS = (
     "project-trace-encryptor-construction",
     "project-trace-encryptor-parameter",
     "group-availability",
+    "sdk-address",
 )
 PINS = (
     ("MDT-DaliDcaPlus.dll", 452608, "4507e7b0e1eb10fea9556f19dd8d34c5f9fcf3cd8efa79e891b13f2585d7cf8d"),
@@ -120,6 +122,33 @@ if ($pins.Count -ne 1) { throw 'DCAPROBE_INPUT_COUNT' }
 if ([IO.FileInfo]::new($pins[0].path).Length -ne $pins[0].bytes) { throw 'DCAPROBE_INPUT_SIZE' }
 & $env:DCAMETA_WORKER -InputPath $pins[0].path -InputSha256 $pins[0].sha256
 """
+
+SDK_ADDRESS_COMMAND = r"""
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+if ($PSVersionTable.PSVersion.ToString() -ne '7.6.7') { throw 'DCAPROBE_RUNTIME' }
+$pins = @($env:DCAMETA_INPUTS_JSON | ConvertFrom-Json)
+if ($pins.Count -ne 2) { throw 'DCAPROBE_INPUT_COUNT' }
+foreach ($pin in $pins) { if ([IO.FileInfo]::new($pin.path).Length -ne $pin.bytes) { throw 'DCAPROBE_INPUT_SIZE' } }
+& $env:DCAMETA_WORKER -InputPath @($pins[0].path,$pins[1].path) -InputSha256 @($pins[0].sha256,$pins[1].sha256)
+"""
+SDK_ADDRESS_REPORT_SHA256 = "12268cabbb438bc64038a1cb261e61e49f86e8a105807e1b4dcbec7d5b5ff750"
+
+SDK_ADDRESS_ERRORS = frozenset({
+    "INPUT_HASH_ARGUMENT", "LOCAL_PATH", "INPUT_FILE", "INPUT_SIZE", "INPUT_HASH",
+    "STRING_LIMIT", "SIGNATURE_LIMIT", "TYPE_DEPTH", "TYPE_SCOPE", "TYPE_KIND",
+    "FUNCTION_POINTER", "SIGNATURE_SHAPE", "MEMBER_KIND", "IL_LIMIT",
+    "INSTRUCTION_LIMIT", "IL_TRUNCATED", "OPCODE", "SWITCH_LIMIT", "OPERAND",
+    "RELATIONSHIP_LIMIT", "PARAMETER_AMBIGUITY", "EXCEPTION_LIMIT", "TYPE_IDENTITY",
+    "GETTER_AMBIGUITY", "INPUT_IDENTITY", "METHOD_IDENTITY", "INPUT_COUNT",
+    "MANAGED_IMAGE", "ROW_LIMIT", "OUTPUT_LIMIT", "RUNTIME", "IO_OR_METADATA", "HARDWARE_BACKING",
+})
+
+SDK_ADDRESS_LIMITATIONS = [
+    "Only selected declarations and direct member relationships are inspected.",
+    "Call order, argument forwarding, address values and runtime results are not established.",
+    "No original execution, device address assignment, UI query or isolation result is established.",
+]
 
 
 class ProbeError(Exception):
@@ -315,12 +344,101 @@ def check_group_availability(report):
         raise ProbeError("DCAPROBE_INVALID_JSON") from error
 
 
+def sdk_address_digest(report):
+    """Hash a typed report without storing private member names in owned source."""
+    canonical = json.dumps(report, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False)
+    return hashlib.sha256(canonical.encode("ascii")).hexdigest()
+
+
+def check_sdk_address(report):
+    """Validate the fixed schema and the independently observed typed report."""
+    def need(value):
+        if not value:
+            raise ProbeError("DCAPROBE_REPORT_SHAPE")
+
+    def text(value):
+        return type(value) is str and len(value) <= 2048 and not any(ord(c) < 32 for c in value)
+
+    def token(value, prefix=None):
+        return (type(value) is str and len(value) == 8
+                and all(c in "0123456789ABCDEF" for c in value)
+                and (prefix is None or value.startswith(prefix)))
+
+    need(type(report) is dict and report.keys() == {
+        "schema_version", "operation", "runtime_execution", "rights", "inputs",
+        "methods", "unresolved", "limitations",
+    })
+    need(type(report["schema_version"]) is int and report["schema_version"] == 1)
+    need(report["operation"] == "static_dca_sdk_address")
+    need(report["runtime_execution"] == "NOT_RUN" and report["rights"] == "UNRESOLVED")
+    pins = (SDK_STATIC_FACTORIES_PIN, OBJECT_MODEL_PIN)
+    identities = (SDK_STATIC_FACTORIES_IDENTITY, OBJECT_MODEL_IDENTITY)
+    expected = [{"filename": p[0], "bytes": p[1], "sha256": p[2], "identity": identity}
+                for p, identity in zip(pins, identities, strict=True)]
+    need(json.dumps(report["inputs"], sort_keys=True) == json.dumps(expected, sort_keys=True))
+    need(report["limitations"] == SDK_ADDRESS_LIMITATIONS)
+    methods = report["methods"]
+    need(type(methods) is list and 3 <= len(methods) <= 5)
+    roles = {
+        "sdk_getter": ("Knx.Ets.Sdk", "Knx.Ets.Sdk.Project.Device", "get_HasIndividualAddress", None),
+        "object_model_getter": ("Knx.Ets.ObjectModel", "Knx.Ets.ObjectModel.Project.Device", "get_HasIndividualAddress", None),
+        "hardware_capability": ("Knx.Ets.ObjectModel", "Knx.Ets.ObjectModel.Caching.HardwareInfo", "get_HasIndividualAddress", "060090B1"),
+        "fixture_factory": ("Knx.Ets.ObjectModel", "Knx.Ets.ObjectModel.Factory", "CreateDevice", "0600014F"),
+        "device_constructor": ("Knx.Ets.ObjectModel", "Knx.Ets.ObjectModel.Project.Device", ".ctor", "06001A68"),
+    }
+    seen = []
+    for method in methods:
+        need(type(method) is dict and method.keys() == {
+            "role", "assembly", "token", "owner", "name", "return_type", "parameters", "body",
+        })
+        role = method["role"]
+        need(type(role) is str and role in roles and role not in seen)
+        seen.append(role)
+        assembly, owner, name, selected = roles[role]
+        need((method["assembly"], method["owner"], method["name"]) == (assembly, owner, name))
+        need(token(method["token"], "06") and (selected is None or method["token"] == selected))
+        need(text(method["return_type"]) and method["return_type"] != "")
+        params = method["parameters"]
+        need(type(params) is list and len(params) <= 16)
+        for index, param in enumerate(params, 1):
+            need(type(param) is dict and param.keys() == {"sequence", "name", "type"})
+            need(type(param["sequence"]) is int and param["sequence"] == index)
+            need(text(param["name"]) and text(param["type"]))
+        body = method["body"]
+        need(type(body) is dict and body.keys() == {
+            "disposition", "calls", "fields", "conditional_branches", "constants",
+        })
+        need(body["disposition"] in ("NOT_SELECTED", "STATIC_SELECTED_RELATIONSHIPS"))
+        need(type(body["conditional_branches"]) is int and 0 <= body["conditional_branches"] <= 4096)
+        need(type(body["constants"]) is list and all(type(c) is str for c in body["constants"])
+             and body["constants"] == sorted(set(body["constants"]))
+             and all(c in ("NULL", "INT32_ZERO", "INT32_ONE") for c in body["constants"]))
+        for kind in ("calls", "fields"):
+            members = body[kind]
+            need(type(members) is list and len(members) <= 32)
+            tokens = []
+            for member in members:
+                need(type(member) is dict and member.keys() == {"token", "owner", "name", "signature"})
+                need(token(member["token"]) and all(text(member[k]) for k in ("owner", "name", "signature")))
+                tokens.append(member["token"])
+            need(tokens == sorted(set(tokens)))
+    need("fixture_factory" in seen and "device_constructor" in seen and "hardware_capability" in seen)
+    need(seen == [role for role in roles if role in seen])
+    unresolved = report["unresolved"]
+    need(type(unresolved) is list and unresolved == [
+        roles[role][0] + ": declared HasIndividualAddress getter absent. Inherited or external paths are unexamined."
+        for role in ("sdk_getter", "object_model_getter") if role not in seen
+    ])
+    if sdk_address_digest(report) != SDK_ADDRESS_REPORT_SHA256:
+        raise ProbeError("DCAPROBE_REPORT_DRIFT")
+
+
 def run(stage_value, pwsh_value, output_value=None, *, experiment="reference-map"):
     if experiment not in EXPERIMENTS:
         raise ProbeError("DCAPROBE_EXPERIMENT")
     if sys.platform != "darwin":
         raise ProbeError("DCAPROBE_MACOS_REQUIRED")
-    if experiment == "group-availability" and output_value is None:
+    if experiment in ("group-availability", "sdk-address") and output_value is None:
         raise ProbeError("DCAPROBE_OUTPUT_PATH")
     stage = checked_path(stage_value)
     attributes = stage.stat()
@@ -334,6 +452,7 @@ def run(stage_value, pwsh_value, output_value=None, *, experiment="reference-map
         raise ProbeError("DCAPROBE_RUNTIME_PATH")
     worker_base = Path(__file__).absolute().parent
     worker_path = {
+        "sdk-address": worker_base.parent / "dca-integration" / "Read-SdkAddressMetadata.ps1",
         "group-availability": worker_base.parent / "dca-integration" / "Read-GroupAvailabilityMetadata.ps1",
         "reference-map": worker_base / "Read-ReferenceMetadata.ps1",
         "member-map": worker_base.parent / "dca-member-map" / "Read-MemberMetadata.ps1",
@@ -358,6 +477,8 @@ def run(stage_value, pwsh_value, output_value=None, *, experiment="reference-map
     # Only fixed repository-owned experiments are selectable; never an arbitrary worker.
     worker = checked_path(worker_path)
     selected_pins = PINS + (OBJECT_MODEL_PIN,) if experiment in ("project-construction", "project-services", "project-providers", "project-constructors") else PINS
+    if experiment == "sdk-address":
+        selected_pins = (SDK_STATIC_FACTORIES_PIN, OBJECT_MODEL_PIN)
     if experiment == "group-availability":
         selected_pins = PINS[:1]
     if experiment == "project-id":
@@ -387,7 +508,7 @@ def run(stage_value, pwsh_value, output_value=None, *, experiment="reference-map
         path = checked_path(stage / filename)
         info = path.stat()
         if (not stat.S_ISREG(info.st_mode) or info.st_size != size or info.st_uid != os.getuid()
-                or (experiment == "group-availability" and info.st_nlink != 1)
+                or (experiment in ("group-availability", "sdk-address") and info.st_nlink != 1)
                 or stat.S_IMODE(info.st_mode) != 0o600):
             raise ProbeError("DCAPROBE_INPUT_ATTRIBUTES")
         pins.append({"filename": filename, "path": str(path), "bytes": size, "sha256": digest})
@@ -424,6 +545,8 @@ def run(stage_value, pwsh_value, output_value=None, *, experiment="reference-map
         command = PROJECT_ID_COMMAND
     if experiment == "project-trace-encryptor-parameter":
         command = PROJECT_ID_COMMAND
+    if experiment == "sdk-address":
+        command = SDK_ADDRESS_COMMAND
     raw = bounded_child(sandbox_command(pwsh, command), env)
     if experiment == "group-availability":
         # This fixed report has fewer than 24 containers. Count opening
@@ -431,9 +554,19 @@ def run(stage_value, pwsh_value, output_value=None, *, experiment="reference-map
         output = raw[1]
         if len(output) > 16384 or output.count(b"{") + output.count(b"[") > 24:
             raise ProbeError("DCAPROBE_OUTPUT_LIMIT")
+    if experiment == "sdk-address":
+        output = raw[1]
+        if len(output) > 32768 or output.count(b"{") + output.count(b"[") > 512:
+            raise ProbeError("DCAPROBE_OUTPUT_LIMIT")
+    if experiment == "sdk-address" and (raw[0] != 0 or raw[2]):
+        codes = [code for code in SDK_ADDRESS_ERRORS
+                 if ("DCAADDRESS_" + code + ":").encode() in raw[2]]
+        if len(codes) == 1:
+            raise ProbeError("DCAPROBE_SDK_ADDRESS_" + codes[0])
     report = parse_child(raw, "DCAPROBE_METADATA_FAILED")
     if (not isinstance(report, dict) or type(report.get("schema_version")) is not int
             or report["schema_version"] != 1 or report.get("operation") != {
+                "sdk-address": "static_dca_sdk_address",
                 "group-availability": "static_dca_group_availability",
                 "reference-map": "static_candidate_contract_map",
                 "member-map": "static_candidate_member_map",
@@ -462,6 +595,8 @@ def run(stage_value, pwsh_value, output_value=None, *, experiment="reference-map
     if (not isinstance(observed, list) or not all(isinstance(item, dict) for item in observed)
             or [(item.get("filename"), item.get("bytes"), item.get("sha256")) for item in observed] != expected):
         raise ProbeError("DCAPROBE_REPORT_PINS")
+    if experiment == "sdk-address":
+        check_sdk_address(report)
     if experiment == "group-availability":
         check_group_availability(report)
     if experiment in ("project-construction", "project-services", "project-providers", "project-constructors") and observed[3].get("identity") != OBJECT_MODEL_IDENTITY:
