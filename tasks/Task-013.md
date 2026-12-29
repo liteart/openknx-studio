@@ -242,3 +242,14 @@ an unaddressed device or a positive cache. The fixture currently supplies
 no address. Verify its SDK state before attempting a separately isolated
 observation. Do not execute menu commands. AC-001 and AC-002 remain open.
 The direct SDK diagnostic alone cannot demonstrate the required UI path.
+
+### Address capability evidence · 2026-12-29
+
+[Task-202](Task-202.md) at `55b69f0221e974a9bcf97897e5ef66ed8b1c90c2`
+resolved an ambiguity in the [group command precondition](../docs/DCA-SDK-ADDRESS.md).
+The pinned product declares the hardware capability true. The SDK
+references the cached hardware flag. A null address at fixture creation
+does not establish a false getter result. Keep the uncommissioned
+fixture and verify the actual value before attributing any missing
+callback to the address condition. Runtime propagation and a denied
+original UI request remain unobserved.
