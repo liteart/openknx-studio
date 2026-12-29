@@ -162,23 +162,28 @@ fn read_hash(parent: &File, name: &str, owner: u32, hash: [u8; 32]) -> Result<Ve
 }
 
 fn signature(path: &Path, pins: &Pins) -> Result<(), Error> {
+    verify_installed_image(path, pins.executable_sha256, &pins.executable_cdhash)
+}
+
+pub(crate) fn verify_installed_image(
+    path: &Path,
+    sha256: [u8; 32],
+    cdhash: &str,
+) -> Result<(), Error> {
     use core_foundation::url::CFURL;
     use security_framework::os::macos::code_signing::{Flags, SecRequirement, SecStaticCode};
-    if pins.executable_sha256 == [0; 32]
-        || pins.executable_cdhash.len() != 40
-        || !pins
-            .executable_cdhash
-            .bytes()
-            .all(|b| b.is_ascii_hexdigit())
+    if sha256 == [0; 32]
+        || cdhash.len() != 40
+        || !cdhash.bytes().all(|b| b.is_ascii_hexdigit())
         || macos_config::hash_installed_service(path).map_err(|_| Error::InstalledCodeRejected)?
-            != pins.executable_sha256
+            != sha256
     {
         return Err(Error::InstalledCodeRejected);
     }
     let url = CFURL::from_path(path, false).ok_or(Error::InstalledCodeRejected)?;
     let code =
         SecStaticCode::from_path(&url, Flags::NONE).map_err(|_| Error::InstalledCodeRejected)?;
-    let requirement = SecRequirement::from_str(&format!("cdhash H\"{}\"", pins.executable_cdhash))
+    let requirement = SecRequirement::from_str(&format!("cdhash H\"{cdhash}\""))
         .map_err(|_| Error::InstalledCodeRejected)?;
     code.check_validity(
         Flags::STRICT_VALIDATE | Flags::NO_NETWORK_ACCESS,

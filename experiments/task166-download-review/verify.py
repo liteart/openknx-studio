@@ -37,8 +37,57 @@ def copy_review_source(name, target):
     shutil.copyfile(path, target)
 
 
+def stage_placement(broker, journal):
+    for name in ("placement.rs", "placement_tests.rs", "placement_source.rs",
+                 "placement_store.rs", "placement_store_tests.rs"):
+        copy_review_source(name, journal / name)
+    with (journal / "preparation.rs").open("a") as source:
+        source.write('\n#[path = "placement.rs"] pub(crate) mod placement;\n')
+    copy_review_source("placement_identity.rs", broker / "src/macos_service/placement_identity.rs")
+    with (broker / "src/macos_service/replacement_host.rs").open("a") as source:
+        source.write('\n#[path = "placement_identity.rs"] pub(crate) mod placement_identity;\n')
+    with (broker / "src/root_passkey.rs").open("a") as source:
+        source.write("\npub use replacement::successor::preparation::placement::{"
+                     "Failure as PlacementFailure, run as run_placement, Receipt as PlacementReceipt};\n")
+    with (journal.parent / "tests.rs").open("a") as source:
+        source.write('\ninclude!("replacement/placement_tests.rs");\n')
+    copy_review_source("placement_main.rs", broker / "src/placement_main.rs")
+    with (broker / "Cargo.toml").open("a") as manifest:
+        manifest.write('\n[[bin]]\nname = "task198-place-review"\npath = "src/placement_main.rs"\n')
+
+
+def check_placement_command(base, broker):
+    target = Path(os.environ.get("CARGO_TARGET_DIR", broker / "target"))
+    if not target.is_absolute():
+        target = broker / target
+    command = target / "debug/task198-place-review"
+    publish = ["--publish-review-files", "1" * 64, "2" * 64, "3" * 40]
+    empty = base / "empty"
+    empty.mkdir(mode=0o700)
+    cases = [
+        ([], "Arguments"), (["--help"], "Arguments"),
+        (["--check-review-files", "extra"], "Arguments"),
+        (["--check-review-files"], "Source"),
+        (["--approve"], "Arguments"), (["--prepare-review"], "Arguments"),
+        (publish[:-1], "Arguments"), (publish + ["extra"], "Arguments"),
+        ([*publish[:-1], "A" * 40], "Arguments"),
+        ([*publish[:-1], "0" * 40], "Arguments"),
+        ([publish[0], publish[1], publish[1], publish[3]], "Arguments"),
+        (publish, "RootRequired"),
+    ]
+    for args, reason in cases:
+        result = subprocess.run([command, *args], cwd=empty, stdin=subprocess.DEVNULL,
+                                capture_output=True, timeout=15)
+        if (result.returncode != 1 or result.stdout or any(empty.iterdir()) or
+                result.stderr != f"review_files.refused: The review file check was refused. ({reason})\n".encode()):
+            raise ValueError("Unexpected placement command result")
+    print(f"PLACEMENT refusals={len(cases)}", flush=True)
+
+
 def run(connected=False, *, terminal_only=False, device_only=False, after_reader=None,
-        connection_only=False, transfer_only=False, build_foreground=False):
+        connection_only=False, transfer_only=False, build_foreground=False, placement_only=False):
+    if placement_only and connected:
+        raise ValueError("Placement is an offline proof.")
     if build_foreground and (not connected or terminal_only or device_only or
                              connection_only or transfer_only or after_reader is not None):
         raise ValueError("The foreground build cannot run a proof.")
@@ -148,6 +197,8 @@ def run(connected=False, *, terminal_only=False, device_only=False, after_reader
 
         allowed = pinned_packages(BROKER / "Cargo.lock") | pinned_packages(PRODUCT / "Cargo.lock")
         lock = LOCK
+        if not connected:
+            stage_placement(broker, journal)
         if connected:
             import verify_connected
             allowed |= pinned_packages(verify_connected.configure(
@@ -209,8 +260,17 @@ def run(connected=False, *, terminal_only=False, device_only=False, after_reader
         if connected:
             clients.extend(["--bin", "task192-replacement-host", "--bin", "task194-collect-review",
                             "--bin", "task196-replacement-session"])
+        else:
+            clients.extend(["--bin", "task198-place-review"])
         cargo("build", "--locked", "--offline", "--lib", *clients)
         cargo("clippy", "--locked", "--offline", "--lib", "--tests", *clients, "--", "-D", "warnings")
+        if not connected:
+            check_placement_command(base, broker)
+            if placement_only:
+                cargo("test", "--locked", "--offline", "--lib", "--", "--show-output",
+                      "root_passkey::tests::placement_",
+                      "root_passkey::replacement::successor::preparation::placement::")
+                return
         if connected and not (after_reader or connection_only or device_only):
             verify_connected.check_foreground_commands()
             cargo("test", "--locked", "--offline", "--test", "foreground-signals")
@@ -235,6 +295,7 @@ def run(connected=False, *, terminal_only=False, device_only=False, after_reader
               "operator_browser::review_client::capture::",
               "macos_service::connection_check::tests::", "operator_browser::review_client::connection_probe::tests::",
               "root_passkey::replacement::successor::preparation::preview::tests::",
+              "root_passkey::replacement::successor::preparation::placement::",
               "root_passkey::replacement::step_journal::tests::",
               "root_passkey::replacement::step_journal::connected::sampling_tests::",
               "root_passkey::replacement::step_journal::connected::device_dispatch::tests::",
@@ -245,4 +306,6 @@ def run(connected=False, *, terminal_only=False, device_only=False, after_reader
 
 
 if __name__ == "__main__":
-    run()
+    if sys.argv[1:] not in ([], ["--placement-only"]):
+        raise SystemExit("Expected no argument or --placement-only.")
+    run(placement_only=bool(sys.argv[1:]))

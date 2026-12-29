@@ -132,6 +132,7 @@ impl Baseline {
 // Descriptor metadata is compared across each bounded read and every recheck.
 #[derive(PartialEq, Eq)]
 struct Stamp {
+    owner: u32,
     dev: u64,
     ino: u64,
     len: u64,
@@ -145,18 +146,19 @@ struct Snapshot {
     bytes: Vec<u8>,
 }
 
-fn stamp(file: &File, maximum: usize) -> Result<Stamp, Error> {
+fn stamp(file: &File, maximum: usize, owner: u32) -> Result<Stamp, Error> {
     let metadata = file.metadata().map_err(|_| Error::Inputs)?;
     if !metadata.is_file()
         || metadata.mode() & 0o7777 != 0o600
         || metadata.nlink() != 1
-        || metadata.uid() != geteuid().as_raw()
+        || metadata.uid() != owner
         || metadata.len() > maximum as u64
     {
         return Err(Error::Inputs);
     }
     macos_config::no_granting_acl(file).map_err(|_| Error::Inputs)?;
     Ok(Stamp {
+        owner,
         dev: metadata.dev(),
         ino: metadata.ino(),
         len: metadata.len(),
@@ -167,6 +169,15 @@ fn stamp(file: &File, maximum: usize) -> Result<Stamp, Error> {
 
 impl Snapshot {
     fn read(parent: &File, name: &'static str, maximum: usize) -> Result<Self, Error> {
+        Self::read_for(parent, name, maximum, geteuid().as_raw())
+    }
+
+    fn read_for(
+        parent: &File,
+        name: &'static str,
+        maximum: usize,
+        owner: u32,
+    ) -> Result<Self, Error> {
         let file = File::from(
             openat(
                 parent,
@@ -176,7 +187,7 @@ impl Snapshot {
             )
             .map_err(|_| Error::Inputs)?,
         );
-        let initial = stamp(&file, maximum)?;
+        let initial = stamp(&file, maximum, owner)?;
         let mut bytes = Vec::new();
         (&file)
             .take(maximum as u64 + 1)
@@ -185,7 +196,7 @@ impl Snapshot {
         if bytes.is_empty()
             || bytes.len() > maximum
             || initial.len != bytes.len() as u64
-            || initial != stamp(&file, maximum)?
+            || initial != stamp(&file, maximum, owner)?
         {
             return Err(Error::Changed);
         }
@@ -197,7 +208,7 @@ impl Snapshot {
         })
     }
     fn recheck(&self, parent: &File) -> Result<(), Error> {
-        let current = Self::read(parent, self.name, self.maximum)?;
+        let current = Self::read_for(parent, self.name, self.maximum, self.stamp.owner)?;
         if self.stamp != current.stamp || self.bytes != current.bytes {
             return Err(Error::Changed);
         }
@@ -206,11 +217,12 @@ impl Snapshot {
 }
 
 fn directory(parent: &File) -> Result<(u64, u64), Error> {
+    directory_for(parent, geteuid().as_raw())
+}
+
+fn directory_for(parent: &File, owner: u32) -> Result<(u64, u64), Error> {
     let metadata = parent.metadata().map_err(|_| Error::Inputs)?;
-    if !metadata.is_dir()
-        || metadata.uid() != geteuid().as_raw()
-        || metadata.mode() & 0o7777 != 0o700
-    {
+    if !metadata.is_dir() || metadata.uid() != owner || metadata.mode() & 0o7777 != 0o700 {
         return Err(Error::Inputs);
     }
     macos_config::no_granting_acl(parent).map_err(|_| Error::Inputs)?;
@@ -243,7 +255,7 @@ fn write_new(parent: &File, name: &str, bytes: &[u8]) -> Result<(), Error> {
         .map_err(|_| Error::Output)?,
     );
     nix::sys::stat::fchmod(&file, Mode::S_IRUSR | Mode::S_IWUSR).map_err(|_| Error::Output)?;
-    stamp(&file, maximum).map_err(|_| Error::Output)?;
+    stamp(&file, maximum, geteuid().as_raw()).map_err(|_| Error::Output)?;
     file.write_all(bytes)
         .and_then(|_| file.sync_all())
         .and_then(|_| parent.sync_all())
@@ -255,29 +267,7 @@ enum Action {
     Preview,
 }
 
-fn process(
-    parent: &File,
-    mut clock: impl FnMut() -> Result<u64, Error>,
-    action: Action,
-) -> Result<Option<String>, Error> {
-    let identity = directory(parent)?;
-    let prior = match action {
-        Action::Prepare => {
-            absent(parent, SELECTION)?;
-            absent(parent, HOST)?;
-            None
-        }
-        Action::Preview => {
-            absent(parent, preview::NAME)?;
-            Some((
-                Snapshot::read(parent, SELECTION, LIMIT)?,
-                Snapshot::read(parent, HOST, LIMIT)?,
-            ))
-        }
-    };
-    let preparation = Snapshot::read(parent, "preparation.json", LIMIT)?;
-    let material = Snapshot::read(parent, "replacement-material.json", LIMIT)?;
-    let archive = Snapshot::read(parent, "replacement.knxprod", 601_604)?;
+fn decode(preparation: &Snapshot, material: &Snapshot, archive: &Snapshot) -> Result<Input, Error> {
     if sha256(&archive.bytes) != GLASS_LITE_REGISTERED_SHA256 {
         return Err(Error::Inputs);
     }
@@ -315,19 +305,22 @@ fn process(
     {
         return Err(Error::Inputs);
     }
-    let now = clock()?;
-    if now >= input.expires_at_utc_seconds {
-        return Err(Error::Expired);
-    }
-    let mut last_time = now;
-    let mut check_time = || {
-        let current = clock()?;
-        if current < last_time || current >= input.expires_at_utc_seconds {
-            return Err(Error::Expired);
-        }
-        last_time = current;
-        Ok(())
-    };
+    Ok(input)
+}
+
+struct Derived {
+    selection: Vec<u8>,
+    host: Vec<u8>,
+    document: Option<Vec<u8>>,
+}
+
+fn derive(
+    input: &Input,
+    material: &Snapshot,
+    archive: &Snapshot,
+    now: u64,
+    action: Action,
+) -> Result<Derived, Error> {
     let (selection, document) = input.baseline.readback(|before| {
         material::with_review(
             &material.bytes,
@@ -359,11 +352,60 @@ fn process(
     })?;
     let host = replacement_host::encode_preparation(
         input.executable_sha256,
-        input.executable_cdhash,
+        input.executable_cdhash.clone(),
         input.property_manifest_sha256,
         Sha256::digest(&selection).into(),
     )
     .map_err(|_| Error::Inputs)?;
+    Ok(Derived {
+        selection,
+        host,
+        document,
+    })
+}
+
+fn process(
+    parent: &File,
+    mut clock: impl FnMut() -> Result<u64, Error>,
+    action: Action,
+) -> Result<Option<String>, Error> {
+    let identity = directory(parent)?;
+    let prior = match action {
+        Action::Prepare => {
+            absent(parent, SELECTION)?;
+            absent(parent, HOST)?;
+            None
+        }
+        Action::Preview => {
+            absent(parent, preview::NAME)?;
+            Some((
+                Snapshot::read(parent, SELECTION, LIMIT)?,
+                Snapshot::read(parent, HOST, LIMIT)?,
+            ))
+        }
+    };
+    let preparation = Snapshot::read(parent, "preparation.json", LIMIT)?;
+    let material = Snapshot::read(parent, "replacement-material.json", LIMIT)?;
+    let archive = Snapshot::read(parent, "replacement.knxprod", 601_604)?;
+    let input = decode(&preparation, &material, &archive)?;
+    let now = clock()?;
+    if now >= input.expires_at_utc_seconds {
+        return Err(Error::Expired);
+    }
+    let mut last_time = now;
+    let mut check_time = || {
+        let current = clock()?;
+        if current < last_time || current >= input.expires_at_utc_seconds {
+            return Err(Error::Expired);
+        }
+        last_time = current;
+        Ok(())
+    };
+    let Derived {
+        selection,
+        host,
+        document,
+    } = derive(&input, &material, &archive, now, action)?;
     if let Some((selected, published)) = &prior
         && (selected.bytes != selection || published.bytes != host)
     {

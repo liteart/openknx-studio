@@ -78,6 +78,7 @@ Prove the end-to-end KNXPROD-to-device chain on the approved reference device, w
 - [Task-194](Task-194.md) carries the checked journal to the reviewing account without sharing the protected store.
 - [Task-196](Task-196.md) provides a single foreground command for the reviewed session and closed journal delivery.
 - [Task-197](Task-197.md) identifies one matching host and operator tool set before any installation.
+- [Task-198](Task-198.md) provides a dedicated offline helper for the protected review inputs.
 
 **Required phase gate:** None; execute only satisfied prerequisites and approved lab actions.
 

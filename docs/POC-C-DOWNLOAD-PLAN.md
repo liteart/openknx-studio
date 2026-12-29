@@ -444,6 +444,73 @@ complete displayed review with the live view. Stop on any change,
 uncertainty or insufficient review time. An earlier document grants
 no authority and establishes no device access or recovery outcome.
 
+### Place a verified review in the protected store
+
+[Task-198](../tasks/Task-198.md) adds `task198-place-review` only to the
+offline macOS assembly. The connected host has no placement option.
+Use the [private preparation directory](#local-preparation-of-the-review-files)
+and the completed [preview](#preview-the-prepared-device-review) for both
+steps. The preview is mandatory for this placement method. Run
+`--check-review-files` as the operator. It reads six fixed names,
+reconstructs the exact physical review and prints `published=false`,
+`files_sha256`, `proposal_sha256` and `preview_sha256` on separate lines.
+Keep the values private. Independently compare the proposal and preview
+with the document and retain the file set digest for the second step.
+
+For an independent check, hash the following sequence using SHA-256.
+
+1. The ASCII bytes of `openknx-studio.review-files.v1`, a zero octet,
+   and the unsigned operator UID in four big-endian bytes.
+2. For each of the six files below, append its ASCII basename, a zero
+   octet, its length in eight unsigned big-endian bytes and all original
+   bytes. Preserve this order and retain whitespace.
+
+| Order | File | Destination |
+|---|---|---|
+| 1 | `replacement.knxprod` | Protected copy |
+| 2 | `replacement-material.json` | Protected copy |
+| 3 | `replacement-selection.json` | Protected copy |
+| 4 | `replacement-host.json` | Protected copy |
+| 5 | `preparation.json` | Operator only |
+| 6 | `replacement-preview.html` | Operator only |
+
+A separate, owner-controlled installation and authorization are required
+before any privileged use. The only publication form takes
+`--publish-review-files` followed by the retained file set SHA-256,
+the installed placement tool SHA-256 and its CDHash in that order.
+Supply the two code pins from a separately checked inventory.
+All three arguments are nonzero lowercase hex strings of lengths 64,
+64 and 40. No path, endpoint, credentials or operator choice is accepted.
+
+Only root and wheel can publish from the fixed installed executable
+`/Library/PrivilegedHelperTools/org.openknxstudio.replacement-place`.
+Verify the running code, fixed files, store and existing exclusive
+`enrollment.lock`. The previous manifest selects the operator. Match
+both service images and their code requirements, the native account
+and ACL identity, the enrolled credential, spent assertion, complete
+restored property history, route, target, digests and deadline. Repeat
+the checks under the lock. Installation must exclude concurrent
+privileged changes. The lock only coordinates cooperating tools.
+
+Create an empty private `replacement-execution.staging` directory,
+then four exclusive mode 0600 files. Sync and reread the exact bytes
+and recheck the held descriptors against their names. Publish the
+empty mode 0700 directory as `replacement-execution` last, with a
+no-replace rename. Sync its parent and verify the result before
+reporting `published=true`. A retained `replacement.sock`, activation
+fence, existing destination or partial state blocks publication.
+Leave the previous files and operator originals in place.
+
+This is a sequence of durable changes. After interruption, partial
+output, uncertain publication or lost receipt, preserve the store
+and reconcile it before any further action. Never automatically retry,
+remove a socket or start a service. This command cannot approve a
+write or establish the current state of a physical device.
+
+Run `python3 -B "$PROOF/verify.py" --placement-only` with the same
+private proof inputs as the [offline tests](#reproduce-with-the-historical-writer)
+to exercise unprivileged temporary stores and the command refusals.
+
 ### Replacement host check
 
 [Task-172](../tasks/Task-172.md) builds `task172-replacement-check`

@@ -87,20 +87,36 @@ fn parse_pins(bytes: &[u8]) -> Result<Pins, Error> {
 
 fn match_inputs(lease: &mut RouteLease, now: u64) -> Result<Matched, Error> {
     let inputs = lease.host_inputs(now).map_err(|_| Error::PlanRejected)?;
-    if inputs.prior.iter().find(|b| !b.is_ascii_whitespace()) != Some(&b'{') {
+    match_bytes(
+        &inputs.host,
+        &inputs.prior,
+        inputs.selection,
+        inputs.plan,
+        lease.route().0,
+    )
+}
+
+fn match_bytes(
+    host: &[u8],
+    previous: &[u8],
+    selection: [u8; 32],
+    plan: [u8; 32],
+    gateway: std::net::SocketAddrV4,
+) -> Result<Matched, Error> {
+    if previous.iter().find(|b| !b.is_ascii_whitespace()) != Some(&b'{') {
         return Err(DENIED);
     }
-    let pins = parse_pins(&inputs.host)?;
-    if pins.selection_sha256 != inputs.selection
-        || pins.property_manifest_sha256 != <[u8; 32]>::from(Sha256::digest(&inputs.prior))
+    let pins = parse_pins(host)?;
+    if pins.selection_sha256 != selection
+        || pins.property_manifest_sha256 != <[u8; 32]>::from(Sha256::digest(previous))
     {
         return Err(DENIED);
     }
     // The historical manifest describes the spent operation. Never turn it
     // back into an executable property plan or change its expiration time.
-    let prior = parse_manifest(&inputs.prior)?;
-    if prior.plan_digest != inputs.plan
-        || prior.gateway != lease.route().0.to_string()
+    let prior = parse_manifest(previous)?;
+    if prior.plan_digest != plan
+        || prior.gateway != gateway.to_string()
         || prior.executable_sha256 == pins.executable_sha256
     {
         return Err(DENIED);
@@ -112,7 +128,7 @@ fn match_inputs(lease: &mut RouteLease, now: u64) -> Result<Matched, Error> {
         .map_err(|_| Error::OperatorPolicyRejected)?;
     Ok(Matched {
         prior_digest: pins.property_manifest_sha256,
-        host_digest: Sha256::digest(inputs.host).into(),
+        host_digest: Sha256::digest(host).into(),
         operator,
         acl: prior.operator_acl_uuid,
         executable: pins.executable_sha256,
