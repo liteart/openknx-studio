@@ -80,6 +80,7 @@ Prove the end-to-end KNXPROD-to-device chain on the approved reference device, w
 - [Task-197](Task-197.md) identifies one matching host and operator tool set before any installation.
 - [Task-198](Task-198.md) provides a dedicated offline helper for the protected review inputs.
 - [Task-199](Task-199.md) requires the operator to reconcile the retained diagnostic socket before the next start.
+- [Task-200](Task-200.md) provides a separate local installation candidate with no automatic service start.
 
 **Required phase gate:** None; execute only satisfied prerequisites and approved lab actions.
 

@@ -113,7 +113,11 @@ def check_placement_command(base, broker):
 
 
 def run(connected=False, *, terminal_only=False, device_only=False, after_reader=None,
-        connection_only=False, transfer_only=False, build_foreground=False, placement_only=False, archive_only=False):
+        connection_only=False, transfer_only=False, build_foreground=False, placement_only=False, archive_only=False,
+        build_administration=False):
+    if build_administration and (connected or terminal_only or device_only or after_reader is not None or
+                                 connection_only or transfer_only or build_foreground or placement_only or archive_only):
+        raise ValueError("The offline administration build cannot run a proof.")
     if (placement_only or archive_only) and (connected or (placement_only and archive_only)):
         raise ValueError("Choose one offline proof.")
     if build_foreground and (not connected or terminal_only or device_only or
@@ -131,7 +135,7 @@ def run(connected=False, *, terminal_only=False, device_only=False, after_reader
         raise SystemExit("Run unprivileged on macOS.")
     if terminal_only and not connected:
         raise ValueError("The terminal module belongs to the connected host.")
-    if not (terminal_only or build_foreground) and not os.environ.get("KNXPROD_GLASS_LITE_FIXTURE"):
+    if not (terminal_only or build_foreground or build_administration) and not os.environ.get("KNXPROD_GLASS_LITE_FIXTURE"):
         raise SystemExit("The registered private archive is required.")
     with tempfile.TemporaryDirectory(prefix="task166-") as work:
         base = Path(work)
@@ -159,7 +163,7 @@ def run(connected=False, *, terminal_only=False, device_only=False, after_reader
         # in separate modules. Never compile this fixture into the service.
         fixture = broker / "src/guard"
         fixture.mkdir()
-        archived = None if build_foreground else os.environ.get("TASK027_PROPERTY_SOURCE")
+        archived = None if build_foreground or build_administration else os.environ.get("TASK027_PROPERTY_SOURCE")
         for name, expected in PROPERTY_SOURCES.items():
             path = Path(archived or guard) / name
             if path.is_symlink() or not path.is_file() or path.stat().st_size > 128 * 1024:
@@ -270,6 +274,10 @@ def run(connected=False, *, terminal_only=False, device_only=False, after_reader
             raise ValueError("Unpinned dependency")
         if digest != lock:
             raise ValueError(f"Unexpected combined lock digest {digest}")
+        if build_administration:
+            import foreground_build
+            foreground_build.build(base, json.loads(result.stdout), cargo, administration=True)
+            return
         if connected:
             metadata = json.loads(result.stdout)
             verify_connected.check_metadata(metadata)
@@ -339,6 +347,8 @@ def run(connected=False, *, terminal_only=False, device_only=False, after_reader
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] not in ([], ["--placement-only"], ["--archive-only"]):
-        raise SystemExit("Expected no argument, --placement-only or --archive-only.")
-    run(placement_only=sys.argv[1:] == ["--placement-only"], archive_only=sys.argv[1:] == ["--archive-only"])
+    options = sys.argv[1:]
+    if options not in ([], ["--placement-only"], ["--archive-only"], ["--build-administration"]):
+        raise SystemExit("Expected no argument, --placement-only, --archive-only or --build-administration.")
+    run(placement_only=options == ["--placement-only"], archive_only=options == ["--archive-only"],
+        build_administration=options == ["--build-administration"])

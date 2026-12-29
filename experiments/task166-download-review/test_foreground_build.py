@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Review the four-binary build policy without running the resulting tools."""
+"""Exercise both build policies without running the resulting tools."""
 
 import importlib.util
 import os
@@ -30,7 +30,7 @@ TARGETS = (
 )
 
 
-def metadata(base):
+def metadata(base, profile=BUILD.FOREGROUND):
     packages = [
         {
             "name": name,
@@ -38,7 +38,7 @@ def metadata(base):
             "source": None,
             "manifest_path": str(base / folder / "Cargo.toml"),
         }
-        for name, folder in BUILD.LOCAL.items()
+        for name, folder in profile.local.items()
     ]
     packages[0]["targets"] = [
         {
@@ -46,9 +46,20 @@ def metadata(base):
             "kind": ["bin"],
             "src_path": str(base / BUILD.LOCAL[BUILD.BROKER] / "src" / source),
         }
-        for name, source in BUILD.COMMANDS.items()
+        for name, source in profile.commands.items()
     ]
-    return {"packages": packages, "resolve": {"root": BUILD.BROKER}}
+    resolve = {"root": BUILD.BROKER}
+    if profile is BUILD.ADMINISTRATION:
+        rev = "287bd5c94644688ac2eb93bf09f10a37bc509e0c"
+        packages.append(
+            {
+                "name": "knust",
+                "id": "dpt-only",
+                "source": f"git+https://github.com/dphi/knust.git?rev={rev}#{rev}",
+            }
+        )
+        resolve["nodes"] = [{"id": "dpt-only", "features": ["dpt"]}]
+    return {"packages": packages, "resolve": resolve}
 
 
 def tree(base):
@@ -176,6 +187,128 @@ class ForegroundBuildTests(unittest.TestCase):
             with mock.patch("builtins.print"):
                 BUILD.build(base, metadata(base), cargo)
             targets = [arg for name in TARGETS for arg in ("--bin", name)]
+            self.assertEqual(
+                cargo.call_args_list,
+                [
+                    mock.call("build", "--locked", "--offline", *targets),
+                    mock.call(
+                        "clippy",
+                        "--locked",
+                        "--offline",
+                        *targets,
+                        "--",
+                        "-D",
+                        "warnings",
+                    ),
+                ],
+            )
+
+
+class AdministrationBuildTests(unittest.TestCase):
+    def test_offline_build_is_exclusive_before_staging(self):
+        for name in (
+            "connected",
+            "device_only",
+            "terminal_only",
+            "after_reader",
+            "connection_only",
+            "transfer_only",
+            "build_foreground",
+            "placement_only",
+            "archive_only",
+        ):
+            with (
+                self.subTest(name=name),
+                self.assertRaisesRegex(ValueError, "administration"),
+            ):
+                VERIFY.run(build_administration=True, **{name: True})
+        for bad in (
+            "--placement-only",
+            "--archive-only",
+            "--build-administration",
+            "path",
+        ):
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    "-EsB",
+                    str(VERIFY.HERE / "verify.py"),
+                    "--build-administration",
+                    bad,
+                ],
+                capture_output=True,
+                stdin=subprocess.DEVNULL,
+                timeout=5,
+                check=False,
+            )
+            self.assertEqual((result.returncode, result.stdout), (1, b""))
+            self.assertIn(b"Expected no argument", result.stderr)
+
+    def test_requires_only_the_pinned_dpt_dependency_and_exact_origins(self):
+        base, profile = Path("/example"), BUILD.ADMINISTRATION
+        BUILD.check_commands(base, metadata(base, profile), profile)
+        with self.assertRaises(ValueError):
+            BUILD.check_commands(base, metadata(base), profile)
+        for mistake in (
+            "service",
+            "source",
+            "features",
+            "address",
+            "duplicate",
+            "missing",
+            "dev",
+        ):
+            doc = metadata(base, profile)
+            targets = doc["packages"][0]["targets"]
+            match mistake:
+                case "service":
+                    targets[1]["name"] = "task196-replacement-session"
+                case "source":
+                    targets[0]["src_path"] = targets[-1]["src_path"]
+                case "features":
+                    doc["resolve"]["nodes"][0]["features"].append("secure")
+                case "address":
+                    doc["packages"][-1]["source"] += "0"
+                case "duplicate":
+                    doc["packages"].append(doc["packages"][-1])
+                case "missing":
+                    del doc["packages"][-1]
+                case "dev":
+                    targets[-1]["kind"] = ["test"]
+            with self.subTest(mistake=mistake), self.assertRaises(ValueError):
+                BUILD.check_commands(base, doc, profile)
+
+    def test_administration_graph_and_three_explicit_targets(self):
+        def wrong_graph(*args, stdout, **kwargs):
+            stdout.write(tree(base))
+
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory).resolve()
+            doc, cargo = metadata(base, BUILD.ADMINISTRATION), mock.Mock()
+            with (
+                mock.patch.object(BUILD.subprocess, "run", wrong_graph),
+                self.assertRaisesRegex(ValueError, "Unrecognized administration"),
+            ):
+                BUILD.build(base, doc, cargo, administration=True)
+            cargo.assert_not_called()
+            with (
+                mock.patch.object(BUILD, "check_graph") as graph,
+                mock.patch("builtins.print") as printed,
+            ):
+                BUILD.build(base, doc, cargo, administration=True)
+                graph.assert_called_once_with(base, BUILD.ADMINISTRATION)
+                printed.assert_called_once_with(
+                    "administration_graph_sha256=" + BUILD.ADMINISTRATION.graph,
+                    flush=True,
+                )
+            targets = [
+                "--bin",
+                "task198-place-review",
+                "--bin",
+                "task199-preserve-diagnostic",
+                "--bin",
+                "task153-install-preflight",
+            ]
             self.assertEqual(
                 cargo.call_args_list,
                 [

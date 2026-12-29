@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Restrict the disposable connected assembly to four non-test targets."""
+"""Restrict each disposable assembly to a fixed set of non-test targets."""
 
 import hashlib
 import os
 from pathlib import Path
 import subprocess
 import tempfile
+from typing import NamedTuple
 
 COMMANDS = {
     "task176-prepare-review": "prepare_main.rs",
@@ -22,45 +23,80 @@ LOCAL = {
 }
 GRAPH = "9899284afbd236a8f65905d8cbe26437247d55de5dc6a05b71963dba9d8543f0"
 LIMIT = 128 * 1024
+OFFLINE_KNUST = "287bd5c94644688ac2eb93bf09f10a37bc509e0c"
 
 
-def check_commands(base, metadata):
+class Profile(NamedTuple):
+    name: str
+    commands: dict[str, str]
+    local: dict[str, str]
+    graph: str
+
+
+FOREGROUND = Profile("foreground", COMMANDS, LOCAL, GRAPH)
+ADMINISTRATION = Profile(
+    "administration",
+    {
+        "task198-place-review": "placement_main.rs",
+        "task199-preserve-diagnostic": "archive_main.rs",
+        "task153-install-preflight": "install_preflight.rs",
+    },
+    {name: path for name, path in LOCAL.items() if name != "knust"},
+    "e9e672ea36d4130107d563a39db7a30182ff260576a7e20d828f5f8d741c33fb",
+)
+
+
+def check_commands(base, metadata, profile=FOREGROUND):
     packages = [p for p in metadata["packages"] if p["source"] is None]
-    if len(packages) != len(LOCAL) or {p["name"] for p in packages} != LOCAL.keys():
+    if (
+        len(packages) != len(profile.local)
+        or {p["name"] for p in packages} != profile.local.keys()
+    ):
         raise ValueError("Unexpected local dependency")
     for package in packages:
         if (
             Path(package["manifest_path"])
-            != base / LOCAL[package["name"]] / "Cargo.toml"
+            != base / profile.local[package["name"]] / "Cargo.toml"
         ):
             raise ValueError("Unexpected local manifest")
+    if profile is ADMINISTRATION:
+        (knust,) = [p for p in metadata["packages"] if p["name"] == "knust"]
+        (node,) = [n for n in metadata["resolve"]["nodes"] if n["id"] == knust["id"]]
+        if (
+            knust["source"]
+            != f"git+https://github.com/dphi/knust.git?rev={OFFLINE_KNUST}#{OFFLINE_KNUST}"
+            or node["features"] != ["dpt"]
+        ):
+            raise ValueError("Unexpected offline protocol dependency")
     (broker,) = [p for p in packages if p["name"] == BROKER]
     if broker["id"] != metadata["resolve"]["root"]:
-        raise ValueError("Unexpected foreground graph root")
-    for name, source in COMMANDS.items():
+        raise ValueError(f"Unexpected {profile.name} graph root")
+    for name, source in profile.commands.items():
         selected = [target for target in broker["targets"] if target["name"] == name]
         if (
             len(selected) != 1
             or selected[0]["kind"] != ["bin"]
             or Path(selected[0]["src_path"]) != base / LOCAL[BROKER] / "src" / source
         ):
-            raise ValueError("Unexpected foreground command")
+            raise ValueError(f"Unexpected {profile.name} command")
 
 
-def graph_digest(base, raw):
+def graph_digest(base, raw, profile=FOREGROUND):
     # Only the private build prefix varies. Keep each local suffix, the
     # edge depth, names, versions, source annotations and Cargo features.
     prefix = b" (" + os.fsencode(base) + b"/"
     if (
         not 0 < len(raw) <= LIMIT
         or b" (ROOT/" in raw
-        or any(prefix + path.encode() + b")" not in raw for path in LOCAL.values())
+        or any(
+            prefix + path.encode() + b")" not in raw for path in profile.local.values()
+        )
     ):
-        raise ValueError("Unexpected foreground dependency paths")
+        raise ValueError(f"Unexpected {profile.name} dependency paths")
     return hashlib.sha256(raw.replace(prefix, b" (ROOT/")).hexdigest()
 
 
-def check_graph(base):
+def check_graph(base, profile=FOREGROUND):
     # Cargo metadata can unify features with development dependencies.
     # Inspect the separate normal and build tree for this exact host.
     with tempfile.TemporaryFile() as output:
@@ -89,18 +125,19 @@ def check_graph(base):
             timeout=120,
         )
         output.seek(0)
-        digest = graph_digest(base, output.read(LIMIT + 1))
-    if digest != GRAPH:
-        raise ValueError("Unrecognized foreground dependency graph")
+        digest = graph_digest(base, output.read(LIMIT + 1), profile)
+    if digest != profile.graph:
+        raise ValueError(f"Unrecognized {profile.name} dependency graph")
 
 
-def build(base, metadata, cargo):
+def build(base, metadata, cargo, *, administration=False):
     base = base.resolve(strict=True)
+    profile = ADMINISTRATION if administration else FOREGROUND
     if os.uname().machine != "arm64" or "CARGO_BUILD_TARGET" in os.environ:
         raise ValueError("Expected a native arm64 build")
-    check_commands(base, metadata)
-    check_graph(base)
-    args = [arg for name in COMMANDS for arg in ("--bin", name)]
+    check_commands(base, metadata, profile)
+    check_graph(base, profile)
+    args = [arg for name in profile.commands for arg in ("--bin", name)]
     cargo("build", "--locked", "--offline", *args)
     cargo("clippy", "--locked", "--offline", *args, "--", "-D", "warnings")
-    print("foreground_graph_sha256=" + GRAPH, flush=True)
+    print(profile.name + "_graph_sha256=" + profile.graph, flush=True)

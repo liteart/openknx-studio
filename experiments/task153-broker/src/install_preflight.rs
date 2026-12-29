@@ -39,6 +39,11 @@ fn destinations(arguments: &[std::ffi::OsString]) -> Result<&'static [&'static s
             "/Library/PrivilegedHelperTools/org.openknxstudio.operator-service-upgrade",
             "/Library/PrivilegedHelperTools/org.openknxstudio.operator-service-next",
         ]),
+        [argument] if argument == "--replacement" => Ok(&[
+            "/Library/PrivilegedHelperTools/org.openknxstudio.replacement",
+            "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-place",
+            "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-archive",
+        ]),
         _ => Err(Refusal {
             code: "arguments_rejected",
             path: "",
@@ -116,6 +121,94 @@ fn main() {
 mod tests {
     use super::*;
     use std::os::unix::fs::symlink;
+
+    #[test]
+    fn replacement_component_checks_exactly_three_fixed_new_helpers() {
+        assert_eq!(
+            destinations(&["--replacement".into()]),
+            Ok(&[
+                "/Library/PrivilegedHelperTools/org.openknxstudio.replacement",
+                "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-place",
+                "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-archive",
+            ][..])
+        );
+    }
+
+    #[test]
+    fn replacement_component_rejects_malformed_or_multiple_selections() {
+        for arguments in [
+            vec![],
+            vec!["--replacement", ""],
+            vec!["--replacement", "--replacement"],
+            vec!["--replacement", "--helpers"],
+            vec!["--helpers", "--replacement"],
+            vec!["--replacement", "--daemon"],
+            vec!["--replacement", "--provisioner"],
+            vec!["--replacement", "--recovery"],
+            vec!["--replacement", "--service-upgrade"],
+            vec!["--replacement", "/arbitrary/path"],
+            vec!["--Replacement"],
+            vec!["--replacement="],
+            vec!["--replacement "],
+            vec![" --replacement"],
+            vec!["/arbitrary/path"],
+        ] {
+            let arguments: Vec<_> = arguments
+                .into_iter()
+                .map(std::ffi::OsString::from)
+                .collect();
+            assert_eq!(
+                destinations(&arguments),
+                Err(Refusal {
+                    code: "arguments_rejected",
+                    path: ""
+                })
+            );
+        }
+    }
+
+    #[test]
+    fn replacement_component_conflicts_preserve_disposable_objects_and_symlinks() {
+        use std::{fs, os::unix::fs::MetadataExt, path::Path};
+        for fixed in destinations(&["--replacement".into()]).unwrap() {
+            for kind in ["file", "directory", "symlink", "dangling"] {
+                let directory = tempfile::tempdir().unwrap();
+                // Use only the fixed leaf in a disposable directory. Never
+                // inspect the real installation paths selected above.
+                let candidate = directory.path().join(Path::new(fixed).file_name().unwrap());
+                assert_eq!(destination_absent(&candidate), Ok(()));
+                let retained = directory.path().join("retained");
+                fs::write(&retained, b"retained artifact").unwrap();
+                match kind {
+                    "file" => fs::write(&candidate, b"existing artifact").unwrap(),
+                    "directory" => fs::create_dir(&candidate).unwrap(),
+                    "symlink" => symlink(&retained, &candidate).unwrap(),
+                    "dangling" => symlink(directory.path().join("missing"), &candidate).unwrap(),
+                    _ => unreachable!(),
+                }
+                let before = fs::symlink_metadata(&candidate).unwrap();
+                assert_eq!(destination_absent(&candidate), Err("destination_exists"));
+                let after = fs::symlink_metadata(&candidate).unwrap();
+                assert_eq!(
+                    (before.dev(), before.ino(), before.mode()),
+                    (after.dev(), after.ino(), after.mode())
+                );
+                assert_eq!(fs::read(&retained).unwrap(), b"retained artifact");
+                match kind {
+                    "file" => assert_eq!(fs::read(&candidate).unwrap(), b"existing artifact"),
+                    "directory" => assert_eq!(fs::read_dir(&candidate).unwrap().count(), 0),
+                    _ => assert_eq!(
+                        fs::read_link(&candidate).unwrap(),
+                        if kind == "symlink" {
+                            retained
+                        } else {
+                            directory.path().join("missing")
+                        }
+                    ),
+                }
+            }
+        }
+    }
 
     #[test]
     fn recovery_component_checks_only_its_fixed_new_helper() {

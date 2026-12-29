@@ -685,6 +685,51 @@ issues approval or accesses a device. Keep an incomplete set separate,
 never reuse its name, and retain the original inventory digest.
 Any later provisioning step must check the exact bytes again.
 
+### Offline administration build
+
+[Task-200](../tasks/Task-200.md) builds two offline maintenance
+commands and the read-only installer check. On arm64 macOS use the
+pinned Rust 1.99.1 toolchain, a private Cargo target and the previously
+provisioned offline cache. No product archive, plan, interactive input,
+simulator or working copy of the connected fork is required.
+
+```sh
+proof=experiments/task166-download-review
+python3 -IB "$proof/test_foreground_build.py"
+python3 -EsB "$proof/verify.py" --build-administration
+```
+
+This mode excludes every proof and returns before running a binary.
+The three explicit build and lint targets are `task198-place-review`,
+`task199-preserve-diagnostic` and `task153-install-preflight`.
+The offline assembly checks the same lock as the placement proof.
+Its only KNX dependency is the pinned `287bd5c` revision with `dpt`
+enabled. The separate native normal and build graph contains 208
+distinct package name and version pairs. It retains feature sets,
+edge depths, source annotations and local paths relative to the
+private temporary root. A change to the connected profile, a protocol
+feature or an unexpected local dependency cannot select another
+installer payload through this command.
+
+The preflight's only new selection is `--replacement` with no other
+arguments. It requires the existing protected parent directories and
+refuses any existing or uninspectable destination, including a
+dangling symlink. Only the three new leaves under
+`/Library/PrivilegedHelperTools` are checked for absence.
+
+| Program | Destination leaf |
+|---|---|
+| Identified Task-197 foreground host | `org.openknxstudio.replacement` |
+| Task-198 placement | `org.openknxstudio.replacement-place` |
+| Task-199 diagnostic preservation | `org.openknxstudio.replacement-archive` |
+
+The preflight runs only as an installer script dependency. The original
+property service stays outside the payload. An absence check observes
+one moment. It cannot protect against concurrent administrator changes.
+Keep other installations and privileged writers idle through any
+separately approved installation. Never install the outputs of this
+development build directly.
+
 ### Separate operator page
 
 The [Task-168 proof](../tasks/Task-168.md) uses a dedicated page in the
