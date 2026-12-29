@@ -767,3 +767,24 @@ persistence, independent verification and expiry at terminal filing.
 The more-than-76-second minimum applies only to the local peer. Physical
 timing, access level and a current operator-approved operation remain
 unverified. The earlier sectional sample cannot establish these bounds.
+
+### Previous service manifest prediction · 2026-12-29
+
+An unprivileged offline replay used the original upgrade encoder from
+editor `f4a9f13cc9f6b98e82bb8510cbb6d353e41adf51`. The archived
+pre-upgrade manifest and plan matched the
+[upgrade receipt](../docs/POC-B-DEVICE-MANAGEMENT.md) and predecessor
+pins. The current installed file still matched the receipt's executable
+digest. The original Rust transformation and an independent rendering
+predicted the same replacement manifest bytes. Passing the upgraded
+bytes as the predecessor or changing the expected operator was rejected.
+
+Run `python3 -IB private/evidence/task027-download-20261229/replay_manifest.py`
+with the provisioned offline environment. The script runs only
+`cargo test --locked --offline --lib -- --exact service_upgrade::task027_manifest_replay`
+in a temporary source copy. macOS arm64 and Rust 1.99.1. Private script
+SHA-256 `c5460693c4f3a00dd57a266219e208b194db3ee9489f75164268a0fc2f1ababf`.
+Private log `replay-manifest-1.log` SHA-256
+`744a028779d7c6165cf434c77ff2c9f77c3fcb67d69d0d41a174eb51375bdcfb`.
+The predicted digest is only a candidate for comparison. The protected
+file and running process were not inspected. No helper or device ran.
