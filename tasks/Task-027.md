@@ -51,6 +51,7 @@ Prove the end-to-end KNXPROD-to-device chain on the approved reference device, w
 - [Task-167](Task-167.md) is required to preserve the spent property record when reviewing the replacement.
 - [Task-168](Task-168.md) is required for the operator display of the replacement.
 - [Task-169](Task-169.md) provides the one-use browser executable for the replacement.
+- [Task-170](Task-170.md) binds the protected operation inputs to the compiled plan before review.
 
 **Required phase gate:** None; execute only satisfied prerequisites and approved lab actions.
 
