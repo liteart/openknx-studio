@@ -16,6 +16,10 @@ use serde::{Deserialize, Serialize};
 use std::{fs::File, io::Write, os::unix::fs::MetadataExt};
 use webauthn_rs::prelude::Passkey;
 
+#[path = "execution_binding.rs"]
+mod execution_binding;
+pub(super) use execution_binding::ExecutionBinding;
+
 #[path = "host_binding.rs"]
 mod host_binding;
 #[path = "material.rs"]
@@ -539,6 +543,7 @@ impl<'a> Successor<'a> {
         proposal
             .recheck(reviewed, scope, before, now)
             .map_err(|_| Error::PlanMismatch)?;
+        let mut written = None;
         let witness = self
             .verifier
             .store_replacement(proposal, response, now, |record| {
@@ -572,17 +577,14 @@ impl<'a> Successor<'a> {
                 file.write_all(&bytes)
                     .and_then(|_| file.sync_all())
                     .and_then(|_| self.lease.directory.sync_all())
-                    .map_err(|_| Store::Io)
+                    .map_err(|_| Store::Io)?;
+                written = Some((file, bytes.len(), Sha256::digest(&bytes).into()));
+                Ok(())
             })?;
+        let (file, length, digest) = written.ok_or(REJECT)?;
+        let binding = ExecutionBinding::new(self.lease, file, length, digest);
         witness
-            .successor_journal(
-                reviewed,
-                scope,
-                before,
-                now,
-                self.lease.directory,
-                self.lease.lock,
-            )
+            .successor_journal(reviewed, scope, before, now, binding)
             .map_err(|_| REJECT)
     }
 }

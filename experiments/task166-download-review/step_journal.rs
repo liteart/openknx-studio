@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Internal synchronous intent journal. No dispatch, reopening, recovery,
 //! permission issuer, IPC or hardware completion result exists here.
-use super::{Error, PersistedReplacement};
+use super::{Digest, Error, PersistedReplacement, Sha256, successor::ExecutionBinding};
 use knx_selected_product_parser::glass_lite_plan::{
     Event, ProposalScope, Readback, ReadbackLoadState, Reviewed, Step,
 };
@@ -12,9 +12,9 @@ use serde_json::{Value, json};
 use std::{fs::File, io::Write, os::unix::fs::MetadataExt, path::Path, time::Instant};
 
 const DIRECTORY: &str = "/private/var/db/org.openknxstudio.operator/execution";
-const RECORD: &str = "download-steps.jsonl";
+pub(super) const RECORD: &str = "download-steps.jsonl";
 const MAX_RECORD: usize = 2048;
-const MAX_TOTAL: usize = 64 * 1024;
+pub(super) const MAX_TOTAL: usize = 64 * 1024;
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum JournalError {
@@ -84,6 +84,11 @@ enum State {
     PostconditionsPending,
 }
 
+enum JournalHome {
+    Standalone(File),
+    Successor(Box<ExecutionBinding>),
+}
+
 pub(crate) struct StepJournal<'a> {
     steps: &'a [Step],
     device_replacement: bool,
@@ -92,7 +97,8 @@ pub(crate) struct StepJournal<'a> {
     before_sha256: String,
     proposal_sha256: String,
     // Keep cooperating enrollment and assertion writers excluded through cleanup.
-    _successor_lock: Option<File>,
+    binding: Option<Box<ExecutionBinding>>,
+    journal_hash: Sha256,
     parent: File,
     file: File,
     index: usize,
@@ -101,6 +107,8 @@ pub(crate) struct StepJournal<'a> {
     expires: u64,
     deadline: Instant,
     bytes: usize,
+    #[cfg(test)]
+    substitute_intent: bool,
     #[cfg(test)]
     fail_at: Option<usize>,
     #[cfg(test)]
@@ -151,9 +159,20 @@ impl PersistedReplacement<'_> {
     ) -> Result<StepJournal<'a>, JournalError> {
         self.recheck(reviewed, scope, before, now)
             .map_err(JournalError::Review)?;
+        if self.proposal.is_device_replacement() {
+            return Err(JournalError::Unavailable);
+        }
         let parent = crate::macos_config::checked_fresh_execution_journal(Path::new(DIRECTORY))
             .map_err(|_| JournalError::Unavailable)?;
-        StepJournal::create(self, reviewed, scope, before, now, parent, None)
+        StepJournal::create(
+            self,
+            reviewed,
+            scope,
+            before,
+            now,
+            JournalHome::Standalone(parent),
+            None,
+        )
     }
 
     pub(super) fn successor_journal<'a>(
@@ -162,14 +181,19 @@ impl PersistedReplacement<'_> {
         scope: ProposalScope,
         before: &Readback<'_>,
         now: u64,
-        parent: File,
-        lock: File,
+        binding: ExecutionBinding,
     ) -> Result<StepJournal<'a>, JournalError> {
         self.recheck(reviewed, scope, before, now)
             .map_err(JournalError::Review)?;
-        let mut journal = StepJournal::create(self, reviewed, scope, before, now, parent, None)?;
-        journal._successor_lock = Some(lock);
-        Ok(journal)
+        StepJournal::create(
+            self,
+            reviewed,
+            scope,
+            before,
+            now,
+            JournalHome::Successor(Box::new(binding)),
+            None,
+        )
     }
 
     #[cfg(test)]
@@ -197,7 +221,7 @@ impl PersistedReplacement<'_> {
             scope,
             before,
             now,
-            parent.try_clone().map_err(|_| JournalError::Unavailable)?,
+            JournalHome::Standalone(parent.try_clone().map_err(|_| JournalError::Unavailable)?),
             fail_at,
         )
     }
@@ -210,7 +234,7 @@ impl<'a> StepJournal<'a> {
         scope: ProposalScope,
         before: &Readback<'_>,
         now: u64,
-        parent: File,
+        home: JournalHome,
         _fail_at: Option<usize>,
     ) -> Result<Self, JournalError> {
         let device_replacement = witness.proposal.is_device_replacement();
@@ -244,6 +268,15 @@ impl<'a> StepJournal<'a> {
             )
             .map_err(|_| JournalError::UnsupportedPlan)?
             .observed_image_sha256;
+        let (parent, binding) = match home {
+            JournalHome::Standalone(directory) => (directory, None),
+            JournalHome::Successor(binding) => (
+                binding
+                    .directory(witness.proposal, now)
+                    .map_err(JournalError::Review)?,
+                Some(binding),
+            ),
+        };
         let file = reserve(&parent, RECORD)?;
         let expires = witness
             .expires
@@ -255,7 +288,8 @@ impl<'a> StepJournal<'a> {
             target: before.target,
             before_sha256,
             proposal_sha256: witness.proposal.digest().to_owned(),
-            _successor_lock: None,
+            binding,
+            journal_hash: Sha256::new(),
             parent,
             file,
             index: 0,
@@ -264,6 +298,8 @@ impl<'a> StepJournal<'a> {
             expires,
             deadline: witness.deadline,
             bytes: 0,
+            #[cfg(test)]
+            substitute_intent: false,
             #[cfg(test)]
             fail_at: _fail_at,
             #[cfg(test)]
@@ -283,7 +319,21 @@ impl<'a> StepJournal<'a> {
         journal.persist(json!({"schema":schema,"kind":kind,
             "proposal_sha256":witness.proposal.digest(),"created_at_utc_seconds":now,
             "expires_at_utc_seconds":expires,"physical_success":false}))?;
+        if journal.device_replacement
+            && let Some(binding) = &journal.binding
+        {
+            binding.check_selection(now).map_err(JournalError::Review)?;
+            journal.check_records()?;
+            if Instant::now() >= journal.deadline {
+                return Err(JournalError::Expired);
+            }
+        }
         Ok(journal)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn substitute_after_device_intent_for_fixture(&mut self) {
+        self.substitute_intent = true;
     }
 
     #[cfg(test)]
@@ -332,6 +382,35 @@ impl<'a> StepJournal<'a> {
         }
         Ok(())
     }
+    // Evidence writes and operation eligibility are separate. An actual
+    // response must survive expiry if the evidence files remain intact.
+    fn check_records(&self) -> Result<(), JournalError> {
+        if self.device_replacement
+            && let Some(binding) = &self.binding
+        {
+            binding
+                .check_records(
+                    &self.file,
+                    self.bytes,
+                    self.journal_hash.clone().finalize().into(),
+                )
+                .map_err(JournalError::Review)?;
+        }
+        Ok(())
+    }
+
+    fn check_binding(&self, now: u64) -> Result<(), JournalError> {
+        if self.device_replacement {
+            self.binding
+                .as_ref()
+                .ok_or(JournalError::Unavailable)?
+                .check_host(now)
+                .map_err(JournalError::Review)?;
+            self.check_records()?;
+        }
+        Ok(())
+    }
+
     fn persist(&mut self, record: Value) -> Result<(), JournalError> {
         // Stop first. No I/O error can leave a journal eligible to advance.
         let previous = std::mem::replace(&mut self.state, State::Stopped);
@@ -340,6 +419,7 @@ impl<'a> StepJournal<'a> {
         if bytes.len() > MAX_RECORD || self.bytes + bytes.len() > MAX_TOTAL {
             return Err(JournalError::Persistence);
         }
+        self.check_records()?;
         self.boundary()?;
         self.file
             .write_all(&bytes)
@@ -353,6 +433,19 @@ impl<'a> StepJournal<'a> {
             .sync_all()
             .map_err(|_| JournalError::Persistence)?;
         self.bytes += bytes.len();
+        if self.device_replacement {
+            self.journal_hash.update(&bytes);
+            #[cfg(test)]
+            if self.substitute_intent && record["kind"] == "attempted" {
+                // Deterministic, same-length alteration in the temporary fixture.
+                use std::os::unix::fs::FileExt;
+                self.substitute_intent = false;
+                self.file
+                    .write_all_at(b"[", 0)
+                    .map_err(|_| JournalError::Persistence)?;
+            }
+            self.check_records()?;
+        }
         self.state = previous;
         #[cfg(test)]
         if let Some((kind, index, remaining)) = self.shorten_after_persist
@@ -382,6 +475,12 @@ impl<'a> StepJournal<'a> {
     fn check(&mut self, now: u64, cancelled: bool) -> Result<(), JournalError> {
         if self.state == State::Stopped {
             return Err(JournalError::Stopped);
+        }
+        if let Err(error) = self.check_binding(now) {
+            // Trust in the selection or evidence is lost. Never append
+            // another record just to explain this failure.
+            self.state = State::Stopped;
+            return Err(error);
         }
         let error = if cancelled {
             Some(JournalError::Cancelled)

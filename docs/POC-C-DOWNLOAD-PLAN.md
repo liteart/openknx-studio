@@ -750,6 +750,42 @@ There is no resume path. Keep journal I/O off the async executor. A real
 dispatcher must still own the route, enforce trusted time, check cancellation
 and collect qualified evidence for the connection and each operation.
 
+### Protected device journal
+
+[Task-186](../tasks/Task-186.md) keeps the original route lease,
+including its host binding and store lock, together with the open file
+for the exact assertion written by this invocation. Derive the expected
+length and SHA-256 from the serialized record in memory. Only the
+successor can make this handoff. A pathname or a surviving file cannot
+reconstruct it. The standalone property directory cannot receive a
+physical replacement journal.
+
+For the physical purpose the same protected execution directory must
+contain only `replacement-assertion.json` before creating the journal.
+After creation require exactly that file and `download-steps.jsonl`.
+Compare each open file with the current leaf under the held directory.
+Check the owner, private mode, ACL, type, single link, length and digest.
+Bound the assertion to the broker configuration limit and the journal
+to 64 KiB. Update the expected journal digest from successfully synced
+records, including their LF terminators. Verify the record files before
+and after appending. Recheck the fixed store path in the installed build.
+
+An offline review can record an assertion and header. Returning a device
+intent also requires a bound host. Before preparing an intent and again
+after syncing it, recheck the lock identity, manifest digests, protected
+selection and archive, predecessor assertion and completed property
+history. A lost binding stops the in-memory journal permanently. Keep
+all partial evidence. Do not append a diagnostic to an untrusted journal.
+An outcome already received can still be recorded in intact files after
+expiry or a change to the host selection. It cannot enable another step.
+
+These checks assume cooperating privileged processes honor the store
+lock. They detect observed changes at file boundaries. They provide no
+atomic snapshot against a concurrent privileged writer. The issuer of
+a future request must still check clocks, cancellation and the live
+device at the appropriate dispatch boundaries. No stored evidence
+enables replay or establishes a physical operation.
+
 ## Preparing the selected writes
 
 The test adapter in `poc/product-download/plan-proof/selections.rs` takes the

@@ -104,7 +104,8 @@ def run(connected=False, *, terminal_only=False):
             shutil.copyfile(HERE / source, verifier / source)
         journal = verifier / "replacement"
         journal.mkdir()
-        for source in ("step_journal.rs", "step_journal_tests.rs", "successor.rs", "successor_tests.rs", "property_history.rs",
+        for source in ("step_journal.rs", "step_journal_tests.rs", "execution_binding.rs", "execution_binding_tests.rs",
+                       "successor.rs", "successor_tests.rs", "property_history.rs",
                        "presentation.rs", "review_tests.rs", "material.rs", "material_tests.rs",
                        "host_binding.rs", "host_tests.rs", "preparation.rs", "preparation_tests.rs"):
             copy_review_source(source, journal / source)
@@ -128,6 +129,7 @@ def run(connected=False, *, terminal_only=False):
         with (verifier / "tests.rs").open("a") as source:
             source.write('\ninclude!("replacement/material_tests.rs");\ninclude!("replacement/preparation_tests.rs");\n')
             source.write('\ninclude!("replacement/host_tests.rs");\n')
+            source.write('\ninclude!("replacement/execution_binding_tests.rs");\n')
             source.write('\ninclude!("replacement_tests.rs");\ninclude!("replacement/step_journal_tests.rs");\ninclude!("replacement/successor_tests.rs");\ninclude!("replacement/review_tests.rs");\n')
 
         allowed = pinned_packages(BROKER / "Cargo.lock") | pinned_packages(PRODUCT / "Cargo.lock")
