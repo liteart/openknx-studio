@@ -799,3 +799,11 @@ on a documentation route. Both matched independently rendered bytes.
 The comparison supplied a synthetic code identity. A previously observed
 baseline still needs fresh confirmation. No candidate was installed or
 authorized.
+
+### Check-only helper candidate · 2026-12-29
+
+[Task-177](Task-177.md) repeated the disposable preparation trial with
+the actual code identity of a staged checker. Strict signature checks
+and exact file comparisons passed. The local build is uninstalled.
+Actual protected inputs, running code identity and the physical
+operation remain unverified.
