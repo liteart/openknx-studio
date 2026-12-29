@@ -1029,3 +1029,12 @@ Only a local rehearsal produced the handoff tested with a live peer
 process. No physical After, owner interaction, functional transition
 or recovery is established. Use only a reference released independently
 after an actual qualified writer run.
+
+### Operator copy of the closed journal · 2026-12-29
+
+[Task-194](Task-194.md) at `6d4093d9822d65ade89f5b0751391fb9b8ac3790` transfers one verified
+journal on the same authenticated stream to a fresh private file.
+The independent reader consumed that copy in a local rehearsal.
+Reconcile any one-sided failure before continuing. A foreground
+activation command, installation, cross-account qualification and a
+physical run are still outstanding.
