@@ -935,3 +935,12 @@ terminal input for one typed request. Nine input tests and four
 independent foreground cases passed on synthetic local PTYs.
 The input is separate from the exact-plan passkey. No service used it
 to contact a device. The device key and access level remain unknown.
+
+### Locked continuous observation · 2026-12-29
+
+[Task-185](Task-185.md) at `51176045dd862781bc4fe3ee04ff7f2d66311758` binds one continuous
+read-only observation to the admitted operator and protected selection.
+The private local peer confirmed rejection of identity, profile and
+image changes, a matching starting image and ambiguous closure.
+The uninstalled library retained the original lock. These tests made
+no new hardware observation and yielded no credential or approval.
