@@ -926,3 +926,11 @@ stored assertion and journal. A rehearsal cannot substitute. The
 software-authenticator tests provide no live operator approval.
 A protected input for one device authorization, a qualified driver
 and a real installed test remain outstanding.
+
+### One-shot foreground input · 2026-12-29
+
+[Task-184](Task-184.md) at `d2e7840fdb2cd4b8fe50b8eb1e8437beadc923ef` provides a bounded
+terminal input for one typed request. Nine input tests and four
+independent foreground cases passed on synthetic local PTYs.
+The input is separate from the exact-plan passkey. No service used it
+to contact a device. The device key and access level remain unknown.
