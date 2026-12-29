@@ -998,3 +998,12 @@ work, including review and input. The earlier submission deadline is
 enforced on the client and service. These are refusal limits only.
 An installed host, cross-account checks, current access and physical
 timing remain unqualified. No device credentials were supplied.
+
+### Offline preview of the exact review · 2026-12-29
+
+[Task-191](Task-191.md) at `e68a5a21a9f85da30f0bd9926015b32f87727a48` allows the operator to inspect
+the full prepared proposal, effects and recovery before opening the
+limited live session. The private trial matched all 54 steps and the
+original five files. Its route and executable pins were synthetic.
+The preview provides no assertion or extra time. Installation, live
+access, device checks and recovery remain unverified.
