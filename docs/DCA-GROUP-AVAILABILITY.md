@@ -211,6 +211,35 @@ If a runtime boundary recreates exceptions, this check gives no
 credit for a matching message. Both original entry points remain
 closed.
 
+## Identifying the active callers
+
+A denial can reach the same proxy through a different handler or by
+skipping the SDK wrapper. Check the callers at the first rejected
+request, on the thread that created the observer. The owned route
+requires the wrapper, the selected handler and the enclosing query in
+that order. Other runtime frames can intervene. The distinct pre-UI
+diagnostic expects the SDK root and its diagnostic caller only.
+Require each selected method exactly once, comparing runtime method
+identity, module, declaring type and metadata token. Discard the
+trace after the check. Keep the denial even if stack inspection fails.
+
+The matcher rejects more than 96 frames. The CLR collects the stack
+before this limit can be applied. Missing, repeated, reordered or
+foreign-thread observations receive no credit. Test-only frame input
+is excluded from the probe build. The Windows fixture also exercises
+real capture with 106 nested calls, a different handler, a bypassed
+wrapper and an inherited routed command.
+
+Keep event checks independent. On the pinned Windows profile the
+owned handler and enclosing query were observable but the public
+WPF method was absent from the selected stack frames.
+[StackTrace remarks](https://learn.microsoft.com/en-us/dotnet/api/system.diagnostics.stacktrace?view=netframework-4.8.1#remarks)
+describe how optimizations can affect visibility. The cause here
+is undetermined. Use the actual
+[CanExecute events](https://learn.microsoft.com/en-us/dotnet/api/system.windows.input.routedcommand.canexecute?view=windowsdesktop-10.0)
+to check routing. Neither managed caller observation nor a routed
+event establishes network isolation.
+
 ## Interpretation references
 
 The distinction between availability and execution follows the

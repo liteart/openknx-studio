@@ -374,3 +374,65 @@ Private logs under the Task-010 guest evidence directory
 | `013-strictcompare.log` | `326e3869ae1220e66efb90d0bd5060df070ab246e4fc88d0cfd72c960d426181` |
 | `013-strictlocal.log` | `e4983561bf99f124a730f755f62c666f6911164e7df8f65fbc91783aaed1449b` |
 | `013-strictproject.log` | `a608294ba1c66079cb162d4a69a42539e3a88e09eaaa723cc8afd65c532755a0` |
+
+### Distinguishing the active handler and wrapper · 2026-12-29
+
+At `a29d30553c9cd573286caa54d9792569dd9d1b23` two private
+instrumented copies of the owned route checked the expected wrapper,
+handler, public WPF method and enclosing query inside the denial.
+The first rejected the assumed order. The second observed just the
+wrapper, handler and query among these four methods. The assumption
+about the public frame **failed**. The modified fixture hashes were
+`218b5b1c1ea0605aa2586418cd0f37723bff897ce91e109f4c332273e70e17f0`
+and `da1f2138028f60c9c36887c294e32b0b9da85da279a1d37097fb72c2ac92fd4b`.
+
+The [caller check](../docs/DCA-GROUP-AVAILABILITY.md#identifying-the-active-callers)
+at `112b231b4f05b7ed41d71075b69b7efa179cbd8d` supplements the separate
+event and exception checks. Independent review asked for a distinction
+between capture and matching and an actual over-limit case. Both were
+verified in the final delta.
+
+Repeat the preceding Windows and macOS command blocks with these four
+updated sources, the same baseline manifest and fresh output paths.
+Use the following comparisons in place of the final two shell commands.
+
+```sh
+python3 -IB "$G/compare_caller_limit.py" caseproof06
+for f in OwnedAvailabilityRoute.cs Test-OwnedAvailabilityRoute.ps1 ProjectConstructorProbe.cs Test-HostBusDenial.ps1;do cmp "$G/caseproof06/$f" "$D/$f";done
+cmp "$G/013-caseproof02-session.txt" "$G/013-caseproof06-session.txt"
+rg "OWNED_ROUTE_WINDOWS|OWNED_BUILD project" "$G/013-caseproof06.log"
+```
+
+On Windows build 26300, .NET Framework release 534296, x64 C# 5
+and Windows PowerShell 5.1 in session 0, the intermediate 18 cases
+passed. The final run from 22:55:41 to 22:56:11 UTC passed 19.
+Both intended command types produced the expected routed denial.
+A different handler, skipping the wrapper and a stack exceeding
+the matcher limit each preserved denial without attribution. Both
+original entry checks still exited 2. The 217-case report matched
+the previous 32,978 bytes exactly. The launch script, route executable,
+project probe and private comparison script had respective SHA-256
+values `47c7cb2fc07131d3059eafd6daeac03bdaf8b585d09d58dc4f5f1563f01cb97c`,
+`08ebdbe004b6a19328951973897854e184a1b6cc094654ded8414cddf8dbbf98`,
+`42b79669585617752f31f83ea88e94a762cab7a0d1e83599e5262722045ae449`
+and `06413e780c21468b5d5ada605ed4e01e65a39099b23e7a65204451fd637ff5d0`.
+
+The same macOS profile passed two accepted and sixteen rejected
+route receipts, host identity and caller policies, seven entry guards,
+293 observer checks, 18 constructor tests, 58 ordinary Rust tests,
+the selected historical transcript, 34 script tests, lint, formatting
+and scope checks. Original vendor startup, the separate SDK diagnostic,
+isolation and hardware tests were **NOT RUN**. AC-001 and AC-002
+remain open.
+
+Private logs under the Task-010 guest evidence directory
+
+| File | SHA-256 |
+|---|---|
+| `013-caseproof03.log` | `cded2c82f172bdbb9bbf34196d16743be408ce32ec1abbc6bc3a564bc09dddd9` |
+| `013-caseproof04.log` | `3c9ac34291cc191ac9ccb88a6fccf23cc15906a5e05914b2b012003005fcd409` |
+| `013-caseproof05.log` | `3bbe0daa3f85b9f38a1ac43b381c6e1cb09d5ca87ede672f6bae0b259725ab1b` |
+| `013-caseproof06.log` | `5146042bb9002adb9f9b1b04825f0a94dd12a6797c0e1f51d00978f5941847d0` |
+| `013-callercompare.log` | `50c3b7d43c9e0bf5bba49ec9094b90e0116c00b5a739d479f8c612f2179c825b` |
+| `013-callerlocal.log` | `4d1d4163a0f501cdeeb8607f8a04532ba421814f7953111813c932a707a39f0f` |
+| `013-callerproject.log` | `67882a1bf1fd7cd97bd4d21ad2afb627ec73b1f17794f00f2445931824f8b6e5` |
