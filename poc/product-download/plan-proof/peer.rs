@@ -2,19 +2,18 @@
 //! Task-158 System 7 peer. No socket, tunnel, real clock wait or hardware.
 #![forbid(unsafe_code)]
 
+mod selections;
 use knust::protocol::{
-    AbsoluteSegmentAllocation, AbsoluteTaskAllocation, AdditionalLoadControl,
     AdditionalLoadControlWrite, Address, AuthorizeRequest, BasicRestart, CemiFrame,
-    ClassicMemoryWrite, DeviceDescriptorRead, DeviceDescriptorResponse, ExtendedControlField,
-    FrameType, LoadApplicationId, LoadControlEvent, LoadControlWrite, LoadState, MessageCode,
-    Priority, PropertyValueRead, PropertyValueWrite, SegmentAccess, SegmentMemoryType, TpciFrame,
+    DeviceDescriptorRead, DeviceDescriptorResponse, ExtendedControlField, FrameType, LoadState,
+    MessageCode, Priority, PropertyValueRead, TpciFrame,
     path_capacity::{CapacityObservation, ManagementPathCapacity, RouterPath},
 };
 use knx_selected_product_parser::{
     GLASS_LITE_APPLICATION_ID, GlassLiteBinding,
     glass_lite_plan::{
-        self, Event, Readback, ReadbackLoadState, ReadbackOutcome, ReadbackSpan, ReadbackStage,
-        Reviewed, Step, Storage, Target,
+        self, Readback, ReadbackLoadState, ReadbackOutcome, ReadbackSpan, ReadbackStage, Reviewed,
+        Step, Target,
     },
     sha256,
 };
@@ -24,6 +23,7 @@ use knx_sim::{
     prod::read_knxprod_bytes,
     wire::{Apdu, CemiLData, IndividualAddress, Tpci},
 };
+use selections::{Connected, Rejection, Request, Selections};
 use std::sync::{Arc, atomic::AtomicBool};
 
 const TARGET: Target = Target {
@@ -208,6 +208,7 @@ impl Peer {
         steps: &[Step],
         route: RouterPath<'_>,
     ) -> Result<(), usize> {
+        let mut writes = None;
         for (i, step) in steps.iter().enumerate() {
             self.step = i;
             // Before the first possible unload, the initial state must differ.
@@ -246,9 +247,7 @@ impl Peer {
                         let target = CapacityObservation::from_be_bytes(&response.data).unwrap();
                         let path =
                             ManagementPathCapacity::evaluate(interface, target, route).unwrap();
-                        if !path.allows_info_length(55) {
-                            return Err(i);
-                        }
+                        writes = Some(Selections::prepare(reviewed, TARGET, path).map_err(|_| i)?);
                     }
                 }
                 Step::AuthorizeOnce => {
@@ -262,82 +261,39 @@ impl Peer {
                         return Err(i);
                     }
                 }
-                Step::Load { object, event } => {
-                    let (event, expected) = match event {
-                        Event::Unload => (LoadControlEvent::Unload, LoadState::Unloaded),
-                        Event::Start => (LoadControlEvent::StartLoading, LoadState::Loading),
-                        Event::Complete => (LoadControlEvent::LoadCompleted, LoadState::Loaded),
-                    };
-                    let request = LoadControlWrite::new(*object, event).unwrap();
-                    self.writes += 1;
-                    let response = self.exchange(&request.encode())?;
-                    if request.decode_response(&response).map_err(|_| i)? != expected {
-                        return Err(i);
+                Step::Load { .. }
+                | Step::Allocate { .. }
+                | Step::Task { .. }
+                | Step::EnableVerifyMode
+                | Step::Memory { .. } => {
+                    let selected = writes.as_mut().ok_or(i)?.take(i).map_err(|_| i)?;
+                    match selected.request() {
+                        Request::Basic(request, expected) => {
+                            self.writes += 1;
+                            let response = self.exchange(&request.encode())?;
+                            if request.decode_response(&response).map_err(|_| i)? != *expected {
+                                return Err(i);
+                            }
+                        }
+                        Request::Additional(request) => self.additional(*request)?,
+                        Request::Verify(request) => {
+                            self.writes += 1;
+                            request
+                                .decode_response(&self.exchange(&request.encode())?)
+                                .map_err(|_| i)?;
+                        }
+                        Request::Memory(request) => {
+                            self.writes += 1;
+                            request
+                                .decode_verify_response(&self.exchange(&request.encode())?)
+                                .map_err(|_| i)?;
+                        }
                     }
                 }
-                Step::Allocate {
-                    object,
-                    start,
-                    length,
-                    access,
-                    storage,
-                } => {
-                    let levels = SegmentAccess::new(access >> 4, access & 15).unwrap();
-                    let memory = if *storage == Storage::ChecksummedEeprom {
-                        SegmentMemoryType::Eeprom
-                    } else {
-                        SegmentMemoryType::Ram
-                    };
-                    let segment =
-                        AbsoluteSegmentAllocation::new(*start, *length, levels, memory).unwrap();
-                    let control = if *storage == Storage::Stack {
-                        AdditionalLoadControl::AbsoluteStack(segment)
-                    } else {
-                        AdditionalLoadControl::AbsoluteData(segment)
-                    };
-                    let request = AdditionalLoadControlWrite::new(*object, control).unwrap();
-                    self.additional(if *storage == Storage::ChecksummedEeprom {
-                        request.with_eeprom_checksum().unwrap()
-                    } else {
-                        request
-                    })?;
-                }
-                Step::Task {
-                    object,
-                    start,
-                    pei,
-                    application: [a, b, c, d, version],
-                } => {
-                    let app = LoadApplicationId::new(
-                        u16::from_be_bytes([*a, *b]),
-                        u16::from_be_bytes([*c, *d]),
-                        *version,
-                    );
-                    let task = AbsoluteTaskAllocation::new(*start, *pei, app);
-                    self.additional(
-                        AdditionalLoadControlWrite::new(
-                            *object,
-                            AdditionalLoadControl::AbsoluteTask(task),
-                        )
-                        .unwrap(),
-                    )?;
-                }
-                Step::EnableVerifyMode => {
-                    let request = PropertyValueWrite::new(0, 14, 1, 1, 1, vec![4]).unwrap();
-                    self.writes += 1;
-                    request
-                        .decode_response(&self.exchange(&request.encode())?)
-                        .map_err(|_| i)?;
-                }
-                Step::Memory { address, data } => {
-                    let request = ClassicMemoryWrite::new(*address, data.clone()).unwrap();
-                    assert!(request.cemi_length() <= 55);
-                    self.writes += 1;
-                    request
-                        .decode_verify_response(&self.exchange(&request.encode())?)
-                        .map_err(|_| i)?;
-                }
                 Step::Restart => {
+                    if !writes.as_ref().is_some_and(Selections::exhausted) {
+                        return Err(i);
+                    }
                     self.restarted = true;
                     let seq = self.exchange % 16;
                     let restart = Apdu::parse(&BasicRestart.encode()).unwrap();
@@ -499,4 +455,82 @@ fn loaded_objects_and_restart_ack_cannot_mask_a_wrong_binding() {
     );
     assert_eq!((peer.exchange, peer.writes, peer.disconnects), (49, 39, 1));
     assert!(peer.restarted && peer.retired && peer.checked);
+}
+
+#[test]
+fn every_selected_write_fits_before_unload_and_binds_to_a_fresh_attempt() {
+    use knust::transport::management_session::{ConnectedWriteStatus, ExperimentalWriteStatus};
+    let (_, plan) = fixture();
+    let reviewed = plan.review(REVIEW).unwrap();
+    let observed = CapacityObservation::from_be_bytes(&[0, 55]).unwrap();
+    let direct = RouterPath::Complete(&[]);
+    let path = ManagementPathCapacity::evaluate(observed, observed, direct).unwrap();
+    let mut wrong = TARGET;
+    wrong.serial[5] ^= 1;
+    assert!(matches!(
+        Selections::prepare(&reviewed, wrong, path),
+        Err(Rejection::Identity)
+    ));
+    let short = CapacityObservation::from_be_bytes(&[0, 54]).unwrap();
+    for (interface, target, route) in [
+        (short, observed, direct),
+        (observed, short, direct),
+        (observed, observed, RouterPath::Unknown),
+    ] {
+        let capacity = ManagementPathCapacity::evaluate(interface, target, route).unwrap();
+        assert!(matches!(
+            Selections::prepare(&reviewed, TARGET, capacity),
+            Err(Rejection::Path)
+        ));
+    }
+    let mut order = Selections::prepare(&reviewed, TARGET, path).unwrap();
+    assert!(matches!(order.take(11), Err(Rejection::Order)));
+    assert!(matches!(order.take(10), Err(Rejection::Order)));
+    let mut selections = Selections::prepare(&reviewed, TARGET, path).unwrap();
+    let mut counts = [0; 3];
+    for (index, step) in reviewed
+        .simulation_steps(TARGET)
+        .unwrap()
+        .iter()
+        .enumerate()
+    {
+        if !matches!(
+            step,
+            Step::Load { .. }
+                | Step::Allocate { .. }
+                | Step::Task { .. }
+                | Step::EnableVerifyMode
+                | Step::Memory { .. }
+        ) {
+            continue;
+        }
+        let selection = selections.take(index).unwrap();
+        if let Step::Memory { address, data } = step {
+            let Request::Memory(request) = selection.request() else {
+                panic!("expected memory")
+            };
+            assert_eq!(request.selection().address(), *address);
+            assert!(request.data() == data);
+        }
+        match (step, selection.into_connected()) {
+            (
+                Step::Load { .. } | Step::Allocate { .. } | Step::Task { .. },
+                Connected::Control(attempt),
+            ) => {
+                assert_eq!(attempt.status(), ExperimentalWriteStatus::NotDispatched);
+                counts[0] += 1;
+            }
+            (Step::EnableVerifyMode, Connected::Verify(attempt)) => {
+                assert_eq!(attempt.status(), ConnectedWriteStatus::NotDispatched);
+                counts[1] += 1;
+            }
+            (Step::Memory { .. }, Connected::Memory(attempt)) => {
+                assert_eq!(attempt.status(), ExperimentalWriteStatus::NotDispatched);
+                counts[2] += 1;
+            }
+            _ => panic!("wrong connected service"),
+        }
+    }
+    assert!(selections.exhausted());
+    assert_eq!(counts, [18, 1, 20]);
 }
