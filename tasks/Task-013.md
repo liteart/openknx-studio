@@ -448,3 +448,141 @@ the outer handler can reach view construction and content changes.
 Inspect the already rendered tree before considering navigation.
 A visible main dialog alone gives no evidence of an active group
 tree. Neither AC-001 nor AC-002 was exercised by this analysis.
+
+### Existing view observation · 2026-12-29
+
+The two successful [read-only scans](Task-012.md) in runs
+`4913a4b620f9` and `dca012e11201` visited 512 and 234 nodes,
+respectively. Both stopped early. Their original logs and source
+audits matched the archived pins. Neither recorded the group tree.
+They left 1,891 and 1,972 bytes of the log allowance. The distinct
+failed run `dca012e11101` had only 23 bytes left and remains a failure.
+
+The [passive observer](../docs/DCA-GROUP-AVAILABILITY.md#existing-visual-candidates-in-the-read-only-inspector)
+at `3ca182f6a6784f471543aebedf9f60b75a2f4515` uses the same scan. Review identified
+the risk of pairing a visited view with a different view's tree.
+The integrated observer checks the nearest qualifying ancestor by
+reference. Tests include an unvisited sibling and a nested view.
+Independent source review found no remaining issue. Edit, capture
+and reload stay outside this observer. The staged Task-010 trial
+was left unchanged.
+
+On the [pinned Windows profile](Task-195.md) from 23:22:19 to
+23:22:51 UTC, Windows PowerShell 5.1 and the Framework compiler
+passed 17 owned structural cases, the same 19 route cases and the
+two original entry refusals. Real WPF controls were unshown and
+hidden. The synthetic type selection is compiled only in the owned
+test executable. The 217-case session 0 report was byte-identical to
+the preceding run. Both processes still rejected original activation
+before any vendor call. This was a non-interactive structural test.
+Visible original tree, callback, independent isolation and physical
+effects were **NOT RUN**. AC-001 and AC-002 remain open.
+
+Use the same Windows commands, 30-file baseline and macOS profile
+as in [the identity check](#rejecting-an-unrelated-or-replaced-denial--2026-12-29).
+The 12 unchanged build and test sources match the manifest and
+checkout. Copy the four additional sources from this revision and
+build in a new folder. SHA-256 values for the launch script, route
+executable and project probe were
+`0f5da28e8fac455cc3112af32a599e74110c802351429582d209e0e02cd479d0`,
+`e4712d474e716a195fa835b48de06f5e65abccf1c9de4a45e7a0f18913368579`
+and `f2c78f05ec10740fc119058d8621ff00acf12bbf6449ffb1f14e93bb4ee1363e`.
+
+The macOS checks also passed nine logging cases, two accepted and
+17 refused route receipts, the state, denial and guest policies,
+18 constructor tests, 58 ordinary Rust tests, the one selected
+transcript, 34 project script tests, formatting, lint and scope.
+Use the same command block with the following state check and
+private comparisons replacing the old comparison commands.
+
+```sh
+"$PWSH" -NoLogo -NoProfile -NonInteractive -File "$D/Test-StateInspection.ps1"
+python3 -IB "$G/inspect_history.py"
+python3 -IB "$G/compare_present.py" caseproof07
+cmp "$G/013-caseproof06-session.txt" "$G/013-caseproof07-session.txt"
+for f in OwnedAvailabilityRoute.cs Test-OwnedAvailabilityRoute.ps1 ProjectConstructorProbe.cs Test-HostBusDenial.ps1; do cmp "$G/caseproof07/$f" "$D/$f"; done
+```
+
+Private logs under the Task-010 guest evidence directory
+
+| File | SHA-256 |
+|---|---|
+| `013-histtree.log` | `4b4465cffa2361e32ef5868746ca24957d6e983c8602158789a6684a6a7028c9` |
+| `013-presentbase.log` | `7271d5ce2effe17d076dfc9b69a060ac8894bb818fdf849301dc95e74abed719` |
+| `013-caseproof07-stage.log` | `2837141ba7fa843705045214fd4a839cd844f1ee31895360d3cbd4466e17f0ce` |
+| `013-caseproof07.log` | `1edebad68e076662933c53bab81731f2ed535b0f33b225eee255acc54c798f45` |
+| `013-presentlocal.log` | `022f96a17ecf71e458248edf40a1d7bdf0b6fcdbcddefa39882d9bd7029281cd` |
+| `013-presentproject.log` | `17bf1ce7d9448a9781c0d43331c46daa912d204ba890862522a88dab5103cbfb` |
+
+### Available Windows event sources before isolation · 2026-12-29
+
+At `5256926e2948612fbebbe1fb2d85fb7fd1dd209f`, the development
+guest was reachable and its remote session still relied on the
+guest network. The hypervisor console timed out on the original
+access path. No firewall or virtual adapter setting was changed.
+This leaves the external isolation and cleanup test outstanding.
+
+On Windows 26300.10251 from 23:21:03 to 23:21:04 UTC, a read-only
+Windows PowerShell 5.1 query verified these observations.
+
+- The security audit provider declares event 5152 versions 0–2,
+  5156 versions 0–2 and 5157 versions 0–4. All eleven templates
+  included application, direction, protocol and a process identifier.
+  The identifier spelling varies between `ProcessID` and `ProcessId`.
+  Both relevant system-wide subcategories returned `No Auditing`.
+  The first format checks were inconclusive. This guest returned two
+  blank lines and a six-field CSV with an empty final field. The
+  repeat checked the header, GUID and report values explicitly.
+  No Security event entries were retrieved. See
+  [Microsoft's audit categories](https://learn.microsoft.com/en-us/windows/win32/fwp/auditing-and-logging)
+  and [blocked connection fields](https://learn.microsoft.com/en-us/windows/security/threat-protection/auditing/event-5157).
+- The separate WFP diagnostics option was on, with keywords set
+  to none. The [netsh WFP documentation](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/netsh-wfp)
+  describes the application selector, time window and exclusion of
+  broadcast and multicast events with this setting. The selector
+  accepted both inactive program paths and returned an empty XML
+  result for each one-second query. No capture was started. No
+  positive application or process match was tested.
+
+The baseline used the pre-staged [Task-010](Task-010.md) build report
+`18d7a53ddd3cfd5c6c84795ead9151839a2d5d16d8e246505ee2d39aac168643`,
+launcher `89a4a536021fb993d0aa12767e7530340b67dcf27200e44f5134379663977b47`
+and project child `327841f5a2e6525786cbb7012ebc65c5b69564ec0abc15377aecd85f4311f876`.
+The private command body is retained as `wfp_read.ps1` with the
+stage root parameterized. Its SHA-256 is
+`71e17993389f8eeb1b374e5760268613a2a332c844834730c60722407aa365d4`.
+It checked both images, process inactivity and the exact empty
+response. The commands below identify the queries. Use the pinned
+guest system tools, one verified image path per `$f` and a private
+output location. The check on macOS was
+`python3 -IB "$G/check_wfp.py"`.
+
+```powershell
+Get-WinEvent -ListProvider Microsoft-Windows-Security-Auditing
+auditpol.exe /get '/subcategory:{0CCE9225-69AE-11D9-BED3-505054503030}' /r
+auditpol.exe /get '/subcategory:{0CCE9226-69AE-11D9-BED3-505054503030}' /r
+netsh.exe wfp show options optionsfor=netevents
+netsh.exe wfp show options optionsfor=keywords
+netsh.exe wfp show netevents file=- ('appid='+$f) timewindow=1
+```
+
+The offline comparison accepted the complete repeat. The result
+covers only inventory and idle selector behavior. It provides no
+demonstration that an attempted connection will reach a particular
+event source. During an isolated trial preserve the available events,
+time interval and exact image with the guest and external evidence.
+An application path alone cannot identify a particular process
+instance or a caller inside that process. Investigate a matching
+attempt as a potential direct-access blocker. Treat absent coverage
+or inconclusive attribution as such. The original DCA, a connection
+attempt and external traffic observation were **NOT RUN**.
+
+Private logs under the Task-010 guest evidence directory
+
+| File | SHA-256 |
+|---|---|
+| `013-wfp-report.log` | `27105e82b0473990ed925f18001677d5016a14971e41cd615f93058602cdd0d7` |
+| `013-wfp-options.log` | `a54c4c83db9bed53694be86393678a9a8a4638adefbc0472207cf1afde13a6ed` |
+| `013-wfp-selector.log` | `34fe0adb111c091f136298b891e8c7f7918b7e72173bd75c5796191821e4ec90` |
+| `013-wfp-strict.log` | `e7abbe8bca2a6095c618b95b2e1077a985f5bf60dd2fdc89b012bf6fb8ee76f4` |
+| `013-wfp-compare.log` | `b8cffdff8986b0fead4721efa3966cb1655f50e20ddecd830fe6d214254a35e5` |
