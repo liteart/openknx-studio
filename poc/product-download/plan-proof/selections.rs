@@ -63,6 +63,17 @@ impl Selections {
         let steps = reviewed
             .simulation_steps(observed)
             .map_err(|_| Rejection::Identity)?;
+        Self::from_bound_steps(steps, observed, path)
+    }
+
+    // This helper is private to the containing adapter. The plan proof
+    // obtains its slice from simulation_steps. The device journal already
+    // owns the exact immutable slice returned by device_steps.
+    pub(super) fn from_bound_steps(
+        steps: &[Step],
+        observed: Target,
+        path: ManagementPathCapacity,
+    ) -> Result<Self, Rejection> {
         Self::require_path(path)?;
         let target = IndividualAddress::from_raw(observed.address);
         let mut requests = VecDeque::new();

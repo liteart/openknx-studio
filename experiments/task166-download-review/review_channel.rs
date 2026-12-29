@@ -243,7 +243,6 @@ impl Operator {
 pub(crate) struct Cancellation(Arc<AtomicBool>);
 
 impl Cancellation {
-    #[cfg(not(test))]
     pub(crate) fn flag(&self) -> &AtomicBool {
         &self.0
     }

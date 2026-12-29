@@ -17,6 +17,7 @@ use std::{
     io::{Read, Write},
     net::{Ipv4Addr, SocketAddr, SocketAddrV4},
     sync::Arc,
+    sync::atomic::{AtomicBool, Ordering},
     time::Duration,
 };
 
@@ -29,7 +30,30 @@ impl EventSink for QuietSink {
     fn emit(&self, _event: Event) {}
 }
 
-fn run(wrong_serial: bool, wrong_profile: bool, seed: bool) -> Result<(), &'static str> {
+// One non-secret marker for the same-address replacement tests. Keep
+// packet inspection and all protocol behavior inside the simulator.
+#[derive(Default)]
+struct AuthorizationMarker(AtomicBool);
+impl EventSink for AuthorizationMarker {
+    fn emit(&self, event: Event) {
+        if matches!(event, Event::AuthChanged { .. }) && !self.0.swap(true, Ordering::Relaxed) {
+            let _ = std::io::stderr().write_all(b"authorization\n");
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Replacement {
+    Profile,
+    Image,
+}
+
+fn run(
+    wrong_serial: bool,
+    wrong_profile: bool,
+    seed: bool,
+    replacement: Option<Replacement>,
+) -> Result<(), &'static str> {
     // The runner may terminate us sooner. This limit also bounds an idle
     // simulator or an abandoned runner; no device or cleanup action is implied.
     std::thread::spawn(|| {
@@ -70,14 +94,40 @@ fn run(wrong_serial: bool, wrong_profile: bool, seed: bool) -> Result<(), &'stat
             product.compare_mems.push((address, data));
         }
     }
+    // Only the two fixture replacement modes rebind the previous peer's
+    // local dynamic port. No address or host is read from the caller.
+    let port = if replacement.is_some() {
+        let mut bytes = [0u8; 2];
+        std::io::stdin()
+            .read_exact(&mut bytes)
+            .map_err(|_| "missing_port")?;
+        let port = u16::from_be_bytes(bytes);
+        if port < 49152 {
+            return Err("non_dynamic_port");
+        }
+        port
+    } else {
+        0
+    };
+    if replacement == Some(Replacement::Image) {
+        if !product.compare_mems.is_empty() {
+            return Err("existing_comparison");
+        }
+        product.compare_mems.push((0x4000, vec![0x55]));
+    }
     let mut serial = vec![0, 0x83, 1, 2, 3, 4];
     if wrong_serial {
         serial[5] ^= 1;
     }
     let mut comparison = vec![0, 0, 0, 0, 1, 0x2c];
-    if wrong_profile {
+    if wrong_profile || replacement == Some(Replacement::Profile) {
         comparison[5] ^= 1;
     }
+    let events: Arc<dyn EventSink> = if replacement.is_some() {
+        Arc::new(AuthorizationMarker::default())
+    } else {
+        Arc::new(QuietSink)
+    };
     let device = Device::from_product_with_overrides(
         TARGET,
         &product,
@@ -86,7 +136,7 @@ fn run(wrong_serial: bool, wrong_profile: bool, seed: bool) -> Result<(), &'stat
             mask: Some("0705".into()),
             ..Default::default()
         },
-        Arc::new(QuietSink),
+        events,
     )
     .map_err(|_| "profile_rejected")?
     .with_property(0, 11, serial)
@@ -99,7 +149,7 @@ fn run(wrong_serial: bool, wrong_profile: bool, seed: bool) -> Result<(), &'stat
     }
     let mut bus = Bus::new(Arc::new(QuietSink));
     bus.add_device(device);
-    let endpoint = SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0));
+    let endpoint = SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, port));
     let mut server = KnxnetIpServer::bind(endpoint, bus).map_err(|_| "bind_failed")?;
     server.set_plain_address(0x11fe);
     let selected = server.local_addr().map_err(|_| "endpoint_unavailable")?;
@@ -126,16 +176,21 @@ fn main() {
     let wrong_serial = option.as_deref() == Some(std::ffi::OsStr::new("--wrong-serial"));
     let wrong_profile = option.as_deref() == Some(std::ffi::OsStr::new("--wrong-profile"));
     let seed = option.as_deref() == Some(std::ffi::OsStr::new("--seed-comparison"));
+    let replacement = match option.as_deref().and_then(std::ffi::OsStr::to_str) {
+        Some("--rebind-profile") => Some(Replacement::Profile),
+        Some("--rebind-image") => Some(Replacement::Image),
+        _ => None,
+    };
     if mode != "--synthetic"
-        || (option.is_some() && !wrong_serial && !wrong_profile && !seed)
+        || (option.is_some() && !wrong_serial && !wrong_profile && !seed && replacement.is_none())
         || args.next().is_some()
     {
         eprintln!(
-            "loopback_peer.arguments_rejected: Use --synthetic [--wrong-serial|--wrong-profile|--seed-comparison]."
+            "loopback_peer.arguments_rejected: Use --synthetic [--wrong-serial|--wrong-profile|--seed-comparison|--rebind-profile|--rebind-image]."
         );
         std::process::exit(2);
     }
-    if let Err(key) = run(wrong_serial, wrong_profile, seed) {
+    if let Err(key) = run(wrong_serial, wrong_profile, seed, replacement) {
         eprintln!("loopback_peer.{key}: The synthetic peer stopped.");
         std::process::exit(1);
     }

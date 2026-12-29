@@ -41,6 +41,8 @@ impl SelectedBefore<'_> {
 /// Keep the exact samples and qualified admission together for the eventual
 /// consuming challenge. Dropping the value abandons this operator connection.
 pub(crate) struct DeviceReview {
+    #[cfg(test)]
+    observed_peer: SocketAddrV4,
     waiting: Option<Waiting>,
     #[cfg(test)]
     pub(crate) cancel_after_receipt: bool,
@@ -176,6 +178,8 @@ impl Handler {
             .map_err(HandlerFailure::Material)?;
         self.check_device_window(&mut wall)?;
         Ok(DeviceReview {
+            #[cfg(test)]
+            observed_peer: gateway,
             #[cfg(test)]
             cancel_after_receipt: false,
             waiting: Some(Waiting {

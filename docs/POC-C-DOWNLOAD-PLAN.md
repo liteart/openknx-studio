@@ -918,6 +918,62 @@ has a partial line. An unavailable receipt fails closed. The temporary
 directory is discarded after assertions. No physical success or functional
 effect can be established here. A possible write still requires quarantine.
 
+### Rehearsing the recorded device proposal
+
+[Task-188](../tasks/Task-188.md) joins the single review to the
+connected executor in the simulator test build. The only entry
+consumes the in-memory handoff. Its destination is the same IPv4
+loopback endpoint used for the first continuous observation. The
+private gateway in the proposal is never used for these datagrams.
+The existing rehearsal entry still refuses device proposals. There
+is no installed entry for this exercise.
+
+The test supplies one synthetic authorization request through a
+callback. Before requesting it and after it returns, check the held
+selection, evidence, both clocks and cancellation. Reserve more than
+96 seconds before asking. That allowance consists of 20 seconds for
+a new tunnel, the identity and authorization steps and the complete
+starting comparison, plus the 76 seconds for the remaining simulator
+work described below. Give the input at most 30 seconds from the
+excess. A 120-second window with no elapsed time therefore leaves at
+most 24 seconds for input. No elapsed time can be recovered by opening
+a new connection.
+
+After the path and device capacities have been checked, construct
+the typed writes from the journal's immutable device steps. The
+separate simulation selector is used only by the original rehearsal.
+Check the cleared control mode, serial, manufacturer, both comparisons,
+application and loaded objects before supplying the test credential.
+The selected authorization level is zero. Recheck the entire starting
+image on that same session before the first unload. The fork owns
+every transport exchange, including restart and retirement.
+
+After successful writer retirement and gateway close, use a new
+session for the full comparison. Check the fresh path and device
+profile, three loaded objects and five spans. Append
+`device_rehearsal_terminal.v1` within the same journal, with the
+proposal digest and closure observations. A subsequent
+`device_rehearsal_filing_refusal.v1` overrides a comparison if the
+last sync consumes the remaining time or a final check fails.
+Untrusted evidence blocks appending. Any possible change retains
+quarantine, including a matching simulated result.
+
+Two failure tests retire the first simulator after review and start
+a second simulator on the same dynamic loopback port. Only these two
+modes accept the previous port on standard input. They emit at most
+one marker for the simulator's public authorization event. The marker
+contains no key or telegram. A changed profile must prevent this
+event. A changed starting byte must prevent the unload, even after
+an accepted synthetic credential. The unmodified peer separately
+tests an unconfirmed long memory response and uncertain device close.
+
+Run the connected command above. For a serial run of just the
+device cases, add `--device-only`. The runner allows up to 12 seconds
+for the child process to import the product and announce its endpoint.
+This wait cannot extend an already issued review. This test supplies
+no physical writer receipt, functional observation or qualification of the
+simulation time limits on hardware.
+
 ### Timing before the first unload
 
 [Task-175](../tasks/Task-175.md) adds a timing policy to the synthetic

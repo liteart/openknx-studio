@@ -11,13 +11,27 @@ fn device_before_material(
     crate::macos_peer::ExpectedOperator,
     String,
 ) {
+    device_before_material_until(device, first_byte, 90)
+}
+
+fn device_before_material_until(
+    device: bool,
+    first_byte: u8,
+    seconds: u64,
+) -> (
+    SuccessorFixture,
+    RouteLease,
+    super::replacement::successor::material::Prepared,
+    crate::macos_peer::ExpectedOperator,
+    String,
+) {
     let gateway = "10.18.5.9:3671".parse().unwrap();
     let fixture = SuccessorFixture::on_route(gateway);
     let plan = replacement_plan(3);
     let reviewed = plan.review(plan.digest()).unwrap();
     let mut scope = replacement_scope();
     scope.gateway = gateway;
-    scope.expires_at_utc_seconds = review_clock() + 90;
+    scope.expires_at_utc_seconds = review_clock() + seconds;
     // Independent known peer baseline, never derived from the observed image.
     let first = [first_byte];
     let mut spans = replacement_start().spans.to_vec();
@@ -87,8 +101,27 @@ fn device_before_operator(
 }
 
 fn device_before_peer(option: Option<&str>) -> (SyntheticPeer, std::net::SocketAddrV4) {
+    selected_device_peer(option, true)
+}
+
+fn selected_device_peer(
+    option: Option<&str>,
+    extended: bool,
+) -> (SyntheticPeer, std::net::SocketAddrV4) {
+    start_device_peer(option, extended, None)
+}
+
+fn start_device_peer(
+    option: Option<&str>,
+    extended: bool,
+    replaced_port: Option<u16>,
+) -> (SyntheticPeer, std::net::SocketAddrV4) {
     use std::process::{Command, Stdio};
-    let mut command = Command::new(env!("TASK027_PLAN_SIM_EXTENDED"));
+    let mut command = Command::new(if extended {
+        env!("TASK027_PLAN_SIM_EXTENDED")
+    } else {
+        env!("TASK027_PLAN_SIM")
+    });
     command.arg("--synthetic");
     if let Some(option) = option {
         command.arg(option);
@@ -96,12 +129,29 @@ fn device_before_peer(option: Option<&str>) -> (SyntheticPeer, std::net::SocketA
     let seed = option == Some("--seed-comparison");
     let mut peer = SyntheticPeer(
         command
-            .stdin(if seed { Stdio::piped() } else { Stdio::null() })
+            .stdin(if seed || replaced_port.is_some() {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            })
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
+            .stderr(if replaced_port.is_some() {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            })
             .spawn()
             .unwrap(),
     );
+    if let Some(port) = replaced_port {
+        use std::io::Write;
+        peer.0
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(&port.to_be_bytes())
+            .unwrap();
+    }
     if seed {
         use knx_selected_product_parser::glass_lite_plan::Step;
         use std::io::Write;
@@ -125,10 +175,16 @@ fn device_before_peer(option: Option<&str>) -> (SyntheticPeer, std::net::SocketA
             .read_line(&mut ready);
         let _ = sender.send(result.map(|_| ready));
     });
-    let ready = receiver
-        .recv_timeout(std::time::Duration::from_secs(2))
-        .unwrap()
-        .unwrap();
+    // Process startup also imports the registered product. Allow for
+    // parallel local builds without changing any service or bus timeout.
+    let ready = match receiver.recv_timeout(std::time::Duration::from_secs(12)) {
+        Ok(line) => line.unwrap(),
+        Err(error) => {
+            drop(peer);
+            reader.join().unwrap();
+            panic!("synthetic peer did not announce its endpoint: {error}");
+        }
+    };
     reader.join().unwrap();
     let mut parts = ready.split_whitespace();
     assert_eq!(parts.next(), Some("READY"));

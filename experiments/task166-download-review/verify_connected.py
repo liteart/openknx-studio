@@ -176,17 +176,19 @@ impl Client {
     module.mkdir()
     shutil.copyfile(verify.HERE / "connected.rs", module / "connected.rs")
     (module / "connected").mkdir()
+    verify.copy_review_source("device_dispatch.rs", module / "connected/device_dispatch.rs")
     shutil.copyfile(verify.PRODUCT / "plan-proof/selections.rs", module / "connected/selections.rs")
     with (journal / "step_journal.rs").open("a") as src:
         src.write("\npub(crate) mod connected;\n")
     shutil.copyfile(verify.HERE / "connected_tests.rs", journal / "connected_tests.rs")
     verify.copy_review_source("endpoint_tests.rs", journal / "endpoint_tests.rs")
-    for name in ("device_before_tests.rs", "device_review_tests.rs"):
+    for name in ("device_before_tests.rs", "device_review_tests.rs", "device_dispatch_tests.rs"):
         verify.copy_review_source(name, journal / name)
     with (journal.parent / "tests.rs").open("a") as src:
         src.write('\ninclude!("replacement/connected_tests.rs");\ninclude!("replacement/endpoint_tests.rs");\n')
         src.write('include!("replacement/device_before_tests.rs");\n')
         src.write('include!("replacement/device_review_tests.rs");\n')
+        src.write('include!("replacement/device_dispatch_tests.rs");\n')
     return pinned / "Cargo.lock"
 
 
@@ -210,6 +212,8 @@ def check_metadata(metadata):
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] not in ([], ["--terminal-only"]):
-        raise SystemExit("Expected no arguments or --terminal-only.")
-    verify.run(connected=True, terminal_only=bool(sys.argv[1:]))
+    options = sys.argv[1:]
+    if options not in ([], ["--terminal-only"], ["--device-only"]):
+        raise SystemExit("Expected no arguments, --terminal-only or --device-only.")
+    verify.run(connected=True, terminal_only=options == ["--terminal-only"],
+               device_only=options == ["--device-only"])

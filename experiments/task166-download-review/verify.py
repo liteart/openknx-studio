@@ -36,7 +36,9 @@ def copy_review_source(name, target):
     shutil.copyfile(path, target)
 
 
-def run(connected=False, *, terminal_only=False):
+def run(connected=False, *, terminal_only=False, device_only=False):
+    if device_only and (terminal_only or not connected):
+        raise ValueError("The device suite requires the local connected proof.")
     if sys.platform != "darwin" or os.geteuid() == 0:
         raise SystemExit("Run unprivileged on macOS.")
     if terminal_only and not connected:
@@ -164,9 +166,14 @@ def run(connected=False, *, terminal_only=False):
         clients = ["--bin", "task169-replacement-review", "--bin", "task172-replacement-check", "--bin", "task176-prepare-review"]
         cargo("build", "--locked", "--offline", "--lib", *clients)
         cargo("clippy", "--locked", "--offline", "--lib", "--tests", *clients, "--", "-D", "warnings")
+        if device_only:
+            cargo("test", "--locked", "--offline", "--lib", "--", "--show-output",
+                  "--test-threads=1", "device_before", "device_review", "device_dispatch")
+            return
         cargo("test", "--locked", "--offline", "--lib", "--", "--show-output", "root_passkey::tests::", "assertion_store::tests::",
               "root_passkey::replacement::step_journal::tests::",
               "root_passkey::replacement::step_journal::connected::sampling_tests::",
+              "root_passkey::replacement::step_journal::connected::device_dispatch::tests::",
               "operator_connection::review_channel::device_before::device_review::tests::")
         cargo("test", "--locked", "--offline", "--lib", "operator_browser::review_browser::", "--", "--show-output")
         if connected:

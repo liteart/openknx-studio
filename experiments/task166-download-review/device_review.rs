@@ -14,13 +14,49 @@ use std::{
 /// A single-use handoff with a borrow of the exact retained plan.
 /// No file, serialized receipt or client credential can construct it.
 pub(crate) struct RecordedDevice<'a> {
+    #[cfg(test)]
+    observed_peer: std::net::SocketAddrV4,
     journal: StepJournal<'a>,
     reviewed: Reviewed<'a>,
     clock: Window,
 }
 
+// The test dispatcher accepts only RecordedDevice. These parts can be
+// obtained together by consuming it, never submitted as dispatch inputs.
 #[cfg(test)]
-impl RecordedDevice<'_> {
+pub(crate) struct RehearsalParts<'a> {
+    pub(crate) journal: StepJournal<'a>,
+    pub(crate) reviewed: Reviewed<'a>,
+    pub(crate) peer: std::net::SocketAddrV4,
+    pub(crate) cancellation: Cancellation,
+    pub(crate) deadline: Instant,
+    pub(crate) expires: u64,
+    pub(crate) wall: Duration,
+}
+
+#[cfg(test)]
+impl<'a> RecordedDevice<'a> {
+    pub(crate) fn into_rehearsal_parts(self) -> RehearsalParts<'a> {
+        RehearsalParts {
+            journal: self.journal,
+            reviewed: self.reviewed,
+            peer: self.observed_peer,
+            cancellation: self.clock.cancellation,
+            deadline: self.clock.deadline,
+            expires: self.clock.expires,
+            wall: self.clock.wall,
+        }
+    }
+
+    pub(crate) fn shorten_after_unload_for_fixture(&mut self) {
+        self.journal
+            .shorten_after_unload_intent_for_fixture(Duration::from_secs(75));
+    }
+
+    pub(crate) fn expire_at_filing_for_fixture(&mut self) {
+        self.journal.expire_after_terminal = true;
+    }
+
     pub(crate) fn proposal_sha256(&self) -> &str {
         self.journal.review_digest_for_fixture()
     }
@@ -238,6 +274,8 @@ impl DeviceReview {
             return Err(error);
         }
         Ok(RecordedDevice {
+            #[cfg(test)]
+            observed_peer: self.observed_peer,
             journal,
             reviewed,
             clock,

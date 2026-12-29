@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The protected selection admits one read-only starting observation.
-//! Dispatch still accepts only synthetic journals on loopback.
+//! The connected executor is confined to loopback. The additional device
+//! ceremony can only enter it from the disposable test build.
+#[cfg(test)]
+mod device_dispatch;
 use crate::operator_connection::review_channel::device_before::SelectedBefore;
 mod selections;
 
@@ -56,6 +59,11 @@ const POST_TAIL: Duration = RETIRE.saturating_add(LIMIT).saturating_add(JOURNAL_
 const RESTART_TAIL: Duration = LIMIT.saturating_add(POSTCHECK).saturating_add(POST_TAIL);
 const CONFIGURE_TAIL: Duration = RETIRE.saturating_add(RESTART_TAIL);
 const UNLOAD_WINDOW: Duration = CONFIGURE.saturating_add(CONFIGURE_TAIL);
+// Extra simulator allowance for a new tunnel, full identity check, one
+// authorization, the complete Before and intent/outcome persistence.
+const PREFIX: Duration = Duration::from_secs(20);
+#[cfg(test)]
+const DEVICE_WINDOW: Duration = PREFIX.saturating_add(UNLOAD_WINDOW);
 
 struct WorkWindow {
     deadline: Instant,
@@ -354,6 +362,17 @@ impl Driver<'_> {
         Ok(())
     }
 
+    fn selected_profile(&self, session: &mut ManagementSession<'_>) -> Result<(), Failure> {
+        if self.property(session, 0, 11, 6)? != self.target.serial
+            || self.property(session, 0, 12, 2)? != self.target.application[..2]
+            || self.property(session, 0, 78, 6)? != PROFILE_COMPARISON
+            || self.property(session, 0, 78, 6)? != PROFILE_COMPARISON
+        {
+            return Err(Failure::Identity);
+        }
+        self.application(session)
+    }
+
     fn loaded(&self, session: &mut ManagementSession<'_>) -> Result<(), Failure> {
         for object in 1..=3 {
             let limit = self.budget(LIMIT)?;
@@ -472,6 +491,7 @@ impl Driver<'_> {
         &self,
         session: &mut ManagementSession<'_>,
         sequence: &mut Sequence,
+        journal: &StepJournal<'_>,
         attempt: Attempt<'_>,
         bytes: &'b mut Vec<u8>,
     ) -> Result<StepOutcome<'b>, Failure> {
@@ -500,16 +520,30 @@ impl Driver<'_> {
                         RouterPath::Complete(&[]),
                     )
                     .map_err(|_| Failure::Capacity)?;
-                    sequence.writes = Some(
+                    let writes = if journal.device_replacement {
+                        if bytes.as_slice() != PROFILE_DEVICE_CAPACITY {
+                            return Err(Failure::Capacity);
+                        }
+                        Selections::from_bound_steps(journal.steps, self.target, path)
+                    } else {
                         Selections::prepare(self.reviewed, self.target, path)
-                            .map_err(|_| Failure::Capacity)?,
-                    );
+                    };
+                    sequence.writes = Some(writes.map_err(|_| Failure::Capacity)?);
                 }
                 Ok(StepOutcome::Property(bytes))
             }
             Step::AuthorizeOnce => {
                 // Never send even the synthetic credential to a mismatched peer.
-                self.identity(session)?;
+                if journal.device_replacement {
+                    if sequence.writes.is_none() || self.property(session, 0, 14, 1)? != [0] {
+                        return Err(Failure::Identity);
+                    }
+                    self.selected_profile(session)?;
+                    self.loaded(session)?;
+                    journal.check_binding(now())?;
+                } else {
+                    self.identity(session)?;
+                }
                 self.ready()?;
                 let key = sequence.key.take().ok_or(Failure::Authorization)?;
                 let mut request = ConnectedAuthorize::new(address, key);
@@ -635,7 +669,7 @@ impl StepJournal<'_> {
                 .is_ok_and(|steps| std::ptr::eq(self.steps, steps))
         {
             report.result = self
-                .drive(reviewed, cancel, key, &mut report)
+                .drive(reviewed, cancel, key, &mut report, self.gateway, last_wall)
                 .map(|observed| {
                     last_wall = observed;
                     ReadbackOutcome::MatchingAfter
@@ -737,11 +771,16 @@ impl StepJournal<'_> {
         cancel: &AtomicBool,
         key: AuthorizeRequest,
         report: &mut Report,
+        local_peer: SocketAddrV4,
+        last_wall: Duration,
     ) -> Result<Duration, Failure> {
+        if !loopback(local_peer) {
+            return Err(Failure::Route);
+        }
         let rt = runtime()?;
         let mut driver = Driver {
             work: None,
-            last_wall: Cell::new(Duration::ZERO),
+            last_wall: Cell::new(last_wall),
             rt,
             cancel,
             reviewed,
@@ -750,10 +789,14 @@ impl StepJournal<'_> {
             deadline: self.deadline,
             last_time: self.last_time,
         };
+        if self.device_replacement {
+            self.check_binding(now())?;
+            driver.begin_window(PREFIX, UNLOAD_WINDOW)?;
+        }
         // Always retire the first tunnel before independent postconditions.
         with_session(
             &mut driver,
-            Peer::Loopback(self.gateway),
+            Peer::Loopback(local_peer),
             &mut report.sessions[0],
             |driver, session, interface| {
                 let mut sequence = Sequence {
@@ -766,13 +809,15 @@ impl StepJournal<'_> {
                 self.run_steps(driver, session, &mut sequence, &mut report.quarantine)
             },
         )?;
+        self.check_binding(now())?;
         driver.begin_window(POSTCHECK, POST_TAIL)?;
         with_session(
             &mut driver,
-            Peer::Loopback(self.gateway),
+            Peer::Loopback(local_peer),
             &mut report.sessions[1],
-            |driver, session, _| self.after(driver, session),
+            |driver, session, interface| self.after(driver, session, interface),
         )?;
+        self.check_binding(now())?;
         require_window(driver.remaining()?, JOURNAL_MARGIN)?;
         Ok(driver.last_wall.get())
     }
@@ -845,7 +890,7 @@ impl StepJournal<'_> {
                 return Err(self.refuse_timing(reason));
             }
             let mut bytes = Vec::new();
-            let observed = driver.exchange(session, sequence, attempt, &mut bytes);
+            let observed = driver.exchange(session, sequence, self, attempt, &mut bytes);
             let (evidence, error) = match observed {
                 Ok(outcome) => (outcome, None),
                 Err(reason) => (StepOutcome::Unknown, Some(reason)),
@@ -878,22 +923,30 @@ impl StepJournal<'_> {
         &mut self,
         driver: &Driver<'_>,
         session: &mut ManagementSession<'_>,
+        interface: CapacityObservation,
     ) -> Result<(), Failure> {
         if self.state != State::PostconditionsPending {
             return Err(Failure::Selection);
         }
         driver.ready()?;
-        driver
-            .rt
-            .block_on(session.connect(driver.budget(LIMIT)?))
-            .map_err(|_| Failure::Session)?;
-        if driver.descriptor(session)? != self.target.mask {
-            return Err(Failure::Identity);
-        }
-        if driver.property(session, 0, 14, 1)? != [0] {
-            return Err(Failure::Readback);
+        if self.device_replacement {
+            self.check_binding(now())?;
+            driver.start_read_only(session, interface, true)?;
+            driver.selected_profile(session)?;
+        } else {
+            driver
+                .rt
+                .block_on(session.connect(driver.budget(LIMIT)?))
+                .map_err(|_| Failure::Session)?;
+            if driver.descriptor(session)? != self.target.mask {
+                return Err(Failure::Identity);
+            }
+            if driver.property(session, 0, 14, 1)? != [0] {
+                return Err(Failure::Readback);
+            }
         }
         let evidence = driver.snapshot(session, ReadbackStage::After)?;
+        self.check_binding(now())?;
         let matches = evidence.outcome == ReadbackOutcome::MatchingAfter;
         self.persist(serde_json::json!({"kind":"independent_readback","matches":matches,
             "observed_image_sha256":evidence.observed_image_sha256,"physical_success":false,"at_utc_seconds":now()}))?;
@@ -1024,14 +1077,7 @@ pub(crate) fn continuous_before(
             driver.start_read_only(session, interface, true)?;
             // The same accessible profile as the Task-182 measurement.
             // No credential or executable step list is available in this path.
-            if driver.property(session, 0, 11, 6)? != driver.target.serial
-                || driver.property(session, 0, 12, 2)? != driver.target.application[..2]
-                || driver.property(session, 0, 78, 6)? != PROFILE_COMPARISON
-                || driver.property(session, 0, 78, 6)? != PROFILE_COMPARISON
-            {
-                return Err(Failure::Identity);
-            }
-            driver.application(session)?;
+            driver.selected_profile(session)?;
             driver.sample(session)
         },
     )?;
