@@ -705,3 +705,9 @@ does not establish a current sample or an approved recovery revision.
 sampling fence cover all 13 sections. The longer comparison in the
 programming session and the independent postcheck still require
 physical timing evidence. No physical session was opened.
+
+### Replacement checker and operator connection · 2026-12-29
+
+[Task-172](Task-172.md#technical-acceptance--2026-12-29) passed the
+check-only and loopback tests at `e19ced7c6d33a809c41d7e3bcefaa408fac0b02b`. The existing service remains
+unchanged. Neither the installed checks nor a physical download ran.
