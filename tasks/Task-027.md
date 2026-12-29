@@ -653,3 +653,11 @@ The two observations remain private. The rehearsal used a synthetic
 gateway and an expired operation. It conferred no authority. The
 protected execution service, fresh checks, one-use operator approval,
 physical download and functional verification remain outstanding.
+
+### Local operator client · 2026-12-29
+
+[Task-169](Task-169.md#technical-acceptance--2026-12-29) passed at
+`61db9ab9e21177b953525b9b252c2e6d702a05ba` for the standalone client and
+temporary peers. The installed property service was unchanged. The
+qualified replacement service, actual operator session and physical
+tests remain outstanding.
