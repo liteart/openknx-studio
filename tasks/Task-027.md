@@ -61,6 +61,7 @@ Prove the end-to-end KNXPROD-to-device chain on the approved reference device, w
 - [Task-177](Task-177.md) builds a separately identified check-only candidate for local comparison.
 - [Task-178](Task-178.md) separates the review connection from the property endpoint.
 - [Task-179](Task-179.md) provides the passive command and private observation record.
+- [Task-180](Task-180.md) acquires a separate read-only image after confirmed writer retirement.
 
 **Required phase gate:** None; execute only satisfied prerequisites and approved lab actions.
 
