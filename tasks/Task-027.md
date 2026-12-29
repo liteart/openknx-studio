@@ -965,3 +965,13 @@ receipt. The retained journal has the original lease and deadlines.
 The test used a software credential. Delivery failure, expiry and
 cancellation blocked the handoff. A recorded review alone supplies
 neither a device key nor permission to reuse an earlier review.
+
+### Recorded device rehearsal · 2026-12-29
+
+[Task-188](Task-188.md) at `7c63404540980c7bf61957bcff5826cbfa20f12e` exercised the recorded device
+plan through confirmed retirement and complete readback on a local
+peer. The simulator used the exact retained steps, a software passkey
+and one synthetic authorization. Profile and image changes at the same
+endpoint were refused before the first unload. A missing memory echo
+left the operation uncertain. Both the test route and timing limits
+are specific to the simulation. No household change was made.
