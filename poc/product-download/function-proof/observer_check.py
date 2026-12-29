@@ -1,0 +1,193 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Build the independent observer offline. Only --loopback starts owned UDP tests."""
+
+import json
+import os
+from pathlib import Path
+import re
+import runpy
+import subprocess
+import sys
+import tempfile
+import tomllib
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[2]
+POLICY = runpy.run_path(str(HERE / "verify.py"))
+LOCK = "11b89d1b57eace8609456c1ef4fc6ce8156be8ca4e7ed2a649b500c50dfc81e4"
+# This path dependency exists only in the fresh pinned proof directory.
+MANIFEST = """[package]
+name = "task179-switch-observer"
+version = "0.0.0"
+edition = "2024"
+publish = false
+[workspace]
+[dependencies]
+knust = { path = "../fork", default-features = false, features = ["dpt"] }
+tokio = { version = "=1.53.1", default-features = false, features = ["rt", "macros", "time", "net", "signal"] }
+serde = { version = "=1.0.229", features = ["derive"] }
+serde_json = "=1.0.154"
+sha2 = { version = "=0.11.0", default-features = false }
+nix = { version = "=0.31.3", default-features = false, features = ["user", "fs", "signal", "process"] }
+exacl = { path = "../exacl", default-features = false }
+[dev-dependencies]
+tempfile = "=3.24.0"
+"""
+
+
+def packages(path):
+    return {
+        (p["name"], p["version"], p["source"], p.get("checksum"))
+        for p in tomllib.loads(path.read_text())["package"]
+        if "source" in p
+    }
+
+
+def main(args):
+    if args not in ([], ["--loopback"], ["--build-observer"]):
+        raise ValueError("unexpected mode")
+    if os.geteuid() == 0 or sys.platform != "darwin" or os.uname().machine != "arm64":
+        raise ValueError("unprivileged macOS arm64 required")
+    tools = runpy.run_path(str(ROOT / "experiments/task020-guard/run_adapter_check.py"))
+    git = tools["git_bytes"]
+    fork = Path(os.environ["OBS_FORK"]).resolve(strict=True)
+    revision = POLICY["REVISION"]
+    if (
+        Path(os.fsdecode(git(fork, "rev-parse", "--show-toplevel")).strip()).resolve() != fork
+        or git(fork, "rev-parse", "HEAD").decode().strip() != revision
+        or git(fork, "status", "--porcelain", "--untracked-files=all")
+    ):
+        raise ValueError("clean observation fork required")
+    with tempfile.TemporaryDirectory(prefix="task179-") as tmp:
+        work = Path(tmp).resolve()
+        env = tools["isolated_build_env"](work)
+        source = work / "fork"
+        pins = tools["export_pinned_tree"](fork, source, revision)
+        if pins["Cargo.lock"]["sha256"] != POLICY["LOCK"]:
+            raise ValueError("unexpected fork lock")
+        acl_revision = "18275aa1a82aae9a786b108b0db0992a4d06e6e2"
+        acl_tree = "8a283b273ca09aa8b1b0eac9dbfc71a94895c1b6"
+        cache = Path(os.environ["CARGO_HOME"]) / "git/checkouts"
+        checkouts = list(cache.glob("exacl-*/18275aa"))
+        if (
+            len(checkouts) != 1
+            or git(checkouts[0], "rev-parse", acl_revision + "^{tree}").decode().strip() != acl_tree
+        ):
+            raise ValueError("pinned Task-153 ACL checkout required")
+        tools["export_pinned_tree"](checkouts[0], work / "exacl", acl_revision)
+        project = work / "observer"
+        src = project / "src"
+        src.mkdir(parents=True)
+        lock = project / "Cargo.lock"
+        lock.write_bytes((source / "Cargo.lock").read_bytes())
+
+        def copy(name, dest):
+            path = HERE / name
+            if path.is_symlink() or not path.is_file() or path.stat().st_size > 65536:
+                raise ValueError("unexpected observer source")
+            dest.write_bytes(path.read_bytes())
+
+        for name, dest in [
+            ("observer.rs", "main.rs"),
+            ("assessment.rs", "assessment.rs"),
+            ("observer_tests.rs", "observer_tests.rs"),
+        ]:
+            copy(name, src / dest)
+        tests = project / "tests"
+        tests.mkdir()
+        # Reuse the original public-API peer fixture without implementing
+        # a handshake or transport codec in the editor.
+        peer = (source / "tests/test_passive_group.rs").read_text()
+        (tests / "command.rs").write_text(peer + "\nmod observer_peer;\n")
+        copy("observer_peer.rs", tests / "observer_peer.rs")
+        # Avoid Cargo auto-discovering the included test module as a target.
+        (project / "Cargo.toml").write_text(
+            MANIFEST.replace("[package]", "[package]\nautotests = false")
+            + '\n[[test]]\nname="command"\npath="tests/command.rs"\n'
+        )
+
+        def run(*command):
+            result = subprocess.run(
+                command,
+                cwd=project,
+                env=env,
+                stdin=subprocess.DEVNULL,
+                timeout=240,
+                stdout=subprocess.PIPE,
+            )
+            if result.returncode:
+                sys.stderr.write(result.stdout[-8192:].decode(errors="replace"))
+                result.check_returncode()
+            return result.stdout.decode()
+
+        run(
+            "rustfmt",
+            "--edition",
+            "2024",
+            "--check",
+            "--config",
+            "skip_children=true",
+            *sorted(src.glob("*.rs")),
+            tests / "observer_peer.rs",
+        )
+        info = json.loads(
+            run(
+                "cargo",
+                "metadata",
+                "--offline",
+                "--format-version",
+                "1",
+                "--filter-platform",
+                "aarch64-apple-darwin",
+            )
+        )
+        allowed = (
+            packages(source / "Cargo.lock")
+            | packages(ROOT / "experiments/task153-broker/Cargo.lock")
+            | packages(ROOT / "poc/product-download/Cargo.lock")
+        )
+        if packages(lock) - allowed or tools["digest"](lock) != LOCK:
+            raise ValueError("unexpected combined observer lock " + tools["digest"](lock))
+        ids = [p["id"] for p in info["packages"] if p["name"] == "knust"]
+        if len(ids) != 1 or [n["features"] for n in info["resolve"]["nodes"] if n["id"] in ids] != [
+            ["dpt"]
+        ]:
+            raise ValueError("unexpected fork features")
+        flags = ["--locked", "--offline"]
+        run("cargo", "clippy", *flags, "--all-targets", "--", "-D", "warnings")
+        run("cargo", "build", *flags, "--bin", "task179-switch-observer")
+        groups = [["--bin", "task179-switch-observer", "--"]]
+        if args == ["--loopback"]:
+            groups.append(["--test", "command", "--", "observer_peer::"])
+        for group in groups:
+            result = run("cargo", "test", *flags, *group, "--test-threads=1")
+            print(result, end="")
+            if not re.search(r"test result: ok\. [1-9]\d* passed; 0 failed; 0 ignored;", result):
+                raise ValueError("missing required observer tests")
+        if (
+            tools["digest"](lock) != LOCK
+            or tools["digest"](source / "Cargo.lock") != POLICY["LOCK"]
+        ):
+            raise ValueError("lock changed")
+        if args == ["--build-observer"]:
+            # No endpoint or observation arguments reach the binary here.
+            binary = work / "target/debug/task179-switch-observer"
+            parent = ROOT / "private/evidence"
+            if parent.is_symlink() or not parent.is_dir() or parent.stat().st_uid != os.geteuid():
+                raise ValueError("private evidence directory required")
+            directory = Path(tempfile.mkdtemp(prefix="task179-observer-", dir=parent))
+            output = directory / binary.name
+            if binary.is_symlink() or not binary.is_file() or binary.stat().st_size > 134217728:
+                raise ValueError("unexpected observer binary")
+            with output.open("xb") as stream:
+                stream.write(binary.read_bytes())
+                stream.flush()
+                os.fchmod(stream.fileno(), 0o700)
+                os.fsync(stream.fileno())
+            if tools["digest"](output) != tools["digest"](binary):
+                raise ValueError("observer binary changed")
+            print("Build:", output.relative_to(ROOT), tools["digest"](output))
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

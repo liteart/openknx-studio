@@ -818,3 +818,75 @@ directory and adds the editor test modules to the exported test target
 to reuse its peer. The fork worktree, manifests and lockfile remain
 unchanged. The proof checks the resolved host features and compiles
 only with `dpt`. Its results cannot authorize a physical download.
+
+### Passive observation command
+
+[Task-179](../tasks/Task-179.md) builds a separate unprivileged Rust
+command on macOS arm64. Use the same `OBS_FORK` and offline cache as
+above. These commands check the policy and the real command against
+the owned loopback peer, then export a private development binary.
+
+```sh
+proof=poc/product-download/function-proof
+python3 -IB "$proof/observer_check.py"
+python3 -IB "$proof/observer_check.py" --loopback
+python3 -IB "$proof/observer_check.py" --build-observer
+```
+
+Only the middle command opens sockets, confined to its local peer.
+Set `CARGO_HOME` to the offline cache holding the Task-153 exacl
+checkout. The verifier exports its pinned Git tree separately.
+The last command prints the relative binary path and its SHA-256.
+Verify the digest before use. The command does not install anything.
+Dependency resolution is confined to the pinned temporary project.
+The only enabled knust feature is `dpt`. No writer is linked.
+
+Prepare a fresh private directory owned by the operator, mode 0700,
+without additional access grants. Directory, input and report checks
+inspect the open descriptor for macOS ACLs and reject grants or unknown
+entry types. Supply one regular single-link mode
+0600 file `switch-observation.json` in that directory. Require a single
+JSON object of at most 4096 bytes. All fields are required.
+
+| Field | Meaning |
+|---|---|
+| `schema` | Integer 1 |
+| `gateway` | One private or loopback IPv4 socket address string with explicit nonzero port |
+| `command_group`, `feedback_group` | Distinct KNX group addresses as three unsigned byte components each |
+| `command_source`, `feedback_source` | Two different expected individual addresses in the same component format |
+| `command_dpt`, `feedback_dpt` | Each the string `1.001` |
+| `command_secure_required`, `feedback_secure_required` | Each false |
+| `starting_state` | Independent observation of the actual load, boolean true for on |
+| `route_sha256`, `readback_sha256` | Distinct nonzero lowercase SHA-256 strings referencing independent current mapping evidence and completed readback |
+| `expires_at_utc_seconds` | Exclusive integer deadline within five minutes. Leave more than the observation window plus three seconds |
+| `window_ms` | Integer 100 through 30000. Choose enough time for two distinct physical presses and responses |
+
+Run the verified binary from the private directory. `--check-observation`
+followed by the expected SHA-256 of the exact input bytes performs
+offline validation. It cannot establish the source, currency or content
+of either external reference. The operator must verify both, confirm
+writer retirement, the known starting state and the approved route.
+Do not use a historical mapping alone or another commissioning session.
+
+Only `--observe-switches` followed by the same input digest requests
+contact. That operation opens one plain UDP tunnel and acknowledges
+transport traffic. It sends no group read, group write or management
+request. The receiver allows 256 datagrams and 16 selected events.
+Setup uses the fork's two-second timeout and strict close uses one
+second independently. An interrupt or termination signal during
+observation requests cancellation with cleanup. Loss of setup evidence
+can still leave a gateway reservation uncertain.
+
+The command exclusively creates `switch-observation.jsonl` and syncs
+the attempt and directory before contact. The terminal entry retains
+the two status results, selected events, relative nanoseconds and counts.
+Each line is bounded to 16 KiB. Keep the original input and both records
+private. A previous or partial file blocks another invocation. Check
+uncertain closure independently before any further work. No automatic
+retry or continuation exists.
+
+The observer returns success only for the two correlated transitions
+in a complete window with confirmed closure. Record the actual presses
+and physical load changes separately. All records retain
+`physical_success: false`. This command cannot turn a historical trace,
+a synthetic peer or a matching telegram sequence into a hardware PASS.
