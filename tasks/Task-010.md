@@ -1082,3 +1082,55 @@ They are separate from the guest-generated records.
 | `010-negative-second-check.log` | `529329e16bbde622cdf749361151fcd5e5e2459874137b74abddc9fcfb23099f` |
 | `010-negative-second-project.log` | `76806e8312ee861cca3f8860c569ee7d1f8337b9878670681a0ea4d2c403814b` |
 | `010-controller-isolation02.log` | `ce995bd64047ef2ea540e4f1694675780a907a53b4bd6af1812f64747765caf0` |
+
+### Guest console after both tests · 2026-12-30
+
+At 07:59 to 08:06 UTC the authenticated direct console still showed
+the same Windows PowerShell session. The read-only check used the
+[Task-195](Task-195.md) guest from the preceding record. No network
+setting changed. Neither test program was running. The effective
+Domain, Private and Public profiles were on. Each displayed the
+original firewall log path and size 4096, with logging disabled for
+allowed and dropped connections.
+
+The `cvnext` directory showed only selection and status files. The
+status confirmed `GUARD_NOT_READY`, line 286, child -1. It cannot
+satisfy TEST-003. The `edit` status showed child 0. The 59,876-byte
+host log reported a rendered original control at 06:38:26 UTC. It
+reported successful cell and row commits with SDK read `060013CC`
+returning the expected fixture text. The window closed at the hold
+deadline at 06:48:26 UTC. The final SDK check returned 0 at 06:48:28
+UTC. The launcher recorded a confirmed exit, no remaining child and
+cleanup of its temporary directory.
+
+Both inventory documents displayed one installation-root indicator
+for the previously studied 282-byte cleanup file. Neither displayed
+an active adapter, a matching process or a service indicator. See
+[the bounded observation scope](../experiments/dca-constructor/TASK010-GUEST-OBSERVATION.md).
+These readings support TEST-001. The full original bytes, monitoring
+records and both policy stores still require comparison for TEST-002.
+No event query or original execution was repeated. A non-interactive
+SSH check lacked authentication. No new file transfer is claimed.
+
+The commands below use `$caseDirectory` for each selected path.
+The console used the same paths directly. These extracts serve as
+observations only. Retain every original file intact for the full
+`--window` comparison.
+
+```powershell
+Get-Process ProbeLauncher,ProjectConstructorProbe
+netsh.exe advfirewall show allprofiles logging
+netsh.exe advfirewall show allprofiles state
+Get-ChildItem -LiteralPath $caseDirectory
+Get-Content -LiteralPath (Join-Path $caseDirectory 'status.json')
+# For the edit case only
+Get-Content -LiteralPath (Join-Path $caseDirectory 'after.json')
+Get-Content -LiteralPath (Join-Path $caseDirectory 'before.json')
+Get-Content -LiteralPath (Join-Path $caseDirectory 'launcher.log')
+Select-String -Pattern dca.state.ui.edit.end,dca.ui.closed,sdk.ui.final.revalidation,dca.ui.visible -LiteralPath (Join-Path $caseDirectory 'original.log')
+```
+
+| Private console note | SHA-256 |
+|---|---|
+| `010-console-restoration-30.log` | `8455c65e26689331ae0a69a0a6d767e1821422e6902892407e4b7a2c145bf7db` |
+| `010-console-verification-30.log` | `4f247b4f8a81923c1e1ca884937bda2e68a41c10f95c7830b5a21a956b67f8ba` |
