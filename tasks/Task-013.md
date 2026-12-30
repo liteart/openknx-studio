@@ -1310,3 +1310,78 @@ No KNX hardware operation was performed.
 | Helper events | `e11e9311ac22aba1bfdf1426c9ad57b393b545cf1b3f53d1e7028b6dfc34b158` |
 | Manual console notes | `404f62ea96642b483b346b1ad9e517eb65a34378360230e704425c2fcbff946e` |
 | Private comparison | `25681646e712ad15e314ca8bfcf7e40f6e16c5409481df4e33064d9aa28dc0c9` |
+
+### Correct the command owner after inspection 06 (2026-12-30 UTC)
+
+Source `9f04d9689de96a1ddfcdc5c6a81463d1b192a97f` checks the exact
+[factory owner](../docs/DCA-GROUP-AVAILABILITY.md#passive-command-binding-observation)
+separately from the declaring view. The passive scan still requires
+the pinned module, token, base type and name. The additional fixture
+rejects a command owned by the declaring view. The original entry
+guards are unchanged.
+
+**PASS for static metadata.** In the private guest evidence directory
+`$G/owner13`, the private reader extends the pinned group query with
+a bounded initializer, factory and constructor observation. It checks
+the selected field store, branch targets, constructor arguments and
+base signature. The original query comparison remains in force.
+The first nested sandbox failed before inspection. The separate
+guarded run rejected a missing dot in the initializer method identity.
+After correction, both final fresh stages returned identical results
+and affirmative write and network denials. No vendor code was executed.
+From the private reader directory, repeat with a fresh stage for
+each run, using the original input from the linked contract.
+
+```sh
+python3 -IB dca-metadata/run_probe.py --experiment group-query --stage "$STAGE" --pwsh "$PWSH" --output "$STAGE/observed.json"
+cmp proof1.json proof2.json
+```
+
+**PASS locally.** The route self-test failed on the old owner comparison
+before the fix. Repeated the ten PowerShell suites, Python discovery
+with all three private inputs, Ruff, formatting, Clippy, offline Cargo
+tests and script checks from the delayed observation. All 45 Python
+host tests, 58 Rust tests, the separate archived test and 34 script
+tests passed. The route policy accepted two receipts and rejected 36.
+The disabled-parent typecheck command compiled all four C# 5 targets
+in memory. From the private guest evidence directory, run
+
+```sh
+python3 -IB owner13/stage.py --owned-only bac34678ad0ce21c69151e450bf770eeab0ce8a5a36dc213576b132b8e890301 99bc284b30c9b829da02f4e155e6a62b0929d3a4e244a8863abc204eee9b244f f045035dafe427fdeb63ff165bed16a130ed753968500ddbc2df5b05af366b85
+python3 -IB owner13/compare.py --offline-controls
+```
+
+The stage verified 30 prior files, 11 reused sources and five current
+sources. The comparison checked 54 previous lines and rejected eight
+mutations.
+
+| Private evidence | SHA-256 |
+|---|---|
+| Private metadata reader | `0c868440f3ce9e7153b593d91a6fed4601a41ca0cfcc4f3b1201a8f74cb64e81` |
+| Private guarded wrapper | `9d56b25e558a08bbfb5a67b6875ac6ec8a2fff4c103cbde5cb3b436fc957929f` |
+| Both 9,835-byte reports | `b41ec2406fdcc55c0efcbf8fc48c1d6c7c58139fcc44f8e14bacdf0c45e0b2f7` |
+| Local suite log | `a0518473851ad92fb51e8f49aa540cf89b14fb1d5bb332d9d580865d43ec99ca` |
+| Stage manifest | `3c72ac02458206cf91e5470d073267e83603052b2690120fa58826c6ba7a996b` |
+
+**PASS on Windows for the owned fixture.** After six file checks,
+the caseproof13 stage used the Windows commands from the disabled
+parent run. Windows PowerShell 5.1.26100.10248 reported Session 0
+from 15:39:14 to 15:39:46 UTC. The 23 binding checks passed, including
+the view-owner rejection, along with 19 routing and three disabled
+parent cases. Both original entry guards refused with exit 2. The
+parent policy remained Restricted. The process exited 0 with empty
+stderr. Both downloaded files matched guest sizes and hashes.
+
+The first local comparison stopped at the stable-file assertion on
+the build report. The cause was undetermined. After verifying sizes
+and hashes, two unchanged runs of
+`python3 -IB owner13/compare.py --caseproof13` passed the 54-line
+comparison, all 217 Session 0 cases, ten source hashes and 18 output
+checks. This fixture used no original runtime, network isolation
+or KNX hardware. AC-001 and AC-002 remain open.
+
+| Private record | SHA-256 |
+|---|---|
+| 013-caseproof13.log | `b6258395f34635371bdb92a3d8a8f161c845eac838641c4a79acf2745b45f8c5` |
+| 013-caseproof13-build.json | `02ba6cc1a8946f171f4e9744895d9e12b33744b0a20bd66dbf02642466468f6a` |
+| 013-caseproof13-session.txt | `2d7bb9b7b1c67e49d1bb0f93212c2602c9b3711e84f6510307d2ac1441b70467` |
