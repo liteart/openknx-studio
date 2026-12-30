@@ -1486,3 +1486,25 @@ rejected eight. Actual interactive window closure remains untested.
 |---|---|
 | Local suite log | `eb80455edbe11898d7e023623f30af03e48f30b0f7058ae4979b04002ecc64f7` |
 | Stage manifest | `bc395d1b66b21e4c11c9ddf64c1e0e6ef40a1b4d525689746590b36d13379ae2` |
+
+### Reject a replaced binding with an unchanged command (2026-12-30)
+
+Source `b0f71f773d676ee146df4fb4e5a6a54bc9ae5ad1` checks binding
+identity alongside command identity at each index. The earlier
+observer could accept a new binding around the same command. Two
+owned cases replace it during the final continuation check and
+between observation and recording. Changes to delegates on a
+retained binding remain unknown.
+
+**PASS locally on macOS.** The new source check initially failed
+with `PRESENT_BINDING_REQUIRED`. Repeated the passive close commands
+above, including the four C# 5 builds, ten PowerShell suites, 45
+Python host tests, Ruff, formatting, Clippy, 58 offline Rust tests,
+the archived case, 34 script tests and scope and diff checks.
+Private suite log SHA-256
+`bb2ce18aa99578848e44996f6b62b5e4ec56769a69f6ef236c2962127e9bb38c`.
+
+**NOT RUN** for the expanded 25-case Windows binding suite, original
+runtime and hardware. The earlier caseproof14 inputs contain 23
+binding cases. They cannot establish either new Windows result.
+AC-001 and AC-002 remain open.
