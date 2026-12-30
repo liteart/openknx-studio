@@ -996,3 +996,89 @@ Private logs under the Task-010 guest evidence directory
 | `010-window-wire-audit.log` | `ccc3429649df9a9e5982a96640509675e3df3f5a8a7161f22ed5a706af9f0782` |
 | `010-window-all.log` | `0d05dacf70f676f8c9d7493079c43615a005681d6a078787fe924c8ba4a1667d` |
 | `010-firewall-active.log` | `3458026540d7ea3f7cca30ec7ffebc2abbc379e661ca80a16d09a1447b9be55f` |
+
+### Console observation and a separate denial profile · 2026-12-30
+
+The owner authorized an isolated Windows test with the original
+[Task-195](Task-195.md) build at
+`81fdd4da412eacfccf5d773d88a5381d88be6dba`. The initial worker and
+policy helper retained their previous hashes. From the private
+`isolation01` directory, the equivalent Windows PowerShell 5.1 commands
+were
+
+```powershell
+powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File .\Start.ps1 -Preview
+powershell.exe -NoLogo -NoProfile -ExecutionPolicy RemoteSigned -File .\Start.ps1
+```
+
+At 06:24:17 UTC the preview checked the two scripts, private build
+and reference inputs, both policy stores and quiet host. The direct
+console session was active. No RDP processes were reported. The test
+SSH connection closed before the hypervisor disconnected the sole
+virtual Ethernet adapter. The inspected device list and filtered
+current configuration showed no other NIC, USB or PCI forwarding.
+The guest reported disconnected media. The elevated helper reported
+blocking both directions.
+
+* `cvnext` returned `GUARD_NOT_READY` at 06:34:45 UTC after delayed
+  elevation. The 68-second deadline includes that delay. The worker
+  stopped before launcher admission, reported exit -1, quiet processes
+  and restoration. TEST-003 remains **INCONCLUSIVE** for this attempt.
+* `edit` used its own identifier. At 06:38:33 UTC the original MDT
+  DALI window displayed the offline fixture text in the first
+  Description row. The guarded window remained visible after a
+  title-bar action and a close shortcut. It closed at the configured
+  timeout. At 06:48:39 UTC the worker reported
+  `COLLECTED_REQUIRES_OFFLINE_AUDIT`, exit 0, quiet processes and
+  restoration. TEST-001 has a visible observation. The observation
+  alone cannot establish the SDK readback, clean machine or saved state.
+* Bounded hypervisor sampling of the guest-facing tap interface
+  index, received packets and bytes showed no change during the two
+  windows. The observer compared samples once per second and printed
+  every fifteenth sample or the first discrepancy. This cannot identify
+  process activity or attempted traffic. The optional event report
+  was missing after one authorized post-run invocation. The child exit
+  and query coverage are unknown. There was no retry. The original NIC
+  settings were visible again at 06:55 UTC and the trusted SSH endpoint
+  responded. The guest records and cleanup still require independent
+  comparison. TEST-002 and AC-002 remain open.
+
+The first denial attempt retains its own directory. Comparator source
+`7ed054ebc09e7218307a954bd21ccba755c2ac94` allows a separate denial-only
+helper for a single independently supplied run hash. The previous
+comparison refused this synthetic profile with `control`. The updated
+test checks wrong helper, wrong run, UI and cross-stage event records.
+The new private worker SHA-256 is
+`aebc54034d267cb70c34fb8d877a87ad64806f6beda0cda9dc707d35208c3da4`
+and the helper SHA-256 is
+`1dbf06be6655e0c833a79a93a944426748cd0853ad7aced83fb3ffcf39f1e7f5`.
+An independent static review checked both. Preparation grants no
+execution authority. The new Windows run was NOT RUN at this checkpoint.
+
+On the same Mac with the tools and private variables above, seven
+focused tests, 26 constructor tests, 12 synthetic Windows records,
+77 local policy checks, 58 workspace tests, one archived test and 34
+script tests passed. The preceding Cargo, script, Rust formatting and
+Ruff checks passed again. The additional commands were
+
+```sh
+python3 -IB "$G/wfp_wire_check.py" windows
+private/toolchains/powershell-7.6.7/pwsh -NoLogo -NoProfile -NonInteractive -File "$G/Test-Local-isolation01a.ps1" -Stage isolation02
+```
+
+The console transcripts are private notes made during observation.
+They are separate from the guest-generated records.
+
+| Private record | SHA-256 |
+|---|---|
+| `010-before-console-dec30.log` | `c323c9c790741ad5f2bb9d6bda83265b2ea4f7bfcec59dd3a000837493db00e6` |
+| `010-console-dev-dec30.log` | `84cfea4e14e380060c939c9fd768541d901038d03c0a1c1117b80f560e3f6b6e` |
+| `010-console-before-cvnext.txt` | `93aac5f900f884a12ea5920f610ce15f9452ceded998528bbfe13587d2333ccf` |
+| `010-console-cvnext-denied-first.txt` | `49a1fd8f9d2c8e434a333df8ec022c13326bcd8ba1ba30fe5ad266463a126de0` |
+| `010-console-edit-open.txt` | `337072ae9e4be79e32bc6bf61a99e34360674237ec282e4bacdfc3e4bf121994` |
+| `010-console-edit-mid.txt` | `6520a74c2f017cf468dd4f78f777dd7f2cfd875e8939845e61f33e96dffd57d7` |
+| `010-console-edit-closed.txt` | `abb32d8e63d08c520a6ac85a099c4fddc2cbd613297def25d2daf5a810ab7c8f` |
+| `010-negative-second-mismatch.log` | `830402a084e9ab4807532ee34d4eefd359586688b7951d061f9a2a5b14937bb0` |
+| `010-negative-second-check.log` | `529329e16bbde622cdf749361151fcd5e5e2459874137b74abddc9fcfb23099f` |
+| `010-negative-second-project.log` | `76806e8312ee861cca3f8860c569ee7d1f8337b9878670681a0ea4d2c403814b` |
+| `010-controller-isolation02.log` | `ce995bd64047ef2ea540e4f1694675780a907a53b4bd6af1812f64747765caf0` |
