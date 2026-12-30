@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Exercise both build policies without running the resulting tools."""
+"""Exercise the build policies without running the resulting tools."""
 
 import importlib.util
 import os
@@ -49,7 +49,7 @@ def metadata(base, profile=BUILD.FOREGROUND):
         for name, source in profile.commands.items()
     ]
     resolve = {"root": BUILD.BROKER}
-    if profile is BUILD.ADMINISTRATION:
+    if profile is BUILD.ADMINISTRATION or profile is BUILD.RETIREMENT:
         rev = "287bd5c94644688ac2eb93bf09f10a37bc509e0c"
         packages.append(
             {
@@ -247,6 +247,123 @@ class AdministrationBuildTests(unittest.TestCase):
             )
             self.assertEqual((result.returncode, result.stdout), (1, b""))
             self.assertIn(b"Expected no argument", result.stderr)
+
+    def test_retirement_excludes_proofs_and_other_candidates(self):
+        for mode in (
+            "connected",
+            "terminal_only",
+            "device_only",
+            "after_reader",
+            "connection_only",
+            "transfer_only",
+            "build_foreground",
+            "placement_only",
+            "archive_only",
+            "failed_diagnostic_only",
+            "failed_archive_only",
+            "build_administration",
+        ):
+            with (
+                self.subTest(mode=mode),
+                self.assertRaisesRegex(ValueError, "administration"),
+            ):
+                VERIFY.run(build_retirement=True, **{mode: True})
+        for extra in (
+            "--build-administration",
+            "--build-retirement",
+            "--failed-archive-only",
+            "path",
+        ):
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    "-EsB",
+                    str(VERIFY.HERE / "verify.py"),
+                    "--build-retirement",
+                    extra,
+                ],
+                capture_output=True,
+                stdin=subprocess.DEVNULL,
+                timeout=5,
+                check=False,
+            )
+            self.assertEqual((result.returncode, result.stdout), (1, b""))
+            self.assertIn(b"Expected no argument", result.stderr)
+
+    def test_retirement_rejects_foreground_graph_features_and_swapped_targets(self):
+        base, profile = Path("/example"), BUILD.RETIREMENT
+        BUILD.check_commands(base, metadata(base, profile), profile)
+        for field in (
+            "helper",
+            "checker",
+            "dependency",
+            "feature",
+            "command",
+            "duplicate",
+        ):
+            doc = metadata(base, profile)
+            targets = doc["packages"][0]["targets"]
+            match field:
+                case "helper":
+                    targets[0]["src_path"] = targets[1]["src_path"]
+                case "checker":
+                    targets[1]["kind"] = ["test"]
+                case "dependency":
+                    doc["packages"][-1]["source"] += "1"
+                case "feature":
+                    doc["resolve"]["nodes"][0]["features"].append("secure")
+                case "command":
+                    targets[0]["name"] = "task199-preserve-diagnostic"
+                case "duplicate":
+                    targets.append(targets[0].copy())
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                BUILD.check_commands(base, doc, profile)
+
+        def wrong_graph(*args, stdout, **kwargs):
+            stdout.write(tree(base))
+
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory).resolve()
+            doc, cargo = metadata(base, profile), mock.Mock()
+            with self.assertRaises(ValueError):
+                BUILD.build(base, doc, cargo, retirement=True, administration=True)
+            with (
+                mock.patch.object(BUILD.subprocess, "run", wrong_graph),
+                self.assertRaisesRegex(ValueError, "Unrecognized retirement"),
+            ):
+                BUILD.build(base, doc, cargo, retirement=True)
+            cargo.assert_not_called()
+            with (
+                mock.patch.object(BUILD, "check_graph") as graph,
+                mock.patch("builtins.print") as printed,
+            ):
+                BUILD.build(base, doc, cargo, retirement=True)
+                graph.assert_called_once_with(base, profile)
+                printed.assert_called_once_with(
+                    "retirement_graph_sha256=" + BUILD.ADMINISTRATION.graph,
+                    flush=True,
+                )
+            targets = [
+                "--bin",
+                "task210-preserve-failed-diagnostic",
+                "--bin",
+                "task153-install-preflight",
+            ]
+            self.assertEqual(
+                cargo.call_args_list,
+                [
+                    mock.call("build", "--locked", "--offline", *targets),
+                    mock.call(
+                        "clippy",
+                        "--locked",
+                        "--offline",
+                        *targets,
+                        "--",
+                        "-D",
+                        "warnings",
+                    ),
+                ],
+            )
 
     def test_failure_comparison_stays_separate_from_other_proofs(self):
         for mode in ("connected", "placement_only", "archive_only"):

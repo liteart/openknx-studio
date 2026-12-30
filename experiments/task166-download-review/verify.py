@@ -63,8 +63,8 @@ def stage_placement(broker, journal):
 
 
 def stage_failed_diagnostic(broker, journal):
-    # A separate reader in the unprivileged proof. Keep it out of both
-    # connected builds and the installation candidate.
+    # The unprivileged reader and the incident-specific offline command
+    # share this comparison. Neither is part of the connected host.
     for name in ("failed_diagnostic.rs", "failed_diagnostic_tests.rs"):
         copy_review_source(name, journal / name)
     with (journal / "placement.rs").open("a") as source:
@@ -191,10 +191,13 @@ def check_placement_command(base, broker):
 
 def run(connected=False, *, terminal_only=False, device_only=False, after_reader=None,
         connection_only=False, transfer_only=False, build_foreground=False, placement_only=False, archive_only=False,
-        build_administration=False, failed_diagnostic_only=False, failed_archive_only=False):
+        build_administration=False, failed_diagnostic_only=False, failed_archive_only=False,
+        build_retirement=False):
     offline_proofs = sum((placement_only, archive_only, failed_diagnostic_only, failed_archive_only))
-    if build_administration and (connected or terminal_only or device_only or after_reader is not None or
-                                 connection_only or transfer_only or build_foreground or offline_proofs):
+    offline_build = build_administration or build_retirement
+    if offline_build and (connected or terminal_only or device_only or after_reader is not None or
+                          connection_only or transfer_only or build_foreground or offline_proofs or
+                          (build_retirement and build_administration)):
         raise ValueError("The offline administration build cannot run a proof.")
     if offline_proofs and (connected or offline_proofs != 1):
         raise ValueError("Choose one offline proof.")
@@ -213,7 +216,7 @@ def run(connected=False, *, terminal_only=False, device_only=False, after_reader
         raise SystemExit("Run unprivileged on macOS.")
     if terminal_only and not connected:
         raise ValueError("The terminal module belongs to the connected host.")
-    if not (terminal_only or build_foreground or build_administration) and not os.environ.get("KNXPROD_GLASS_LITE_FIXTURE"):
+    if not (terminal_only or build_foreground or offline_build) and not os.environ.get("KNXPROD_GLASS_LITE_FIXTURE"):
         raise SystemExit("The registered private archive is required.")
     with tempfile.TemporaryDirectory(prefix="task166-") as work:
         base = Path(work)
@@ -241,7 +244,7 @@ def run(connected=False, *, terminal_only=False, device_only=False, after_reader
         # in separate modules. Never compile this fixture into the service.
         fixture = broker / "src/guard"
         fixture.mkdir()
-        archived = None if build_foreground or build_administration else os.environ.get("TASK027_PROPERTY_SOURCE")
+        archived = None if build_foreground or offline_build else os.environ.get("TASK027_PROPERTY_SOURCE")
         for name, expected in PROPERTY_SOURCES.items():
             path = Path(archived or guard) / name
             if path.is_symlink() or not path.is_file() or path.stat().st_size > 128 * 1024:
@@ -355,9 +358,10 @@ def run(connected=False, *, terminal_only=False, device_only=False, after_reader
             raise ValueError("Unpinned dependency")
         if digest != lock:
             raise ValueError(f"Unexpected combined lock digest {digest}")
-        if build_administration:
+        if offline_build:
             import foreground_build
-            foreground_build.build(base, json.loads(result.stdout), cargo, administration=True)
+            foreground_build.build(base, json.loads(result.stdout), cargo,
+                                   administration=build_administration, retirement=build_retirement)
             return
         if connected:
             metadata = json.loads(result.stdout)
@@ -442,10 +446,11 @@ def run(connected=False, *, terminal_only=False, device_only=False, after_reader
 if __name__ == "__main__":
     options = sys.argv[1:]
     if options not in ([], ["--placement-only"], ["--archive-only"], ["--failed-diagnostic-only"],
-                       ["--failed-archive-only"], ["--build-administration"]):
+                       ["--failed-archive-only"], ["--build-administration"], ["--build-retirement"]):
         raise SystemExit("Expected no argument, --placement-only, --archive-only, "
-                         "--failed-diagnostic-only, --failed-archive-only or --build-administration.")
+                         "--failed-diagnostic-only, --failed-archive-only, --build-administration or --build-retirement.")
     run(placement_only=options == ["--placement-only"], archive_only=options == ["--archive-only"],
         failed_diagnostic_only=options == ["--failed-diagnostic-only"],
         failed_archive_only=options == ["--failed-archive-only"],
-        build_administration=options == ["--build-administration"])
+        build_administration=options == ["--build-administration"],
+        build_retirement=options == ["--build-retirement"])

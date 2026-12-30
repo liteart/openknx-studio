@@ -44,6 +44,9 @@ fn destinations(arguments: &[std::ffi::OsString]) -> Result<&'static [&'static s
             "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-place",
             "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-archive",
         ]),
+        [argument] if argument == "--replacement-retire" => {
+            Ok(&["/Library/PrivilegedHelperTools/org.openknxstudio.replacement-retire"])
+        }
         _ => Err(Refusal {
             code: "arguments_rejected",
             path: "",
@@ -135,6 +138,67 @@ mod tests {
     }
 
     #[test]
+    fn replacement_retirement_component_checks_only_its_fixed_new_helper() {
+        let retirement = "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-retire";
+        assert_eq!(
+            destinations(&["--replacement-retire".into()]),
+            Ok(&[retirement][..])
+        );
+        for legacy in [
+            "--helpers",
+            "--daemon",
+            "--provisioner",
+            "--recovery",
+            "--service-upgrade",
+            "--replacement",
+        ] {
+            assert!(
+                !destinations(&[legacy.into()])
+                    .unwrap()
+                    .contains(&retirement)
+            );
+            for arguments in [
+                vec![legacy.into(), "--replacement-retire".into()],
+                vec!["--replacement-retire".into(), legacy.into()],
+            ] {
+                assert_eq!(
+                    destinations(&arguments),
+                    Err(Refusal {
+                        code: "arguments_rejected",
+                        path: ""
+                    })
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn replacement_retirement_component_rejects_malformed_or_extended_selections() {
+        for arguments in [
+            vec![],
+            vec!["--replacement-retire", ""],
+            vec!["--replacement-retire", "--replacement-retire"],
+            vec!["--replacement-retire", "/arbitrary/path"],
+            vec!["--Replacement-retire"],
+            vec!["--replacement-retire="],
+            vec!["--replacement-retire "],
+            vec![" --replacement-retire"],
+        ] {
+            let arguments: Vec<_> = arguments
+                .into_iter()
+                .map(std::ffi::OsString::from)
+                .collect();
+            assert_eq!(
+                destinations(&arguments),
+                Err(Refusal {
+                    code: "arguments_rejected",
+                    path: ""
+                })
+            );
+        }
+    }
+
+    #[test]
     fn replacement_component_rejects_malformed_or_multiple_selections() {
         for arguments in [
             vec![],
@@ -170,7 +234,11 @@ mod tests {
     #[test]
     fn replacement_component_conflicts_preserve_disposable_objects_and_symlinks() {
         use std::{fs, os::unix::fs::MetadataExt, path::Path};
-        for fixed in destinations(&["--replacement".into()]).unwrap() {
+        let selected = destinations(&["--replacement".into()])
+            .unwrap()
+            .iter()
+            .chain(destinations(&["--replacement-retire".into()]).unwrap());
+        for fixed in selected {
             for kind in ["file", "directory", "symlink", "dangling"] {
                 let directory = tempfile::tempdir().unwrap();
                 // Use only the fixed leaf in a disposable directory. Never
