@@ -91,6 +91,7 @@ Prove the end-to-end KNXPROD-to-device chain on the approved reference device, w
 - [Task-216](Task-216.md) checks the longer review budget before another device attempt.
 - [Task-217](Task-217.md) prepares the separate local update for that budget.
 - [Task-218](Task-218.md) qualifies offline preservation after a refused handoff.
+- [Task-219](Task-219.md) supplies the separate preservation package.
 
 **Required phase gate:** None; execute only satisfied prerequisites and approved lab actions.
 

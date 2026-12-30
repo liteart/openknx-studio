@@ -50,6 +50,9 @@ fn destinations(arguments: &[std::ffi::OsString]) -> Result<&'static [&'static s
         [argument] if argument == "--replacement-checked" => {
             Ok(&["/Library/PrivilegedHelperTools/org.openknxstudio.replacement-checked"])
         }
+        [argument] if argument == "--replacement-stopped" => {
+            Ok(&["/Library/PrivilegedHelperTools/org.openknxstudio.replacement-stopped"])
+        }
         [argument] if argument == "--replacement-update" => Ok(&[
             "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-update",
             "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-next",
@@ -131,6 +134,36 @@ fn main() {
 mod tests {
     use super::*;
     use std::os::unix::fs::symlink;
+
+    #[test]
+    fn stopped_review_helper_checks_one_new_destination_only() {
+        let leaf = "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-stopped";
+        let mode = "--replacement-stopped";
+        assert_eq!(destinations(&[mode.into()]), Ok(&[leaf][..]));
+        for other in [
+            "--replacement",
+            "--replacement-retire",
+            "--replacement-checked",
+            "--replacement-update",
+            "--helpers",
+            "--daemon",
+            "--provisioner",
+            "--service-upgrade",
+            "--recovery",
+        ] {
+            assert!(!destinations(&[other.into()]).unwrap().contains(&leaf));
+            assert!(destinations(&[other.into(), mode.into()]).is_err());
+            assert!(destinations(&[mode.into(), other.into()]).is_err());
+        }
+        for bad in [
+            "--replacement-stopped=",
+            "--replacement-stopped ",
+            "--Replacement-stopped",
+        ] {
+            assert!(destinations(&[bad.into()]).is_err());
+        }
+        assert!(destinations(&[mode.into(), mode.into()]).is_err());
+    }
 
     #[test]
     fn replacement_update_component_checks_only_its_two_unused_names() {
@@ -359,7 +392,8 @@ mod tests {
             .unwrap()
             .iter()
             .chain(destinations(&["--replacement-retire".into()]).unwrap())
-            .chain(destinations(&["--replacement-checked".into()]).unwrap());
+            .chain(destinations(&["--replacement-checked".into()]).unwrap())
+            .chain(destinations(&["--replacement-stopped".into()]).unwrap());
         for fixed in selected {
             for kind in ["file", "directory", "symlink", "dangling"] {
                 let directory = tempfile::tempdir().unwrap();

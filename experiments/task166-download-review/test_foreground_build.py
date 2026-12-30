@@ -49,7 +49,7 @@ def metadata(base, profile=BUILD.FOREGROUND):
         for name, source in profile.commands.items()
     ]
     resolve = {"root": BUILD.BROKER}
-    if profile in (BUILD.ADMINISTRATION, BUILD.RETIREMENT, BUILD.CHECKED, BUILD.UPDATE):
+    if profile in (BUILD.ADMINISTRATION, BUILD.RETIREMENT, BUILD.CHECKED, BUILD.STOPPED, BUILD.UPDATE):
         rev = "287bd5c94644688ac2eb93bf09f10a37bc509e0c"
         packages.append(
             {
@@ -491,6 +491,31 @@ class UpdateBuildTests(unittest.TestCase):
                 VERIFY.run(build_update=True, **{mode: True})
 
 
+class StoppedBuildTests(unittest.TestCase):
+    def test_pinned_stopped_commands(self):
+        self.assertEqual(
+            BUILD.STOPPED.commands,
+            {
+                "task218-preserve-stopped": "stopped_preservation_main.rs",
+                "task153-install-preflight": "install_preflight.rs",
+            },
+        )
+        self.assertEqual(BUILD.STOPPED.graph, BUILD.ADMINISTRATION.graph)
+        self.assertEqual(BUILD.STOPPED.local, BUILD.ADMINISTRATION.local)
+        for mode in (
+            "connected",
+            "build_checked",
+            "build_retirement",
+            "build_administration",
+            "update_only",
+            "build_update",
+            "checked_archive_only",
+            "placement_only",
+        ):
+            with self.subTest(mode=mode), self.assertRaises(ValueError):
+                VERIFY.run(build_stopped=True, **{mode: True})
+
+
 class CheckedBuildTests(unittest.TestCase):
     def test_checked_profile_selects_only_the_new_helper_and_preflight(self):
         profile = BUILD.CHECKED
@@ -569,7 +594,13 @@ class CheckedBuildTests(unittest.TestCase):
                     self.assertIn(b"Expected no argument", result.stderr)
 
     def test_checked_build_rejects_changed_origins_features_and_graph(self):
-        base, profile = Path("/example"), BUILD.CHECKED
+        self.check_archive_build(BUILD.CHECKED, "task214-preserve-expired-pair")
+
+    def test_stopped_build_rejects_changed_origins_features_and_graph(self):
+        self.check_archive_build(BUILD.STOPPED, "task218-preserve-stopped")
+
+    def check_archive_build(self, profile, helper):
+        base = Path("/example")
         BUILD.check_commands(base, metadata(base, profile), profile)
         for field in (
             "helper",
@@ -609,30 +640,32 @@ class CheckedBuildTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             base = Path(directory).resolve()
             doc, cargo = metadata(base, profile), mock.Mock()
-            for other in ("administration", "retirement"):
+            for other in ("administration", "retirement", "update", "checked", "stopped"):
+                if other == profile.name:
+                    continue
                 with (
                     self.subTest(other=other),
                     self.assertRaisesRegex(ValueError, "one offline build"),
                 ):
-                    BUILD.build(base, doc, cargo, checked=True, **{other: True})
+                    BUILD.build(base, doc, cargo, **{profile.name: True, other: True})
             with (
                 mock.patch.object(BUILD.subprocess, "run", wrong_graph),
-                self.assertRaisesRegex(ValueError, "Unrecognized checked"),
+                self.assertRaisesRegex(ValueError, f"Unrecognized {profile.name}"),
             ):
-                BUILD.build(base, doc, cargo, checked=True)
+                BUILD.build(base, doc, cargo, **{profile.name: True})
             cargo.assert_not_called()
             with (
                 mock.patch.object(BUILD, "check_graph") as graph,
                 mock.patch("builtins.print") as printed,
             ):
-                BUILD.build(base, doc, cargo, checked=True)
+                BUILD.build(base, doc, cargo, **{profile.name: True})
                 graph.assert_called_once_with(base, profile)
                 printed.assert_called_once_with(
-                    "checked_graph_sha256=" + profile.graph, flush=True
+                    profile.name + "_graph_sha256=" + profile.graph, flush=True
                 )
             targets = [
                 "--bin",
-                "task214-preserve-expired-pair",
+                helper,
                 "--bin",
                 "task153-install-preflight",
             ]
