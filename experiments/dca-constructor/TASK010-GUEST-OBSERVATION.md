@@ -241,12 +241,30 @@ For a separately approved run, first verify the recorded case, quiet
 processes, helper exit, complete restoration and private case directory.
 Keep the hypervisor link down while collecting the results. If any
 check is uncertain, follow the recovery procedure. Only after closure,
-select the case just completed. Substitute `edit` for `cvnext` if
-appropriate. Do not repeat a case or overwrite a result.
+set `$caseName` to the independently verified `edit` or `cvnext` case
+in `isolation01`. A guard timeout with no `process.json` is ineligible.
+The separate `isolation02` retry has no collector profile.
+
+Run in a console that remains open with the approved permissions.
+Use the absolute path and exact filename of the reviewed collector.
+Preserve the single output line and immediate exit code together.
+A temporary child window that disappears can lose both.
 
 ```powershell
-powershell.exe -NoLogo -NoProfile -NonInteractive -File .\Get-GuestWfpObservation.ps1 -Case cvnext
+if ($caseName -isnot [string] -or $caseName -cnotin @('edit','cvnext')) { throw 'Invalid case' }
+$scriptPath = (Get-Item -LiteralPath .\Get-GuestWfpObservation.ps1 -ErrorAction Stop).FullName
+$lines = @(& "$PSHOME\powershell.exe" -NoLogo -NoProfile -NonInteractive -File $scriptPath -Case $caseName)
+$collectorExit = $LASTEXITCODE
+$lines
+$collectorExit
 ```
+
+`GUEST_WFP REFUSED` and `GUEST_WFP INCONCLUSIVE` both return 2.
+Only the latter expects a new receipt. `GUEST_WFP REVIEW_REQUIRED`
+expects a new receipt and exit 3. Preserve any partial output. Missing
+or inconsistent results leave the collection unresolved. Do not repeat
+a case, overwrite a result or infer whether either query ran from the
+absence of a file.
 
 The fixed [Windows Filtering Platform queries](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/netsh-wfp)
 request the last 900 seconds for the launcher and then the project

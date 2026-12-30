@@ -803,3 +803,52 @@ git diff --check
 | `project-01.log` | `a88f28fa89c3a845e220627dee133b1ab9cec8cc0ba2560cf15b1596b3083b28` |
 
 This check restores offline coverage only. AC-001 and AC-002 remain open.
+
+### Missing application-event receipt · 2026-12-30
+
+The owner approved a single post-run check for the two test programs
+in the [closed edit run](Task-010.md#guest-console-after-both-tests--2026-12-30).
+The guest showed the expected collector digest. An initial parent
+parameter typo failed before launching a child. The corrected
+`Start-Process` request used `-Verb RunAs -Wait`, the home directory,
+a relative collector path and `-case edit`. After confirmation near
+06:52 UTC the console returned without a child status or retained
+output. At 06:52:48 UTC the file check returned `PathNotFound`.
+The private note `010-console-edit-closed.txt` and its SHA-256 are in
+Task-010. It is unknown which checks or queries ran. No second
+invocation was made. The missing receipt provides no evidence for
+AC-001 or AC-002.
+
+The [collection instructions](../experiments/dca-constructor/TASK010-GUEST-OBSERVATION.md#optional-application-event-check-for-task-013)
+now distinguish refusal from an inconclusive report. Both can return
+2. The instructions keep the console open and retain the result line
+and immediate exit value. The original collector at
+`68576d36eb79df99d620ff2798c2fa88632272df` is unchanged.
+
+On editor base `2f9ac4c`, the first private test used the wrong local
+parent directory and stopped before opening its fixture. The corrected
+test used separate sibling directories, synthetic case files and the
+previously recorded Windows serializer examples. On macOS arm64 with
+PowerShell 7.6.7 it reproduced the expected document bytes for three
+valid examples, including lowercase `-case`. It rejected twelve cases
+covering a mismatched value or script name, an occupied output and
+missing, empty or oversized bindings. This selected-line test replaced
+the local path check and supplied query data. A second test of the
+instructions with Mac executable and path spelling preserved all three
+synthetic child outcomes and refused three invalid case values.
+Neither test reproduces Windows elevation, its filesystem or a native
+event query. The existing 78 PowerShell and seven Python checks passed.
+
+```sh
+python3 -IB "$G/wfp_case_storage_b.py" --synthetic
+python3 -IB "$G/wfp_case_wrapper.py"
+private/toolchains/powershell-7.6.7/pwsh -NoLogo -NoProfile -NonInteractive -File "$D/Test-GuestWfpObservation.ps1"
+python3 -IB -m unittest discover -s "$D" -p 'test_guest_wfp.py'
+```
+
+| Private script or result | SHA-256 |
+|---|---|
+| `wfp_case_storage_b.py` | `6423bb5006928433b3826f474e4305ae154818d4d2e5dc0a3dacb744ca63475a` |
+| `013-wfp-bind-storage-b.log` | `234de45a353e00927150fd5282ca0f7ad71f154d2dec4517588eca21a07aa861` |
+| `wfp_case_wrapper.py` | `7063ad7f2e6d0cde51ae34c977560c274b7be5f8de8ec1ad4eb09b6cf78ea8d6` |
+| `013-wfp-bind-wrapper.log` | `f404e6b13c440952a001cc53cc74a24721cc2afcb9acdbc657c460b9b48bdb72` |
