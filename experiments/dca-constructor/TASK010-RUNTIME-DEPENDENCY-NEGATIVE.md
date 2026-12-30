@@ -152,17 +152,19 @@ full-host compile could not locate the reference metadata correctly; the
 existing descriptor-based Roslyn compilation with exact reference pins then
 passed. Neither failed tool attempt ran the host or vendor code.
 
-## Required later Windows result
+## Original Windows acceptance condition
 
-A fresh, qualified offline Windows session and the exact pinned dependency set
-are still required. A later explicit original test may select the finite flag
-through the existing supervised launcher. It must show the named CvNext denial
+The supervised launcher must use a qualified offline Windows session and
+the exact pinned dependency set. The test must show the named CvNext denial
 and its exact dependency identity, exit with failure, contain no
 `DCA_UI_BEGIN`, no successful project/UI result, and no replacement control.
 A pre-admission missing-input error or `NEGATIVE_NOT_REACHED` is a failed test,
 not the desired runtime-dependency result.
 
-Original SDK/vendor runtime, actual Windows loader behavior, UI absence after
-an actual vendor failure, host/network isolation and hardware: NOT RUN.
-No Windows host, ETS project, bus interface or manufacturer binary was accessed
-or modified by this increment. Task010 acceptance and gates remain open.
+The initial increment was local only. On 2026-12-30 the separately
+authorized [03c observation](TASK010-GUEST-OBSERVATION.md#observed-converter-denial-in-03c)
+met the named dependency condition on the frozen Windows build. It
+also exposed a second refusal during partial project disposal. The
+dependency remained on disk throughout. This establishes one controlled
+pre-load denial. Actual CLR callback delivery, original execution with
+the later typed-origin change and hardware access were not tested.

@@ -147,8 +147,8 @@ independently. The tool cannot detect a fabricated set of matching files.
   updated host. Keep the first 43 events unchanged, including the
   staged netstandard file. In events 44 and 45 replace only the byte
   counts and hashes of the two GAC files in order, System.ValueTuple
-  then netstandard. The predicted digest supplies an expectation.
-  Only an original runtime log can demonstrate an actual match.
+  then netstandard. Both December 30 Windows observations matched
+  this independently predicted digest.
 - The edit profile expects a 660-second launcher deadline and the 600-second
   UI option. It checks the original view, the exact fixture text in the
   requested change and SDK readback, Enter and Tab, close, successful final
@@ -158,9 +158,9 @@ independently. The tool cannot detect a fabricated set of matching files.
   45-second deadline, the exact pre-load denial, the conversion failure,
   the named file exception and the sticky SDK wrapper fault with child exit
   2. It rejects a resolved converter, UI execution and a generic startup
-  failure. The expected sequence follows the current owned C# sources.
-  This negative remains unobserved on Windows. Retain a differing failure
-  for investigation without rewriting the log.
+  failure. This is the original prediction for the four-file profile.
+  The actual 03c run reached an additional cleanup failure. Its records
+  require the [complete comparison](#observed-converter-denial-in-03c).
 
 ## Compare the two guest control records
 
@@ -201,7 +201,7 @@ manifest and the elevated event file independently. The initial
 digests are in `WINDOW_PINS`. For the separately prepared denial attempt
 the SHA-256 of the supplied ASCII run ID must match
 `CVNEXT_RETRY_RUN_SHA256`. Only that ID selects `CVNEXT_RETRY_HELPER`
-for the policy helper. The separately reviewed 03c draft instead requires
+for the policy helper. The separately reviewed 03c run requires
 `CVNEXT_ADMISSION_RUN_SHA256` and `CVNEXT_ADMISSION_HELPER`. These profiles
 are exclusive. The caller supplies an independent ASCII run ID.
 Its SHA-256 determines the profile. All other IDs retain the original
@@ -215,13 +215,13 @@ Its helper SHA-256 is
 `17e22a62c229b0a3cfccea7e710d7e694777d7f8f883fbaa2cf5c3c882f32efb`.
 The separately reviewed `Start.ps1` SHA-256 is
 `258331dd98f27755be7bf636e9672af8fdc7735c95364d55b9c412c3c7e49844`.
-This draft bounds worker admission at 180 seconds and requires a one-use
+This version bounds worker admission at 180 seconds and requires a one-use
 Windows event before the helper creates its receipt directory or changes
 policy. The `BASELINE` through `CLEANUP` ledger format and post-admission
 safety limits are unchanged. The comparator does not observe that event
 or authenticate the sources. Collect their exact bytes independently.
-The 03c Windows test remains NOT RUN. Synthetic correspondence grants no approval
-and does not supply the missing original runtime or external evidence.
+The [December observation](../../tasks/Task-010.md#closed-windows-observations--2026-12-30)
+records the original execution, the external observations and their limits.
 
 Never combine files across attempts or infer the run ID from the guest's
 own selection. A different build or provisioning set
@@ -237,6 +237,38 @@ same run. Review the separate firewall logs and verify the actual cleanup.
 An empty traffic file, a guest claim, or an unchanged pair of snapshots
 cannot independently establish network isolation or rule restoration.
 The comparator always leaves authorization false.
+
+### Observed converter denial in 03c
+
+The Windows test used frozen host source
+`81fdd4da412eacfccf5d773d88a5381d88be6dba`. During product conversion
+the explicit loader refused the pinned CvNext assembly before loading it.
+The original record names the dependency, the conversion failure and
+the first `FileNotFoundException`. The stack and absence of an earlier
+converter resolution event distinguish the caller on this build.
+The wrapper failed before the original UI could open.
+
+During disposal of the partial project an unbound store request for
+`IProductStore.get_FilePath` was refused. The content audits detected
+the shared failure. The master had never been bound. Trace disposal
+returned, but its post-disposal lifetime check failed. The final
+cache audit reported a fault. Later checks in
+`finally` changed the final error reported by the launcher. Retain
+all five exceptions in order, including repeated content failures.
+The launcher captured the 85-byte terminal content denial, child exit 2,
+an empty job and removal of its temporary tree. The host's cleanup
+audits failed even though the launcher finished its own cleanup.
+
+Only `cvnext` with `--window`, the independent 03c run-ID digest and
+all eleven `OBSERVED_CONVERSION_PINS` can report this observation.
+The comparator checks the sequence, other fault indicators, callback
+counts, launcher and guest controls as well as those hashes. It emits
+`negative_observation=CVNEXT_DENIED_WITH_SECONDARY_AUDIT_FAILURES`,
+both secondary error codes, `trace_dispose_returned=true`,
+`trace_lifetime_passed=false`, `cache_faulted=true` and false values for `conversion_completed`,
+`startup_healthy` and `runtime_authorized`. Comparator exit 0 here
+means the records match a known failed startup. The four-file check
+rejects this observation. There is no 03c WFP collection.
 
 ## Optional application event check for Task-013
 
@@ -338,5 +370,9 @@ With authorized private evidence, set
 in the environment of the Python command to include both historical runs.
 The historical edit is recognized, and the restore-only log is rejected as
 an edit. Both historical launchers lack the later [process containment
-evidence](TASK013-PROCESS-CONTAINMENT.md). Tests exercise no vendor code
-or Windows inventory.
+evidence](TASK013-PROCESS-CONTAINMENT.md). With separate approval to
+read the closed 03c records, set `TASK010_CONVERSION_EVIDENCE` to the
+absolute directory containing all eleven originals. The integration
+test checks its stored ID against the pre-recorded digest. Supply the
+independently retained run ID for the CLI comparison. The tests execute
+no vendor code or Windows inventory.

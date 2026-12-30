@@ -57,6 +57,21 @@ CVNEXT_RETRY_HELPER = "1dbf06be6655e0c833a79a93a944426748cd0853ad7aced83fb3ffcf3
 # Its ledger format and post-admission safety checks remain unchanged.
 CVNEXT_ADMISSION_RUN_SHA256 = "e12fc759591b6b83da738657afe4af4c5162d4f06c4d9d3596cd59939ea3be29"
 CVNEXT_ADMISSION_HELPER = "17e22a62c229b0a3cfccea7e710d7e694777d7f8f883fbaa2cf5c3c882f32efb"
+# Exact retrieved 03c negative, frozen producer 81fdd4da. These pins select an
+# observed failure profile, never healthy startup or an execution capability.
+OBSERVED_CONVERSION_PINS = {
+    "before": "143345dd3377c7da437f42c905c5dab8dd75eabdeb911e0b70404fd5fb080861",
+    "after": "5a71f0666302e1766be6ddad6c2dc2364a7b0c80686ed1e2b0bcc811cfaa5a96",
+    "original": "df2684b870c2d2ae219119a2751091fae7d9ce58a29a94f9a28ce5f5e5424404",
+    "launcher": "81ceb55f4ac6e6a5476833aa79136f73ef5c9d2f6e5a25a0aa0589d1ce10f376",
+    "selection": "724ea361d55dab406efbfc77bcfb22a7f16f0658d8336ffaf24fc00c6c90a380",
+    "active": "4e0698739994f449c004c79730f994290939953aec75e23faa9a0dbb11f3f6d7",
+    "process": "57cf11e0338c3657c155e3e0a556cb32cf78ebda80ad9809e33920ab523f8885",
+    "end": "7595b0eb111c3dd04378fc329d41a642c1195889f0383e9dc02e6cb370df9502",
+    "status": "6f4f742b6cae1580572ca1fcfb5d3c9a0ceb740a6f5caf138f8d7c52aff97255",
+    "events": "77ab08e53704fc320a1058dfa595c2772c9337ea64f6d4a41bacbbde3300239e",
+    "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+}
 # The image selectors and idle response were measured separately on the same build.
 WFP_FILE = ("wfp.json", 180224)
 WFP_COLLECTOR = "f2202a23846a92eaf8237c7dcc8bf03a3711d52f22fb5c384bc0f5b0b686926e"
@@ -322,7 +337,168 @@ def host_pins(build, release):
     raise Invalid("host_profile")
 
 
-def check_host(data, case, *, expected_pins):
+def check_conversion_failure(body, pins):
+    """One source-reviewed failed conversion/cleanup cascade, not arbitrary faults.
+
+    Frozen producer: BeforeLoad -> ConvertArchive failure -> Dispose -> SDK
+    catch; WithContentLifetime and Main finally retain the secondary faults.
+    No receipt hash substitutes for these semantic checks.
+    """
+    denied = f"PRODUCT_RUNTIME_DEPENDENCY_DENIED identity={CVNEXT} loader=EXPLICIT_IMPORT_LOADER assembly-load=NOT_RUN ui=NOT_STARTED"
+    initial = "PROJECT_EXCEPTION depth=0 type=System.IO.FileNotFoundException hresult=80070002 message=PRODUCT_RUNTIME_DEPENDENCY_DENIED"
+    content_error = "PROJECT_EXCEPTION depth=0 type=System.NotSupportedException hresult=80131515 message=CONTENT_EXISTS_FINAL_DENIAL"
+    master_error = "PROJECT_EXCEPTION depth=0 type=System.IO.IOException hresult=80131620 message=PRODUCT_MASTER_FINAL_DENIAL"
+    cleanup = "PRODUCT_IMPORT_CLEANUP completed=False fault=True cache-replies=0 created-directories=0 quota=BOUNDARY_CHECKED_NOT_OS_CONTAINED"
+    expected = [
+        denied,
+        "PRODUCT_IMPORT_FAILURE stage=CONVERSION type=System.IO.FileNotFoundException hresult=80070002",
+        *(
+            f"PRODUCT_IMPORT_EXCEPTION_FRAME index={i} owner={owner} token={token} name={name}"
+            for i, (owner, token, name) in enumerate(
+                (
+                    ("ProductRuntimeDependencyNegative", "06000002", "BeforeLoad"),
+                    ("ProjectConstructorProbe", "060001D0", "ResolveProductDependency"),
+                    ("ProjectConstructorProbe", "060001CF", "LoadProductImportConverter"),
+                    ("OriginalProductImportProbe", "0600032D", "ConvertArchive"),
+                )
+            )
+        ),
+        cleanup,
+        "SDK_WRAPPER_FAILED type=System.IO.FileNotFoundException message=PRODUCT_RUNTIME_DEPENDENCY_DENIED ui=NOT_RUN",
+        initial,
+        "SDK_EXCEPTION_SITE depth=0 owner=ProductRuntimeDependencyNegative token=06000002 name=BeforeLoad",
+        "CONTEXT_PROJECT_DISPOSE_BEGIN attempts=1",
+        "CONTEXT_PROJECT_DISPOSE_END attempts=1",
+        "TRACE_DISPOSE_END returned=True attempts=1",
+        "TRACE_LIFETIME_AUDIT passed=False after-managed-disposal=true explicit-dispose-attempted=True",
+        "CACHE_FINAL_AUDIT after-all-managed-disposal=True entries=6 attempts=0 replies=0 faulted=True stream-denied=0 values=NOT_PROVIDED",
+    ]
+    for index, phase in enumerate(("AFTER_ALL_MANAGED_CLEANUP", "PROCESS_FINAL", "PROCESS_FINAL")):
+        if index in (0, 2):
+            expected.append(
+                f"PRODUCT_MASTER_REFERENCE_AUDIT phase={phase} bound=False entries=0 replies=0 fault=False ownership=EXTERNAL"
+            )
+        if index == 2:
+            expected.append(master_error)
+        expected.extend(
+            (
+                f"PROJECT_GUID_AUDIT phase={phase} get-attempts=0 set-attempts=1 read-commits=0 write-commits=1 fault=False shared-fault=True fixture-only=True values=NOT_LOGGED",
+                f"CONTENT_EXISTS_AUDIT phase={phase} aggregate-entries=6 attempts=1 replies=1 fault=False shared-fault=True bound=True lifetime=2 value=False fixture-only=True",
+                f"PROJECT_CONTENT_AUDIT phase={phase} attempts=1 replies=1 fault=False denied=0 deny-fault=False lifetime=2 kind=CONTROLLED_DENIAL_REFERENCE",
+                content_error,
+            )
+        )
+    # The recorded disposal refusal is separate from the original loader denial.
+    diagnostic = "STORE_REQUEST_DIAGNOSTIC phase=MESSAGE_SHAPE entry=6 category=FOREIGN_OWNER qualification=UNVERIFIED_CONTRACT_MEMBER declaring-type=Knx.Ets.ObjectModel.IProductStore generic-instantiation=NOT_INSPECTED declaring-type-token=02000052 module-scope=Knx.Ets.ObjectModel.dll module-assembly=Knx.Ets.ObjectModel, Version=6.4.8718.0, Culture=neutral, PublicKeyToken=61439873ec5e1159 token=060002E4 name=get_FilePath values=NOT_INSPECTED product-ui-active=False thread=1 caller-origin=UNKNOWN"
+    expected.insert(11, diagnostic)
+    phase_markers = [
+        "CONTEXT_ADAPTER_AUDIT",
+        "SDK_WRITE_FIXTURE_AUDIT",
+        "DCA_INITIALIZE_CONTEXT_AUDIT",
+        "SDK_MAPPING_AUDIT",
+        "SDK_HOST_AUDIT",
+        "SDK_HOST_AUDIT",
+        "SDK_KIM_AUDIT",
+        "PRODUCT_MASTER_REFERENCE_AUDIT",
+        "CONTEXT_FINAL_AUDIT",
+    ]
+    content_markers = [
+        "PROJECT_GUID_AUDIT",
+        "CONTENT_EXISTS_AUDIT",
+        "PROJECT_CONTENT_AUDIT",
+        "PROJECT_EXCEPTION",
+    ]
+    tail_markers = [
+        *(line.partition(" ")[0] for line in expected[:11]),
+        "GUID_EXTRA_AUDIT",
+        "CONTEXT_ADAPTER_REPLY",
+        "CONTEXT_ADAPTER_REPLY",
+        "SDK_WRITE_FIXTURE_REPLY",
+        *(["CONTEXT_ADAPTER_REPLY", "SDK_WRITE_FIXTURE_REPLY"] * 3),
+        "STORE_REQUEST_DIAGNOSTIC",
+        "SDK_WRITE_SCOPE_RELEASE",
+        "CONTEXT_PROJECT_DISPOSE_END",
+        "EMPTY_CONTAINER_DISPOSE_BEGIN",
+        "EMPTY_CONTAINER_DISPOSE_END",
+        "TRACE_DISPOSE_BEGIN",
+        "TRACE_DISPOSE_END",
+        "TRACE_LIFETIME_AUDIT",
+        "UNDO_FACTORY_FINAL_AUDIT",
+        "UNDO_PROVIDER_FINAL_AUDIT",
+        "UNDO_FACTORY_OTHER_FINAL_AUDIT",
+        "PROJECT_RESOURCE_BUDGET_END",
+        "CACHE_FINAL_AUDIT",
+        *phase_markers,
+        *content_markers,
+        *content_markers,
+        *phase_markers,
+        "PROJECT_EXCEPTION",
+        *content_markers,
+    ]
+    require(body.count(denied) == 1, "observed_conversion_denial")
+    require(
+        [line.partition(" ")[0] for line in body[body.index(denied) :]] == tail_markers,
+        "observed_conversion_tail",
+    )
+    markers = {line.partition(" ")[0] for line in expected}
+    # Include unknown exception/frame variants; none may be silently omitted.
+    selected = [
+        line
+        for line in body
+        if line.partition(" ")[0] in markers
+        or line.startswith(("PROJECT_EXCEPTION", "SDK_EXCEPTION_", "PRODUCT_IMPORT_EXCEPTION_"))
+    ]
+    require(selected == expected, "observed_conversion_cascade")
+    require(body[-1] == content_error, "observed_conversion_terminal")
+    temp = "PRODUCT_IMPORT_TEMP_ROOT source=EXACT_LAUNCHER_OWNED_SHORT_ROOT quota=COMBINED_WITH_PRODUCT_SCRATCH cleanup=LAUNCHER_AFTER_EXIT"
+    require(body.count(temp) == 1 and pins[-1] < body.index(temp) < body.index(denied), "temp")
+    converter_events = [
+        line
+        for i, line in enumerate(body)
+        if not pins[0] <= i <= pins[-1]
+        and (CVNEXT.partition(",")[0].casefold() in line.casefold() or CONVERTER in line.casefold())
+    ]
+    require(converter_events == [denied], "observed_conversion_loader")
+    # Preserve the observed callback accounting across setup and disposal.
+    for marker, count in (("CONTEXT_ADAPTER_REPLY", 14), ("SDK_WRITE_FIXTURE_REPLY", 6)):
+        require(
+            sum(line.partition(" ")[0] == marker for line in body) == count,
+            "observed_conversion_callbacks",
+        )
+    require(
+        not any(
+            (("fault=True" in line or "faulted=True" in line) and line not in expected)
+            or (
+                any(
+                    word in line.partition(" ")[0] for word in ("DENIED", "DENIAL", "FAIL", "REFUS")
+                )
+                and line not in expected
+            )
+            or "allowed=False" in line
+            or line.startswith(
+                (
+                    "DCA_UI_",
+                    "DCA_STATE_",
+                    "DCA_BUS_",
+                    "PROJECT_RESULT",
+                    "SDK_UI_FINAL_",
+                    "PRODUCT_IMPORT_BEGIN",
+                    "PRODUCT_IMPORT_END",
+                    "PRODUCT_IMPORT_CONVERSION_",
+                    "PRODUCT_IMPORT_CONVERTED_",
+                    "UNEXPECTED_ASSEMBLY",
+                    "DEPENDENCY_REJECT",
+                    "PROJECT_FAILURE",
+                )
+            )
+            or "NEGATIVE_NOT_REACHED" in line
+            for line in body
+        ),
+        "observed_conversion_execution",
+    )
+
+
+def check_host(data, case, *, expected_pins, observed_conversion=False):
     items = events(data)
     body = [value for _, value in items]
     require(
@@ -338,6 +514,10 @@ def check_host(data, case, *, expected_pins):
         and digest("".join(body[i] + "\n" for i in pins).encode()) == expected_pins,
         "input_pins",
     )
+    if observed_conversion:
+        require(case == "cvnext", "observed_conversion_case")
+        check_conversion_failure(body, pins)
+        return items[0][0], items[-1][0]
     require(
         not any(
             line.startswith(
@@ -500,7 +680,7 @@ def check_host(data, case, *, expected_pins):
     return items[0][0], items[-1][0]
 
 
-def check_launcher(data, case):
+def check_launcher(data, case, *, observed_conversion=False):
     require(0 < len(data) <= 131072 and data.endswith(b"\n"), "launcher")
     lines = physical_lines(data)
     require(
@@ -508,6 +688,11 @@ def check_launcher(data, case):
     )
     setup, start, *captured, end, removed = lines
     failure = "PROJECT_FAILURE System.IO.IOException SDK_WRAPPER_FINAL_DENIAL ui=NOT_RUN"
+    if observed_conversion:
+        require(case == "cvnext", "observed_conversion_case")
+        failure = (
+            "PROJECT_FAILURE System.NotSupportedException CONTENT_EXISTS_FINAL_DENIAL ui=NOT_RUN"
+        )
     require(captured == ([] if case == "edit" else [failure]), "child_output")
     # The Windows child emits one ASCII Console.WriteLine for the selected rejection.
     size = 0 if case == "edit" else len(failure) + 2
@@ -832,6 +1017,19 @@ def compare(data, run_id, case, *, window=False, wfp=False):
         isinstance(run_id, str) and re.fullmatch("[a-f0-9]{32}", run_id) and int(run_id, 16),
         "run_id",
     )
+    # The independently supplied ID selects the closed window. A different
+    # host log must never switch that window back to the earlier prediction.
+    observed_conversion = (
+        window
+        and case == "cvnext"
+        and digest(run_id.encode("ascii")) == CVNEXT_ADMISSION_RUN_SHA256
+    )
+    if observed_conversion:
+        require(not wfp, "negative_window")
+        require(
+            {key: digest(data[key]) for key in FILES | WINDOW_FILES} == OBSERVED_CONVERSION_PINS,
+            "observed_conversion_receipts",
+        )
     before, after = (observation(data[phase], run_id, phase) for phase in ("before", "after"))
     require(
         before["captures"] is None
@@ -852,8 +1050,12 @@ def compare(data, run_id, case, *, window=False, wfp=False):
         "changed_cleanup",
     )
     expected_pins = host_pins(before["windows_build"], before["netfx_release"])
-    start, finish = check_host(data["original"], case, expected_pins=expected_pins)
-    deadline, child = check_launcher(data["launcher"], case)
+    start, finish = check_host(
+        data["original"], case, expected_pins=expected_pins, observed_conversion=observed_conversion
+    )
+    deadline, child = check_launcher(
+        data["launcher"], case, observed_conversion=observed_conversion
+    )
     first, last = ticks(before["started_utc"]), ticks(after["finished_utc"])
     require(
         first
@@ -876,6 +1078,16 @@ def compare(data, run_id, case, *, window=False, wfp=False):
         "runtime_authorized": False,
         "receipt_sha256": {k: digest(data[k]) for k in files},
     }
+    if observed_conversion:
+        result.update(
+            negative_observation="CVNEXT_DENIED_WITH_SECONDARY_AUDIT_FAILURES",
+            conversion_completed=False,
+            startup_healthy=False,
+            trace_dispose_returned=True,
+            trace_lifetime_passed=False,
+            cache_faulted=True,
+            secondary_audit_failures=["CONTENT_EXISTS_FINAL_DENIAL", "PRODUCT_MASTER_FINAL_DENIAL"],
+        )
     if window:
         started, recorded = check_window(
             data, run_id, case, before, after, start, finish, deadline, child, wfp=wfp

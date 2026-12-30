@@ -260,7 +260,14 @@ class GuestWindowTests(unittest.TestCase):
                     for candidate, helper in enumerate(helpers):
                         data = mutate(original, "selection", ["helper"], helper)
                         with self.subTest(profile=profile, case=case, helper=candidate):
-                            if candidate == profile and (profile == 0 or case == "cvnext"):
+                            # The third run is closed. Its window must reject this
+                            # predicted sequence even with the matching helper.
+                            if profile == 2 and case == "cvnext":
+                                with self.assertRaisesRegex(
+                                    audit.Invalid, "observed_conversion_receipts"
+                                ):
+                                    audit.compare(data, RUN, case, window=True)
+                            elif candidate == profile and (profile == 0 or case == "cvnext"):
                                 result = audit.compare(data, RUN, case, window=True)
                                 self.assertEqual(result["guest_controls"], "LOCAL_RECORDS_ONLY")
                                 self.assertEqual(result["external_isolation"], "NOT_ESTABLISHED")
