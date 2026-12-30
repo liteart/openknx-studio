@@ -199,6 +199,12 @@ internal sealed class ReferenceDcaTreeOpportunity
         return Interlocked.CompareExchange(ref state,2,1)==1;
     }
     internal bool Current(){return Thread.CurrentThread.ManagedThreadId==owner&&Interlocked.CompareExchange(ref state,0,0)==2;}
+    internal void CloseRecorded(bool recorded,Action close)
+    {
+        if(Thread.CurrentThread.ManagedThreadId!=owner){Cancel();return;}
+        // Consume the opportunity before Close can reenter the dispatcher.
+        if(recorded&&Interlocked.CompareExchange(ref state,3,2)==2)close();
+    }
     internal void Cancel(){Interlocked.Exchange(ref state,3);}
 }
 
@@ -5705,7 +5711,7 @@ internal static class ProjectConstructorProbe
         Array devices=Array.CreateInstance(deviceType,1);devices.SetValue(device,0);
         int owner=Thread.CurrentThread.ManagedThreadId,firstChance=0;bool recording=false,diagnosticFault=false,visible=false,expired=false,closed=false;Window window=null;FrameworkElement view=null;
         DispatcherTimer timer=null,laterTreeTimer=null;System.Windows.Controls.Border inspectionHost=null;
-        ReferenceDcaTreeOpportunity laterTree=null;EventHandler laterTreeTick=null;
+        ReferenceDcaTreeOpportunity laterTree=null;EventHandler laterTreeTick=null;bool inspectionClosed=false;
         EventHandler<System.Runtime.ExceptionServices.FirstChanceExceptionEventArgs> observe=delegate(object sender,System.Runtime.ExceptionServices.FirstChanceExceptionEventArgs args){
             if(Thread.CurrentThread.ManagedThreadId!=owner||recording)return;recording=true;
             try{if(firstChance<9)firstChance++;if(firstChance<=8){Exception error=args.Exception;MethodBase site=error.TargetSite;Record("DCA_UI_FIRST_CHANCE number="+firstChance+" type="+Text(error.GetType().FullName)+" message="+Text(error.Message)+" owner="+Text(site==null||site.DeclaringType==null?"UNKNOWN":site.DeclaringType.FullName)+" token="+(site==null?"UNKNOWN":site.MetadataToken.ToString("X8"))+" method="+Text(site==null?"UNKNOWN":site.Name));}}
@@ -5727,8 +5733,9 @@ internal static class ProjectConstructorProbe
             if(sdkStateEdit){window.IsHitTestVisible=false;window.PreviewKeyDown+=delegate(object sender,System.Windows.Input.KeyEventArgs e){if(!ReferenceDcaStateEdit.OwnedInput(sdkStateEnterEvent,e,e.Key==System.Windows.Input.Key.Enter||e.Key==System.Windows.Input.Key.Tab))e.Handled=true;};window.PreviewKeyUp+=delegate(object sender,System.Windows.Input.KeyEventArgs e){if(!ReferenceDcaStateEdit.OwnedInput(sdkStateEnterEvent,e,e.Key==System.Windows.Input.Key.Enter||e.Key==System.Windows.Input.Key.Tab))e.Handled=true;};window.PreviewTextInput+=delegate(object sender,System.Windows.Input.TextCompositionEventArgs e){e.Handled=true;};}
             timer=new DispatcherTimer(DispatcherPriority.Normal,Dispatcher.CurrentDispatcher);timer.Interval=TimeSpan.FromSeconds(sdkUiSeconds);
             timer.Tick+=delegate{timer.Stop();expired=true;Record("DCA_UI_HOLD_EXPIRED seconds="+sdkUiSeconds+" action=CLOSE_OWNED_WINDOW");window.Close();};
-            window.ContentRendered+=delegate{if(visible)return;ProbeFiles.Require(window.IsVisible&&view.IsVisible&&window.Dispatcher.CheckAccess(),"DCA_UI_VISIBLE_RENDERED_REQUIRED");visible=true;sdkUiRendered=true;Record("DCA_UI_VISIBLE original-control=True rendered=True hold-seconds="+sdkUiSeconds+" close=USER_OR_DEADLINE hardware=NOT_RUN application-match=NOT_QUALIFIED");if(sdkStateInspection){try{InspectOriginalStateBindings(view,device,inspectionHost);
-                if(!expired&&!closed&&!sdkUiWindowClosed&&ReferenceDcaTreeOpportunity.Profile(sdkStateEditors,sdkStateEdit,sdkStateCapture,sdkStateReload,sdkUiSeconds)){
+            bool closeAfterScan=sdkStateInspection&&ReferenceDcaTreeOpportunity.Profile(sdkStateEditors,sdkStateEdit,sdkStateCapture,sdkStateReload,sdkUiSeconds);
+            window.ContentRendered+=delegate{if(visible)return;ProbeFiles.Require(window.IsVisible&&view.IsVisible&&window.Dispatcher.CheckAccess(),"DCA_UI_VISIBLE_RENDERED_REQUIRED");visible=true;sdkUiRendered=true;Record("DCA_UI_VISIBLE original-control=True rendered=True hold-seconds="+sdkUiSeconds+" close="+(closeAfterScan?"RECORD_USER_OR_DEADLINE":"USER_OR_DEADLINE")+" hardware=NOT_RUN application-match=NOT_QUALIFIED");if(sdkStateInspection){try{InspectOriginalStateBindings(view,device,inspectionHost);
+                if(closeAfterScan&&!expired&&!closed&&!sdkUiWindowClosed&&ReferenceDcaTreeOpportunity.Profile(sdkStateEditors,sdkStateEdit,sdkStateCapture,sdkStateReload,sdkUiSeconds)){
                     Module original=sdkDcaInstance.GetType().Module;
                     laterTree=new ReferenceDcaTreeOpportunity();
                     laterTreeTimer=new DispatcherTimer(DispatcherPriority.Background,view.Dispatcher);
@@ -5746,9 +5753,16 @@ internal static class ProjectConstructorProbe
                         };
                         try{
                             if(!laterTree.Take()||!continuation())return;
-                            var observation=new ReferenceDcaPresentTree(view,original);
+                            var observation=new ReferenceDcaPresentTree(view,original);bool written=false;
                             ReferenceDcaLaterTree.Observe(view,observation,continuation,delegate(string receipt){
-                                lock(LogLock){if(continuation()&&observation.BindingsCurrent()&&ReferenceDcaPresentTree.CanAppend(logBytes,Encoding.UTF8.GetByteCount(receipt),0))Record(receipt);}
+                                lock(LogLock){
+                                    if(!continuation()||!observation.BindingsCurrent()||!ReferenceDcaPresentTree.CanAppend(logBytes,Encoding.UTF8.GetByteCount(receipt),0))return;
+                                    int before=logBytes;Record(receipt);written=logBytes>before;
+                                }
+                            });
+                            laterTree.CloseRecorded(written&&continuation()&&observation.BindingsCurrent(),delegate{
+                                try{window.Close();inspectionClosed=closed;}
+                                catch{sdkStateInspectionFault=true;}
                             });
                         }catch{
                             lock(LogLock){if(!continuation())return;Record("DCA_GROUP_TREE_LATER_ERROR outcome=FAILED");}
@@ -5762,7 +5776,7 @@ internal static class ProjectConstructorProbe
                 if(laterTree!=null)laterTree.Cancel();if(laterTreeTimer!=null){laterTreeTimer.Stop();laterTreeTimer.Tick-=laterTreeTick;}};
             window.ShowDialog();
             ProbeFiles.Require(visible&&closed&&!diagnosticFault&&!sdkStateInspectionFault,"DCA_UI_VISIBLE_CLOSED_DIAGNOSTICS");TraceDependencyGuard(unexpected,rejected,"DCA_UI_CLOSED");
-            Record("DCA_UI_CLOSED visible=True reason="+(expired?"HOLD_DEADLINE":"USER_OR_ORIGINAL_CLOSE")+" original-ui=True configuration-acceptance=NOT_ESTABLISHED");
+            Record("DCA_UI_CLOSED visible=True reason="+(expired?"HOLD_DEADLINE":inspectionClosed?"INSPECTION_RECORDED":"USER_OR_ORIGINAL_CLOSE")+" original-ui=True configuration-acceptance=NOT_ESTABLISHED");
         }finally{
             if(laterTree!=null)laterTree.Cancel();
             if(laterTreeTimer!=null){laterTreeTimer.Stop();laterTreeTimer.Tick-=laterTreeTick;}

@@ -339,7 +339,21 @@ Only `--ui-state-editors 600` schedules a second look after the
 initial inspection returns. A background-priority
 [DispatcherTimer](https://learn.microsoft.com/en-us/dotnet/api/system.windows.threading.dispatchertimer?view=windowsdesktop-10.0)
 requests one opportunity after five seconds. Work on the dispatcher
-can delay or prevent it. The original hold timer is unchanged.
+can delay or prevent it. The 600-second hold timer remains a fallback.
+
+[Inspection 07](../tasks/Task-013.md#original-mdt-passive-inspection-07-2026-12-30-utc)
+recorded a unique candidate about five seconds after the initial scan.
+The read-only editors profile now announces `close=RECORD_USER_OR_DEADLINE`.
+After writing and flushing the second observation, the dispatcher checks
+the lifetime and binding references again. It consumes the opportunity
+before requesting closure of the host window outside the log lock.
+Only a completed close on that path reports `reason=INSPECTION_RECORDED`.
+A missing or suppressed record cannot trigger this close. A cancelled
+close leaves the deadline in place. A close exception fails the inspection.
+The final dependency audit and process cleanup still run. This reason
+describes the window lifecycle only. Check the observation itself for
+missing, partial or ambiguous candidates. Edit, capture and reload
+retain their existing close policy.
 
 The second scan starts with empty counters. It requires the original
 visible view under the same disabled host, a live context and

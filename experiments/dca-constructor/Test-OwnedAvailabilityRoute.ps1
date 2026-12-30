@@ -134,6 +134,19 @@ public static class LaterTreeProof {
   var foreign=new ReferenceDcaTreeOpportunity();foreign.Arm();bool result=true;
   var thread=new Thread(delegate(){result=foreign.Take();});thread.Start();thread.Join();
   if(result||foreign.Take())throw new Exception("LATER_FOREIGN");count++;
+  var done=new ReferenceDcaTreeOpportunity();int closes=0;
+  Action close=delegate{if(done.Current())throw new Exception("LATER_STILL_CURRENT");closes++;};
+  done.Arm();done.CloseRecorded(true,close);if(closes!=0||!done.Take())throw new Exception("LATER_PREMATURE");count++;
+  done.CloseRecorded(false,close);if(closes!=0||!done.Current())throw new Exception("LATER_UNWRITTEN");count++;
+  done.CloseRecorded(true,close);done.CloseRecorded(true,close);if(closes!=1||done.Current())throw new Exception("LATER_CLOSE_ONCE");count++;
+  var stale=new ReferenceDcaTreeOpportunity();stale.Arm();stale.Take();stale.Cancel();stale.CloseRecorded(true,close);
+  if(closes!=1)throw new Exception("LATER_STALE_CLOSE");count++;
+  var other=new ReferenceDcaTreeOpportunity();other.Arm();other.Take();
+  var worker=new Thread(delegate(){other.CloseRecorded(true,delegate{closes++;});});worker.Start();worker.Join();
+  if(closes!=1||other.Current())throw new Exception("LATER_FOREIGN_CLOSE");count++;
+  var fault=new ReferenceDcaTreeOpportunity();fault.Arm();fault.Take();bool failed=false;
+  try{fault.CloseRecorded(true,delegate{throw new InvalidOperationException();});}catch(InvalidOperationException){failed=true;}
+  if(!failed||fault.Current())throw new Exception("LATER_CLOSE_FAULT");count++;
   return count;
  }
 }
@@ -143,9 +156,14 @@ public static class LaterTreeProof {
     foreach($required in @('TimeSpan.FromSeconds(5)','DispatcherPriority.Background,view.Dispatcher',
                           'laterTreeTimer.Stop();laterTreeTimer.Tick-=laterTreeTick;',
                           'if(!laterTree.Take()||!continuation())return;','if(laterTree!=null)laterTree.Cancel();',
-                          'if(!expired&&!closed&&!sdkUiWindowClosed&&ReferenceDcaTreeOpportunity.Profile(',
+                          'closeAfterScan?"RECORD_USER_OR_DEADLINE":"USER_OR_DEADLINE"',
+                          'if(closeAfterScan&&!expired&&!closed&&!sdkUiWindowClosed&&ReferenceDcaTreeOpportunity.Profile(',
                           'laterTree.Current()&&!expired&&!closed&&!sdkUiWindowClosed',
                           'ReferenceDcaLaterTree.Observe(view,observation,continuation',
+                          'int before=logBytes;Record(receipt);written=logBytes>before;',
+                          'laterTree.CloseRecorded(written&&continuation()&&observation.BindingsCurrent(),delegate{',
+                          'window.Close();inspectionClosed=closed;',
+                          'inspectionClosed?"INSPECTION_RECORDED"',
                           'Object.ReferenceEquals(window.Content,inspectionHost)','Object.ReferenceEquals(inspectionHost.Child,view)',
                           'inspectionHost.IsEnabled','worker=UNKNOWN timing=OPPORTUNITY',
                           'if(!continuation())return false;','if(continuation()&&observation.BindingsCurrent())record(receipt);',
