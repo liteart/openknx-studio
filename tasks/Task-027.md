@@ -90,6 +90,7 @@ Prove the end-to-end KNXPROD-to-device chain on the approved reference device, w
 - [Task-215](Task-215.md) prepares the additive local package for that single preservation helper.
 - [Task-216](Task-216.md) checks the longer review budget before another device attempt.
 - [Task-217](Task-217.md) prepares the separate local update for that budget.
+- [Task-218](Task-218.md) qualifies offline preservation after a refused handoff.
 
 **Required phase gate:** None; execute only satisfied prerequisites and approved lab actions.
 
@@ -2116,3 +2117,23 @@ reference and cannot serve as a writer release.
 | Inspection command | `ac354e9811541bdf6d343717c74718e471191c113fa322659fa0e380f72c127b` |
 | Inspection verifier | `539e9bf5e1de1a9551bd10fbcf64ad0c3c9c50afa75f2334c344c3d8fa071848` |
 | Stopped journal | `8e0f32257bb1e06295770fd876b99c3bba3626be8999c3554a530fde362e8637` |
+
+### Public credential comparison · 2026-12-30
+
+After the journal inspection, the owner separately authorized one local
+comparison of the two protected receipts. The private verifier checked
+the earlier receipt digest, predecessor link, issuer, enrollment,
+physical proposal and full credential equality. Both file reads and the
+ordinary verifier completed successfully. The public credential states
+were equal. Only the second digest and Boolean results were filed.
+This comparison alone cannot retire an assertion or grant another run.
+
+The private commands in `live-review216-027` were
+`/usr/bin/python3 -IB compare_state.py --test` and
+`/bin/zsh -fn compare-state.command`. The owner confirmed the latter
+script's administrative read in Terminal. The pipeline used an ordinary
+`--compare` verifier with a 32 KiB input bound. SHA-256 for the verifier
+was `cc6e4af467a63627448f197a6d03c68ba3eab70f49b74eeb047610e6f425fb80`
+and for the command
+`c54bef8955396e620ae87658e5ddc1dec12f6f7e66de1f918790cc59e1a41049`.
+No new device session ran.

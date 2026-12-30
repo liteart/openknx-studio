@@ -34,6 +34,8 @@ const ARCHIVE: &str = "replacement-failed";
 const SOCKET: &str = "replacement.sock";
 const CHECKED_ARCHIVE: &str = "replacement-checked";
 const CHECKED_SOCKET: &str = "replacement-diagnostic.sock";
+const STOPPED_ARCHIVE: &str = "replacement-stopped";
+const STOPPED_FILES: [&str; 2] = ["replacement-assertion.json", "download-steps.jsonl"];
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(in super::super) struct Original {
@@ -96,8 +98,8 @@ fn open(parent: &File, name: &str, directory: bool) -> Result<File, ()> {
 fn listing(parent: &File, expected: &[&str]) -> Result<(), ()> {
     let mut entries = rustix::fs::Dir::read_from(parent).map_err(|_| ())?;
     let mut names = std::collections::BTreeSet::new();
-    // At most thirteen names plus dot entries. Hidden and non-UTF8 names count.
-    for _ in 0..16 {
+    // At most fifteen names plus dot entries. Hidden and non-UTF8 names count.
+    for _ in 0..18 {
         match entries.read() {
             None => {
                 let expected: std::collections::BTreeSet<_> = expected
@@ -136,16 +138,29 @@ struct Leaf {
 }
 
 #[derive(Clone, Copy)]
-enum Preservation {
+enum Preservation<'a> {
     Failed,
     Checked(Original),
+    Stopped {
+        archives: [Original; 2],
+        diagnostic: Original,
+        files: [&'a [u8]; 2],
+    },
 }
 
-impl Preservation {
-    fn socket(self) -> &'static str {
+impl Preservation<'_> {
+    fn sockets(self) -> &'static [&'static str] {
         match self {
-            Self::Failed => SOCKET,
-            Self::Checked(_) => CHECKED_SOCKET,
+            Self::Failed => &[SOCKET],
+            Self::Checked(_) => &[CHECKED_SOCKET],
+            Self::Stopped { .. } => &[SOCKET, CHECKED_SOCKET],
+        }
+    }
+
+    fn execution_files(self) -> &'static [&'static str] {
+        match self {
+            Self::Stopped { .. } => &STOPPED_FILES,
+            _ => &[],
         }
     }
 
@@ -153,6 +168,7 @@ impl Preservation {
         match self {
             Self::Failed => ARCHIVE,
             Self::Checked(_) => CHECKED_ARCHIVE,
+            Self::Stopped { .. } => STOPPED_ARCHIVE,
         }
     }
 }
@@ -164,7 +180,7 @@ enum Location {
     Archive,
 }
 impl Location {
-    fn name(self, preservation: Preservation) -> &'static str {
+    fn name(self, preservation: Preservation<'_>) -> &'static str {
         match self {
             Self::Original => EXECUTION,
             Self::Staging => STAGING,
@@ -181,12 +197,13 @@ struct State<'a, 'b> {
     leaves: Vec<Leaf>,
     prior: Vec<Leaf>,
     journal: Leaf,
-    prior_failed: Option<Leaf>,
-    preservation: Preservation,
-    socket: socket::Stamp,
+    archives: Vec<(&'static str, Leaf)>,
+    execution_leaves: Vec<Leaf>,
+    preservation: Preservation<'b>,
+    sockets: Vec<socket::Stamp>,
     location: Location,
     moved: usize,
-    socket_moved: bool,
+    sockets_moved: usize,
 }
 
 impl State<'_, '_> {
@@ -201,21 +218,16 @@ impl State<'_, '_> {
         let mut root = PRIOR.to_vec();
         root.push(JOURNAL);
         root.push(self.location.name(self.preservation));
-        if self.prior_failed.is_some() {
-            root.push(ARCHIVE);
-        }
+        root.extend(self.archives.iter().map(|(name, _)| *name));
         root.extend_from_slice(&FILES[self.moved..]);
-        if !self.socket_moved {
-            root.push(self.preservation.socket());
-        }
+        root.extend_from_slice(&self.preservation.sockets()[self.sockets_moved..]);
         // There was no property endpoint in this incident. Any other
         // name, including a new operator.sock, stops the transition.
         listing(a.parent, &root)?;
         // Pin only the earlier archive's metadata. Its contents stay unopened.
-        if let Some(prior_failed) = &self.prior_failed {
-            let named = open(a.parent, ARCHIVE, true)?;
-            if stamp(&prior_failed.file, true)? != prior_failed.stamp
-                || stamp(&named, true)? != prior_failed.stamp
+        for (name, archive) in &self.archives {
+            let named = open(a.parent, name, true)?;
+            if stamp(&archive.file, true)? != archive.stamp || stamp(&named, true)? != archive.stamp
             {
                 return Err(());
             }
@@ -235,10 +247,25 @@ impl State<'_, '_> {
             return Err(());
         }
         let mut contents = FILES[..self.moved].to_vec();
-        if self.socket_moved {
-            contents.push(self.preservation.socket());
-        }
+        contents.extend_from_slice(self.preservation.execution_files());
+        contents.extend_from_slice(&self.preservation.sockets()[..self.sockets_moved]);
         listing(&self.directory, &contents)?;
+        if let Preservation::Stopped { files, .. } = self.preservation {
+            for ((name, expected), leaf) in STOPPED_FILES
+                .into_iter()
+                .zip(files)
+                .zip(&self.execution_leaves)
+            {
+                let named = open(&self.directory, name, false)?;
+                if stamp(&leaf.file, false)? != leaf.stamp || stamp(&named, false)? != leaf.stamp {
+                    return Err(());
+                }
+                bytes(&named, expected)?;
+                if stamp(&leaf.file, false)? != leaf.stamp || stamp(&named, false)? != leaf.stamp {
+                    return Err(());
+                }
+            }
+        }
         for (index, leaf) in self.leaves.iter().enumerate() {
             let parent = if index < self.moved {
                 &self.directory
@@ -260,17 +287,20 @@ impl State<'_, '_> {
                 return Err(());
             }
         }
-        let (parent, path) = if self.socket_moved {
-            (
-                &self.directory,
-                a.directory.join(self.location.name(self.preservation)),
-            )
-        } else {
-            (a.parent, a.directory.to_path_buf())
-        };
-        if socket::socket_stamp(parent, &path, self.preservation.socket(), a.acl)? != self.socket
-            || socket::parent_identity(a.parent, a.directory)? != self.parent
-        {
+        for (index, name) in self.preservation.sockets().iter().enumerate() {
+            let (parent, path) = if index < self.sockets_moved {
+                (
+                    &self.directory,
+                    a.directory.join(self.location.name(self.preservation)),
+                )
+            } else {
+                (a.parent, a.directory.to_path_buf())
+            };
+            if socket::socket_stamp(parent, &path, name, a.acl)? != self.sockets[index] {
+                return Err(());
+            }
+        }
+        if socket::parent_identity(a.parent, a.directory)? != self.parent {
             return Err(());
         }
         Ok(())
@@ -345,6 +375,30 @@ impl Attempt<'_> {
         )
     }
 
+    // The separate caller is integrated only after this store proof.
+    #[allow(dead_code)]
+    pub(in super::super) fn preserve_stopped(
+        &self,
+        prior_archives: [Original; 2],
+        diagnostic_socket: Original,
+        execution_files: [&[u8]; 2],
+        initial: impl FnOnce() -> bool,
+        recheck: impl FnMut() -> bool,
+        confirm: impl FnOnce() -> bool,
+    ) -> Result<(), Failure> {
+        self.preserve_mode(
+            Preservation::Stopped {
+                archives: prior_archives,
+                diagnostic: diagnostic_socket,
+                files: execution_files,
+            },
+            initial,
+            recheck,
+            confirm,
+            |_| true,
+        )
+    }
+
     fn preserve_with(
         &self,
         recheck: impl FnMut() -> bool,
@@ -355,7 +409,7 @@ impl Attempt<'_> {
 
     fn preserve_mode(
         &self,
-        preservation: Preservation,
+        preservation: Preservation<'_>,
         initial: impl FnOnce() -> bool,
         mut recheck: impl FnMut() -> bool,
         confirm: impl FnOnce() -> bool,
@@ -363,8 +417,15 @@ impl Attempt<'_> {
     ) -> Result<(), Failure> {
         let mut phase = Failure::Conflict;
         let result = (|| -> Result<(), ()> {
-            let socket_name = preservation.socket();
             let archive_name = preservation.archive();
+            if let Preservation::Stopped { files, .. } = preservation
+                && (files[0].is_empty()
+                    || files[0].len() > crate::macos_config::MAX_CONFIGURATION_BYTES
+                    || files[1].is_empty()
+                    || files[1].len() > 64 * 1024)
+            {
+                return Err(());
+            }
             if self.files[0].len() != 601_604
                 || self.files[1..]
                     .iter()
@@ -373,33 +434,58 @@ impl Attempt<'_> {
                 return Err(());
             }
             // Qualify every future Unix socket pathname before the first move.
-            for path in [
-                self.directory.join(socket_name),
-                self.directory.join(STAGING).join(socket_name),
-                self.directory.join(archive_name).join(socket_name),
-            ] {
-                socket2::SockAddr::unix(path).map_err(|_| ())?;
+            for name in preservation.sockets() {
+                for path in [
+                    self.directory.join(name),
+                    self.directory.join(STAGING).join(name),
+                    self.directory.join(archive_name).join(name),
+                ] {
+                    socket2::SockAddr::unix(path).map_err(|_| ())?;
+                }
             }
             if !recheck() {
                 return Err(());
             }
             let parent = socket::parent_identity(self.parent, self.directory)?;
-            let prior_failed = match preservation {
-                Preservation::Failed => None,
-                Preservation::Checked(original) => {
-                    let file = open(self.parent, ARCHIVE, true)?;
+            let originals = match preservation {
+                Preservation::Failed => vec![],
+                Preservation::Checked(original) => vec![(ARCHIVE, original)],
+                Preservation::Stopped { archives, .. } => {
+                    vec![(ARCHIVE, archives[0]), (CHECKED_ARCHIVE, archives[1])]
+                }
+            };
+            let archives = originals
+                .into_iter()
+                .map(|(name, original)| {
+                    let file = open(self.parent, name, true)?;
                     let stamp = stamp(&file, true)?;
                     if stamp.original != original || original.dev != parent.0 {
                         return Err(());
                     }
-                    Some(Leaf { file, stamp })
-                }
-            };
+                    Ok((name, Leaf { file, stamp }))
+                })
+                .collect::<Result<Vec<_>, ()>>()?;
             let directory = open(self.parent, EXECUTION, true)?;
             let directory_stamp = stamp(&directory, true)?;
             if directory_stamp.original != self.execution || self.execution.dev != parent.0 {
                 return Err(());
             }
+            let execution_leaves = if let Preservation::Stopped { files, .. } = preservation {
+                STOPPED_FILES
+                    .into_iter()
+                    .zip(files)
+                    .map(|(name, expected)| {
+                        let file = open(&directory, name, false)?;
+                        let stamp = stamp(&file, false)?;
+                        if stamp.original.dev != parent.0 || stamp.length != expected.len() as u64 {
+                            return Err(());
+                        }
+                        Ok(Leaf { file, stamp })
+                    })
+                    .collect::<Result<Vec<_>, ()>>()?
+            } else {
+                vec![]
+            };
             let leaves = FILES
                 .into_iter()
                 .enumerate()
@@ -436,16 +522,28 @@ impl Attempt<'_> {
                 file,
                 stamp: journal_stamp,
             };
-            let socket = socket::socket_stamp(self.parent, self.directory, socket_name, self.acl)?;
-            if (Original {
-                dev: socket.dev,
-                ino: socket.ino,
-                changed: socket.changed,
-            }) != self.socket
-                || socket.dev != parent.0
-            {
-                return Err(());
-            }
+            let sockets = preservation
+                .sockets()
+                .iter()
+                .enumerate()
+                .map(|(index, name)| {
+                    let found = socket::socket_stamp(self.parent, self.directory, name, self.acl)?;
+                    let original = match preservation {
+                        Preservation::Stopped { diagnostic, .. } if index == 1 => diagnostic,
+                        _ => self.socket,
+                    };
+                    if (Original {
+                        dev: found.dev,
+                        ino: found.ino,
+                        changed: found.changed,
+                    }) != original
+                        || found.dev != parent.0
+                    {
+                        return Err(());
+                    }
+                    Ok(found)
+                })
+                .collect::<Result<Vec<_>, ()>>()?;
             let mut state = State {
                 attempt: self,
                 parent,
@@ -454,19 +552,23 @@ impl Attempt<'_> {
                 leaves,
                 prior,
                 journal,
-                prior_failed,
+                archives,
+                execution_leaves,
                 preservation,
-                socket,
+                sockets,
                 location: Location::Original,
                 moved: 0,
-                socket_moved: false,
+                sockets_moved: 0,
             };
             state.check(&mut recheck)?;
             if !initial() {
                 return Err(());
             }
             state.check(&mut recheck)?;
-            socket::inactive(&self.directory.join(socket_name))?;
+            for name in preservation.sockets() {
+                socket::inactive(&self.directory.join(name))?;
+                state.check(&mut recheck)?;
+            }
             if !fault(Point::Probed) {
                 return Err(());
             }
@@ -526,40 +628,43 @@ impl Attempt<'_> {
                 state.check(&mut recheck)?;
                 state.sync(step, &mut recheck, &mut fault)?;
             }
-            state.check(&mut recheck)?;
-            if !fault(Point::Move(5)) {
-                return Err(());
+            for (index, name) in preservation.sockets().iter().copied().enumerate() {
+                let step = 5 + index;
+                state.check(&mut recheck)?;
+                if !fault(Point::Move(step)) {
+                    return Err(());
+                }
+                state.check(&mut recheck)?;
+                rustix::fs::renameat_with(
+                    self.parent,
+                    name,
+                    &state.directory,
+                    name,
+                    rustix::fs::RenameFlags::NOREPLACE,
+                )
+                .map_err(|_| ())?;
+                state.sockets_moved += 1;
+                let moved = socket::socket_stamp(
+                    &state.directory,
+                    &self.directory.join(STAGING),
+                    name,
+                    self.acl,
+                )?;
+                let old = state.sockets[index];
+                if (moved.dev, moved.ino) != (old.dev, old.ino) || moved.changed < old.changed {
+                    return Err(());
+                }
+                state.sockets[index] = moved;
+                state.refresh_directory()?;
+                if !fault(Point::Moved(step)) {
+                    return Err(());
+                }
+                state.check(&mut recheck)?;
+                state.sync(step, &mut recheck, &mut fault)?;
             }
+            let step = 5 + preservation.sockets().len();
             state.check(&mut recheck)?;
-            rustix::fs::renameat_with(
-                self.parent,
-                socket_name,
-                &state.directory,
-                socket_name,
-                rustix::fs::RenameFlags::NOREPLACE,
-            )
-            .map_err(|_| ())?;
-            state.socket_moved = true;
-            let moved = socket::socket_stamp(
-                &state.directory,
-                &self.directory.join(STAGING),
-                socket_name,
-                self.acl,
-            )?;
-            if (moved.dev, moved.ino) != (state.socket.dev, state.socket.ino)
-                || moved.changed < state.socket.changed
-            {
-                return Err(());
-            }
-            state.socket = moved;
-            state.refresh_directory()?;
-            if !fault(Point::Moved(5)) {
-                return Err(());
-            }
-            state.check(&mut recheck)?;
-            state.sync(5, &mut recheck, &mut fault)?;
-            state.check(&mut recheck)?;
-            if !fault(Point::Move(6)) {
+            if !fault(Point::Move(step)) {
                 return Err(());
             }
             state.check(&mut recheck)?;
@@ -573,12 +678,15 @@ impl Attempt<'_> {
             .map_err(|_| ())?;
             state.location = Location::Archive;
             state.refresh_directory()?;
-            if !fault(Point::Moved(6)) {
+            if !fault(Point::Moved(step)) {
                 return Err(());
             }
             state.check(&mut recheck)?;
-            state.sync(6, &mut recheck, &mut fault)?;
-            socket::inactive(&self.directory.join(archive_name).join(socket_name))?;
+            state.sync(step, &mut recheck, &mut fault)?;
+            for name in preservation.sockets() {
+                socket::inactive(&self.directory.join(archive_name).join(name))?;
+                state.check(&mut recheck)?;
+            }
             // Keep the original descriptors across the final process
             // observation. A substitution during it invalidates success.
             if !confirm() {
@@ -594,3 +702,7 @@ impl Attempt<'_> {
 #[cfg(test)]
 #[path = "failed_store_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "stopped_store_tests.rs"]
+mod stopped_tests;

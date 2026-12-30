@@ -110,7 +110,7 @@ def stage_failed_diagnostic(broker, journal):
 
 def stage_failed_archive(broker, journal):
     for name in ("failed_preservation.rs", "failed_preservation_tests.rs",
-                 "failed_store.rs", "failed_store_tests.rs"):
+                 "failed_store.rs", "failed_store_tests.rs", "stopped_store_tests.rs"):
         copy_review_source(name, journal / name)
     with (journal / "archive.rs").open("a") as source:
         source.write('\n#[path = "failed_store.rs"] pub(super) mod failed_store;\n')
@@ -149,6 +149,22 @@ def stage_expired_pair(broker, journal):
                        'path = "src/expired_pair_main.rs"\n')
         manifest.write('\n[[bin]]\nname = "task214-preserve-expired-pair"\n'
                        'path = "src/checked_preservation_main.rs"\n')
+
+
+def stage_stopped(broker, journal):
+    for name in ("stopped_preservation.rs", "stopped_preservation_tests.rs"):
+        copy_review_source(name, journal / name)
+    with (journal / "expired_pair.rs").open("a") as source:
+        source.write('\n#[path = "stopped_preservation.rs"] pub(crate) mod stopped;\n')
+    with (broker / "src/root_passkey.rs").open("a") as source:
+        source.write("pub use replacement::successor::preparation::placement::archive::expired_pair::"
+                     "stopped::run as run_stopped_preservation;\n")
+    with (journal.parent / "tests.rs").open("a") as source:
+        source.write('include!("replacement/stopped_preservation_tests.rs");\n')
+    copy_review_source("stopped_preservation_main.rs", broker / "src/stopped_preservation_main.rs")
+    with (broker / "Cargo.toml").open("a") as manifest:
+        manifest.write('\n[[bin]]\nname = "task218-preserve-stopped"\n'
+                       'path = "src/stopped_preservation_main.rs"\n')
 
 
 def check_expired_pair_command(base, broker):
@@ -205,6 +221,31 @@ def check_expired_pair_command(base, broker):
                 result.stderr != f"{message} ({reason})\n".encode()):
             raise ValueError("Unexpected checked archive command result")
     print(f"CHECKED_ARCHIVE refusals={len(cases)}", flush=True)
+
+
+    command = target / "debug/task218-preserve-stopped"
+    stopped = ["--preserve-stopped-review",
+               "96b634f35b45cea8a8f31fcbb812a192690b7e445c6395b6a9819b0928dcc9ff", original,
+               "8deca113e435618dca56b1451da9ab7d6b62793ed90e6d6821101a73cbce43a4",
+               "3" * 64, "4" * 40]
+    cases = [([], "Arguments"), (preserve, "Arguments"), (stopped[:-1], "Arguments"),
+             (stopped + ["extra"], "Arguments"), (stopped, "RootRequired")]
+    for index, invalid in enumerate((("--serve-reviewed-replacement", "--preserve-expired-pair"),
+                                     (files, "1" * 64), (original[:-1], "0" * 19),
+                                     (recorded, "1" * 64), (stopped[1], "0" * 64),
+                                     ("A" * 40, "0" * 40))):
+        for bad in invalid:
+            args = stopped.copy()
+            args[index] = bad
+            cases.append((args, "Arguments"))
+    for args, reason in cases:
+        result = subprocess.run([command, *args], cwd=empty, stdin=subprocess.DEVNULL,
+                                capture_output=True, timeout=15)
+        message = "stopped_archive.refused: The stopped review could not be preserved."
+        if (result.returncode != 1 or result.stdout or any(empty.iterdir()) or
+                result.stderr != f"{message} ({reason})\n".encode()):
+            raise ValueError("Unexpected stopped archive command result")
+    print(f"STOPPED_ARCHIVE refusals={len(cases)}", flush=True)
 
 
 def check_placement_command(base, broker):
@@ -430,6 +471,8 @@ def run(connected=False, *, terminal_only=False, device_only=False, after_reader
                 stage_failed_archive(broker, journal)
                 if not offline_build or build_checked:
                     stage_expired_pair(broker, journal)
+                    if not offline_build:
+                        stage_stopped(broker, journal)
         if connected:
             import verify_connected
             allowed |= pinned_packages(verify_connected.configure(
@@ -511,7 +554,8 @@ def run(connected=False, *, terminal_only=False, device_only=False, after_reader
         else:
             clients.extend(["--bin", "task198-place-review", "--bin", "task199-preserve-diagnostic",
                             "--bin", "task209-check-failed-diagnostic", "--bin", "task210-preserve-failed-diagnostic",
-                            "--bin", "task213-check-expired-pair", "--bin", "task214-preserve-expired-pair"])
+                            "--bin", "task213-check-expired-pair", "--bin", "task214-preserve-expired-pair",
+                            "--bin", "task218-preserve-stopped"])
         cargo("build", "--locked", "--offline", "--lib", *clients)
         cargo("clippy", "--locked", "--offline", "--lib", "--tests", *clients, "--", "-D", "warnings")
         if not connected:
@@ -519,7 +563,7 @@ def run(connected=False, *, terminal_only=False, device_only=False, after_reader
             check_expired_pair_command(base, broker)
             if checked_archive_only:
                 cargo("test", "--locked", "--offline", "--lib", "--", "--show-output",
-                      "root_passkey::tests::checked_preservation_",
+                      "root_passkey::tests::checked_preservation_", "root_passkey::tests::stopped_review_",
                       "root_passkey::replacement::successor::preparation::placement::archive::failed_store::")
                 return
             if expired_pair_only:

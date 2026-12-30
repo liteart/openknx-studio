@@ -2699,3 +2699,48 @@ automatic reversal, service start or device authorization is included.
 Process observations cannot exclude a concurrent privileged launch.
 If the outcome is uncertain or the receipt is missing, preserve both
 names and reconcile the state before deciding on any further action.
+
+## Preserve the stopped physical review
+
+[Task-218](../tasks/Task-218.md) covers only the expired
+[pre-dispatch refusal](../tasks/Task-027.md#first-live-device-review--2026-12-30).
+The owner separately allowed comparison of the protected predecessor
+and successor. Both had identical full public credential state, including
+the counter and backup fields. A changed state requires a separate
+lineage design. Never restore an older credential, edit the assertion
+or infer success from an empty capture.
+
+The operator must confirm both process exits, the prompt, protected
+journal classification, private receipt comparison, original diagnostic
+time and uninterrupted custody of the files. Check the four protected
+inputs, two sockets, execution directory, both earlier archives and
+store metadata against the retained digest. The canonical record starts
+with `openknx-studio.stopped.v1` and LF followed by the ten lines in
+`stopped_preservation.rs` order using the Task-213 metadata encoding.
+Keep private inputs and evidence outside source control.
+
+The offline command accepts only `--preserve-stopped-review` with
+the six-file digest, original diagnostic change time in nanoseconds,
+metadata digest, installed helper SHA-256 and CDHash in that order.
+Run only after separate package qualification, installation and approval.
+Use the original private operator directory. Exclude service launches
+and competing writers throughout. The enrollment lock coordinates only
+cooperating processes. Both endpoint probes require connection refusal
+and send no application bytes.
+
+The exact receipt must identify the predecessor, restored property
+history, same enrollment and credential, and the specific physical
+proposal. The only eligible step journal contains its header and a
+handoff refusal at index zero. Require actual expiry before moving
+the spent directory through the placement staging fence. Add the four
+files and both sockets with exclusive moves and publish the directory
+as `replacement-stopped`. Preserve all eight entries. Neither earlier
+archive is opened for modification. A failure or missing receipt
+requires inspection of every retained location. Never resume moves.
+
+This exception retires one refused handoff. It cannot reset the
+credential, reuse a proposal, reconstruct authority or start a service.
+Even after confirmed preservation the operator must independently
+confirm the archive, fresh operation ID, exact new review, original
+recovery source, current device identity and a new passkey. Any other
+outcome, including another interruption, remains blocked.

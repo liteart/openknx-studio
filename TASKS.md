@@ -1,6 +1,6 @@
 # Task Index
 
-This backlog contains **217 individually specified tasks**, numbered Task-001 through Task-217. Every task has its own Markdown file. IDs above Task-217 are unallocated.
+This backlog contains **218 individually specified tasks**, numbered Task-001 through Task-218. Every task has its own Markdown file. IDs above Task-218 are unallocated.
 
 All implementation/report statuses initially are **Not started**. This kit specifies work; it does not assert that tests, forks, code or releases already exist. Task dependencies and explicit phase-gate outcomes both govern readiness. A NO-GO report does not unlock the next stage.
 
@@ -17,7 +17,7 @@ Start with Task-001 through Task-004 and obtain the actual fixture/rights/enviro
 | Stage | Task IDs | Count | Gate |
 |---|---|---:|---|
 | PoCs and feasibility gate | Task-001 to Task-028 | 28 | Task-028 |
-| Additional PoC investigations, protocol work and test reliability | Task-139 to Task-149, Task-151 to Task-217 | 78 | No gate unlocked. Task-005 still governs provisioning |
+| Additional PoC investigations, protocol work and test reliability | Task-139 to Task-149, Task-151 to Task-218 | 79 | No gate unlocked. Task-005 still governs provisioning |
 | Alpha integration | Task-029 to Task-092 | 64 | Task-092 |
 | Beta functionality | Task-093 to Task-112 | 20 | Task-112 |
 | Release candidate | Task-113 to Task-125 | 13 | Task-125 |
@@ -279,6 +279,7 @@ Start with Task-001 through Task-004 and obtain the actual fixture/rights/enviro
 | [Task-215](tasks/Task-215.md) | Package the separate preservation helper for the expired successful review | knx-editor / temporary operator broker | Task-153, Task-177, Task-197, Task-198, Task-199, Task-200, Task-209, Task-210, Task-211, Task-213, Task-214 |
 | [Task-216](tasks/Task-216.md) | Allow more review time for a new device replacement | knx-editor / temporary operator broker | Task-169, Task-187, Task-190, Task-194, Task-196, Task-203, Task-212 |
 | [Task-217](tasks/Task-217.md) | Prepare a reversible local update for the longer review window | knx-editor / temporary operator broker | Task-197, Task-200, Task-214, Task-215, Task-216 |
+| [Task-218](tasks/Task-218.md) | Preserve one stopped physical review before dispatch | knx-editor / temporary operator broker | Task-196, Task-214, Task-216, Task-217 |
 
 ## Project identity and repository workflow
 
@@ -288,4 +289,4 @@ Start with Task-001 through Task-004 and obtain the actual fixture/rights/enviro
 
 ## How to extend the backlog
 
-Use [TASK-TEMPLATE.md](templates/TASK-TEMPLATE.md). Assign the next unused ID (Task-218), define exact requirements/tests/ownership and connect the dependency graph. Do not renumber completed or referenced tasks. Add protocol gaps to the fork, not as implementation shortcuts inside an editor or host task. Update the requirement traceability and affected phase gate.
+Use [TASK-TEMPLATE.md](templates/TASK-TEMPLATE.md). Assign the next unused ID (Task-219), define exact requirements/tests/ownership and connect the dependency graph. Do not renumber completed or referenced tasks. Add protocol gaps to the fork, not as implementation shortcuts inside an editor or host task. Update the requirement traceability and affected phase gate.
