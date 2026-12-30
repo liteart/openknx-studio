@@ -53,6 +53,10 @@ WINDOW_PINS = {
 # Choose the profile from the independently supplied run, never from selection.json.
 CVNEXT_RETRY_RUN_SHA256 = "c9dbe976a3dcc6581085035acc0adcc1df76a5f2b821baa56a6cc3a289d59174"
 CVNEXT_RETRY_HELPER = "1dbf06be6655e0c833a79a93a944426748cd0853ad7aced83fb3ffcf39f1e7f5"
+# The third denial-only draft adds one-use worker admission before helper updates.
+# Its ledger format and post-admission safety checks remain unchanged.
+CVNEXT_ADMISSION_RUN_SHA256 = "e12fc759591b6b83da738657afe4af4c5162d4f06c4d9d3596cd59939ea3be29"
+CVNEXT_ADMISSION_HELPER = "17e22a62c229b0a3cfccea7e710d7e694777d7f8f883fbaa2cf5c3c882f32efb"
 # The image selectors and idle response were measured separately on the same build.
 WFP_FILE = ("wfp.json", 180224)
 WFP_COLLECTOR = "f2202a23846a92eaf8237c7dcc8bf03a3711d52f22fb5c384bc0f5b0b686926e"
@@ -673,10 +677,14 @@ def check_window(data, run_id, case, before, after, start, finish, deadline, chi
     )
     session = number(selected.pop("session", None), 1)
     pins = WINDOW_PINS
-    if digest(run_id.encode("ascii")) == CVNEXT_RETRY_RUN_SHA256:
+    helper = {
+        CVNEXT_RETRY_RUN_SHA256: CVNEXT_RETRY_HELPER,
+        CVNEXT_ADMISSION_RUN_SHA256: CVNEXT_ADMISSION_HELPER,
+    }.get(digest(run_id.encode("ascii")))
+    if helper is not None:
         # The event collector is tied to the original stage. No cross-stage joins.
         require(case == "cvnext" and not wfp, "negative_window")
-        pins = pins | {"helper": CVNEXT_RETRY_HELPER}
+        pins = pins | {"helper": helper}
     exact(
         selected,
         **common,

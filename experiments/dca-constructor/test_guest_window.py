@@ -230,6 +230,71 @@ class GuestWindowTests(unittest.TestCase):
                 audit.compare(retry | {"wfp": b"{}"}, RUN, "cvnext", window=True, wfp=True)
         audit.compare(denial, RUN, "cvnext", window=True)
 
+    def test_admission_draft_pins_are_exact(self):
+        self.assertEqual(
+            audit.CVNEXT_ADMISSION_RUN_SHA256,
+            "e12fc759591b6b83da738657afe4af4c5162d4f06c4d9d3596cd59939ea3be29",
+        )
+        self.assertEqual(
+            audit.CVNEXT_ADMISSION_HELPER,
+            "17e22a62c229b0a3cfccea7e710d7e694777d7f8f883fbaa2cf5c3c882f32efb",
+        )
+
+    def test_three_helpers_are_exclusive_and_unknown_selector_keeps_original(self):
+        helpers = (
+            "5633ef4da78a7f7a0951e6575d92d36e3757c836d13656a4e28ec7172fef2f33",
+            "1dbf06be6655e0c833a79a93a944426748cd0853ad7aced83fb3ffcf39f1e7f5",
+            "17e22a62c229b0a3cfccea7e710d7e694777d7f8f883fbaa2cf5c3c882f32efb",
+            "3" * 64,
+        )
+        supplied = audit.digest(RUN.encode("ascii"))
+        # These digests represent independent caller selections, not guest claims.
+        selectors = (("1" * 64, "2" * 64), (supplied, "2" * 64), ("1" * 64, supplied))
+        for profile, (retry, admission) in enumerate(selectors):
+            with (
+                mock.patch.object(audit, "CVNEXT_RETRY_RUN_SHA256", retry),
+                mock.patch.object(audit, "CVNEXT_ADMISSION_RUN_SHA256", admission),
+            ):
+                for case in ("cvnext", "edit"):
+                    original = example(case)
+                    for candidate, helper in enumerate(helpers):
+                        data = mutate(original, "selection", ["helper"], helper)
+                        with self.subTest(profile=profile, case=case, helper=candidate):
+                            if candidate == profile and (profile == 0 or case == "cvnext"):
+                                result = audit.compare(data, RUN, case, window=True)
+                                self.assertEqual(result["guest_controls"], "LOCAL_RECORDS_ONLY")
+                                self.assertEqual(result["external_isolation"], "NOT_ESTABLISHED")
+                                self.assertEqual(result["traffic_observation"], "NOT_ESTABLISHED")
+                                self.assertFalse(result["runtime_authorized"])
+                            else:
+                                with self.assertRaises(audit.Invalid):
+                                    audit.compare(data, RUN, case, window=True)
+                            # Four-file mode retains its separate, limited contract.
+                            legacy = audit.compare(data, RUN, case)
+                            self.assertNotIn("guest_controls", legacy)
+                            self.assertEqual(set(legacy["receipt_sha256"]), set(audit.FILES))
+                            self.assertFalse(legacy["runtime_authorized"])
+                            if profile:
+                                with self.assertRaisesRegex(audit.Invalid, "negative_window"):
+                                    audit.compare(
+                                        data | {"wfp": b"{}"}, RUN, case, window=True, wfp=True
+                                    )
+                denial = mutate(example("cvnext"), "selection", ["helper"], helpers[profile])
+                for key, field, value in (
+                    ("status", "confirmed_restored", False),
+                    ("status", "quiet", False),
+                    ("process", "exit", 0),
+                    ("end", "enforced", False),
+                    ("selection", "run", "a" * 32),
+                ):
+                    with (
+                        self.subTest(profile=profile, field=field),
+                        self.assertRaises(audit.Invalid),
+                    ):
+                        audit.compare(
+                            mutate(denial, key, [field], value), RUN, "cvnext", window=True
+                        )
+
     def test_no_implicit_fallback_or_partial_receipts(self):
         data = example("edit")
         for key in data:

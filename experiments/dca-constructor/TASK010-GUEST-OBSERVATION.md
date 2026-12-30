@@ -201,10 +201,30 @@ manifest and the elevated event file independently. The initial
 digests are in `WINDOW_PINS`. For the separately prepared denial attempt
 the SHA-256 of the supplied ASCII run ID must match
 `CVNEXT_RETRY_RUN_SHA256`. Only that ID selects `CVNEXT_RETRY_HELPER`
-for the policy helper. All other pins stand. This profile requires
-`cvnext` and rejects `--wfp` because that collector belongs to the
-initial stage. Never combine files across attempts or infer the run ID
-from the guest's own selection. A different build or provisioning set
+for the policy helper. The separately reviewed 03c draft instead requires
+`CVNEXT_ADMISSION_RUN_SHA256` and `CVNEXT_ADMISSION_HELPER`. These profiles
+are exclusive. The caller supplies an independent ASCII run ID.
+Its SHA-256 determines the profile. All other IDs retain the original
+helper pin.
+Both derived profiles require `cvnext` and reject `--wfp` because that
+collector belongs to the initial stage. All other pins and checks stand.
+
+The 03c run-ID digest is
+`e12fc759591b6b83da738657afe4af4c5162d4f06c4d9d3596cd59939ea3be29`.
+Its helper SHA-256 is
+`17e22a62c229b0a3cfccea7e710d7e694777d7f8f883fbaa2cf5c3c882f32efb`.
+The separately reviewed `Start.ps1` SHA-256 is
+`258331dd98f27755be7bf636e9672af8fdc7735c95364d55b9c412c3c7e49844`.
+This draft bounds worker admission at 180 seconds and requires a one-use
+Windows event before the helper creates its receipt directory or changes
+policy. The `BASELINE` through `CLEANUP` ledger format and post-admission
+safety limits are unchanged. The comparator does not observe that event
+or authenticate the sources. Collect their exact bytes independently.
+The 03c Windows test remains NOT RUN. Synthetic correspondence grants no approval
+and does not supply the missing original runtime or external evidence.
+
+Never combine files across attempts or infer the run ID from the guest's
+own selection. A different build or provisioning set
 requires its own comparison. Do not edit receipts to match a profile.
 Exit 2 is inconclusive. Never fall back to the four-file result to
 qualify a missing control record.
