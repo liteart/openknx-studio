@@ -808,7 +808,7 @@ internal static class OwnedAvailabilityRoute
     static void RunPresentBinding()
     {
         const string candidate = " group-binding=1,1,NAME_OWNER_CANDIDATE field=UNKNOWN";
-        for (int mode = 0; mode < 23; mode++)
+        for (int mode = 0; mode < 25; mode++)
         {
             var f = new PresentFixture(0);
             var host = new Border { Child = f.Main, IsEnabled = false };
@@ -839,13 +839,25 @@ internal static class OwnedAvailabilityRoute
             int checks = 0;
             Func<bool> continuation = delegate {
                 checks++;
+                if (mode == 23 && checks == 8)
+                {
+                    f.View.CommandBindings.Clear();
+                    f.View.CommandBindings.Add(new CommandBinding(command));
+                }
                 if (mode == 21 && checks == 8) host.IsEnabled = true;
                 if ((mode == 18 && checks == 5) || (mode == 19 && checks == 8)) f.View.CommandBindings[0].Command = new OwnedBindingCommand("CmdSwitchGroup", typeof(OwnedBindingCommand));
                 return mode != 13 && (mode != 14 || checks < 3);
             };
-            if (mode >= 6 && mode <= 11 || mode == 13 || mode == 14 || (mode >= 16 && mode <= 19) || mode == 21) expected = String.Empty;
+            if (mode >= 6 && mode <= 11 || mode == 13 || mode == 14 || (mode >= 16 && mode <= 19) || mode == 21 || mode == 23) expected = String.Empty;
             string actual = observer.BindingSuffix(mode == 10, continuation);
             Require(actual == expected, "PRESENT_BINDING_CASE_" + mode);
+            if (mode == 24)
+            {
+                Require(observer.BindingsCurrent(), "PRESENT_BINDING_BEFORE_REPLACEMENT");
+                f.View.CommandBindings.Clear();
+                f.View.CommandBindings.Add(new CommandBinding(command));
+                Require(!observer.BindingsCurrent(), "PRESENT_BINDING_REPLACED_SAME_COMMAND");
+            }
             if (mode == 20)
             {
                 Require(observer.BindingsCurrent(), "PRESENT_BINDING_INITIAL");
@@ -857,7 +869,7 @@ internal static class OwnedAvailabilityRoute
                 + " visibility=SIMULATED static-field=NOT_READ handler=UNKNOWN route=NOT_QUERIED");
             GC.KeepAlive(host);
         }
-        Console.WriteLine("OWNED_PRESENT_BINDING_SUITE PASS cases=23 absent-duplicate-type-name-owner=CHECKED enabled-detached-partial-lifetime=CHECKED wrong-instance=CANDIDATE_ONLY original-runtime=NOT_RUN");
+        Console.WriteLine("OWNED_PRESENT_BINDING_SUITE PASS cases=25 absent-duplicate-type-name-owner=CHECKED enabled-detached-partial-lifetime=CHECKED wrong-instance=CANDIDATE_ONLY original-runtime=NOT_RUN");
     }
 
     static void PresentCase(ReferenceDcaPresentTree observer, bool limited, string expected)

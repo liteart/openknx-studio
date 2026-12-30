@@ -412,8 +412,10 @@ observations. Check the actual owner on the already bound instance.
 A single match yields `NAME_OWNER_CANDIDATE`. A different command instance
 can have the same metadata. The observation does not establish the static
 field value, handler, route or callback. A missing name says nothing about
-other names or class-level bindings. The observer checks the command
-references in order and the disabled visual ancestry again before logging.
+other names or class-level bindings. Before logging, the observer rechecks the disabled visual ancestry
+and compares both the binding and its command by reference at each index.
+Replacing a binding with another that wraps the same command invalidates
+the observation. Changes to handlers on an unchanged binding remain unknown.
 It never opens a menu, requests availability or executes a command.
 
 ## Consequences for an isolated test

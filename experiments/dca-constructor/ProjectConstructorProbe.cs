@@ -349,6 +349,7 @@ internal sealed class ReferenceDcaPresentTree
             &&String.Equals(type.FullName,"Dali.DcaApp.Command",StringComparison.Ordinal)
             &&type.BaseType==typeof(System.Windows.Input.RoutedUICommand);
     }
+    System.Windows.Input.CommandBinding[] bindingSnapshot;
     System.Windows.Input.ICommand[] snapshot;
     internal bool BindingsCurrent()
     {
@@ -357,15 +358,17 @@ internal sealed class ReferenceDcaPresentTree
         var bindings=((UIElement)observedView).CommandBindings;
         if(bindings.Count!=snapshot.Length)return false;
         for(int i=0;i<snapshot.Length;i++)
-            if(!Object.ReferenceEquals(bindings[i].Command,snapshot[i]))return false;
+            if(!Object.ReferenceEquals(bindings[i],bindingSnapshot[i])
+                ||!Object.ReferenceEquals(bindings[i].Command,snapshot[i]))return false;
         return true;
     }
     internal string BindingSuffix(bool limited,Func<bool> continuation)
     {
-        snapshot=null;
+        bindingSnapshot=null;snapshot=null;
         if(limited||!BindingReady(continuation))return String.Empty;
         var bindings=((UIElement)observedView).CommandBindings;int count=bindings.Count,matches=0;
         if(count>128)return BindingReady(continuation)?" group-binding=128,0,LIMIT field=UNKNOWN":String.Empty;
+        var entries=new System.Windows.Input.CommandBinding[count];
         var commands=new System.Windows.Input.ICommand[count];bool name=false,exact=false,owner=false;
         FieldInfo field;
 #if OWNED_PRESENT_TREE_TEST
@@ -377,7 +380,7 @@ internal sealed class ReferenceDcaPresentTree
             &&KnownCommand(field.FieldType);
         for(int i=0;i<count;i++){
             if(!BindingReady(continuation)||bindings.Count!=count)return String.Empty;
-            commands[i]=bindings[i].Command;
+            entries[i]=bindings[i];commands[i]=entries[i].Command;
             // These nonvirtual WPF base getters inspect an existing command only. The fixed
             // name is a lookup candidate, not an assertion about the original field's value.
             var command=commands[i] as System.Windows.Input.RoutedCommand;
@@ -392,7 +395,7 @@ internal sealed class ReferenceDcaPresentTree
         string state=!metadata?"FIELD_UNQUALIFIED":!name?"NAME_ABSENT":!exact?"TYPE_MISMATCH"
             :!owner?"OWNER_MISMATCH":matches==1?"NAME_OWNER_CANDIDATE":"AMBIGUOUS";
         if(!BindingReady(continuation)||bindings.Count!=count)return String.Empty;
-        snapshot=commands;
+        bindingSnapshot=entries;snapshot=commands;
         if(!BindingReady(continuation)||!BindingsCurrent())return String.Empty;
         // No static field read: BeforeFieldInit permits an unexecuted class initializer even
         // after instance construction. Name and owner cannot establish field identity.
