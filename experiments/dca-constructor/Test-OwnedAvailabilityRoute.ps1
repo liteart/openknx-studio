@@ -47,6 +47,11 @@ $expectedLines = @(
     'OWNED_AVAILABILITY_WITNESS route=parent-preview,child-preview,child-can-execute,parent-can-execute denial=availability handlers=1 records=1 value-returned=False executed=0 entries=1 lifetime=2 in-flight=0 faulted=True broken=False wrapper-hops=1 model-conversions=1 typed-member=True exception-identity=True caller-sequence=True command-kind=OwnedInheritedCommand match-limit=96'
     'OWNED_AVAILABILITY_CASE PASS name=inherited-command-routed-denial'
     'OWNED_AVAILABILITY_CASE PASS name=deep-stack-rejected'
+    'OWNED_DISABLED_AVAILABILITY_WITNESS route=parent-preview,child-preview,child-can-execute,parent-can-execute denial=availability handlers=1 records=1 value-returned=False executed=0 entries=1 lifetime=2 in-flight=0 faulted=True broken=False wrapper-hops=1 model-conversions=1 typed-member=True exception-identity=True caller-sequence=True command-kind=OwnedInheritedCommand match-limit=96 host=Border host-enabled=False parent-enabled=False target-enabled=False before=1 during=5 after=1 ancestry=EXACT window=NOT_CREATED'
+    'OWNED_DISABLED_AVAILABILITY_CASE PASS name=inherited-command-disabled-host-denial'
+    'OWNED_DISABLED_AVAILABILITY_CASE PASS name=detached-disabled-host-rejected'
+    'OWNED_DISABLED_AVAILABILITY_CASE PASS name=missing-disabled-property-rejected'
+    'OWNED_DISABLED_AVAILABILITY_SUITE PASS cases=3 host=Border effective-disabled=CHECKED ancestry=CHECKED stages=BEFORE_DURING_AFTER original-runtime=NOT_RUN window=NOT_CREATED execution=NOT_CALLED'
     'OWNED_LATER_TREE_SUITE PASS cases=5 insertion=OWNED_UNSHOWN once=True cancellation=True bounds=True original-runtime=NOT_RUN'
     'OWNED_LATER_REENTRANCY PASS cases=6 cancellation-detach-hide=SUPPRESSED active-error=RETHROWN original-runtime=NOT_RUN'
     'OWNED_PRESENT_TREE_SUITE PASS cases=17 real-tree=UNSHOWN visibility=HIDDEN navigation=NOT_CALLED original-runtime=NOT_RUN'
@@ -54,6 +59,9 @@ $expectedLines = @(
 )
 $newline = [Environment]::NewLine
 $expected = [string]::Join($newline,$expectedLines) + $newline
+$stdoutLimit = 4096
+$windowsReceipt = [string]::Join("`r`n",$expectedLines) + "`r`n"
+if ([Text.Encoding]::UTF8.GetByteCount($windowsReceipt) -gt $stdoutLimit) {throw 'OWNED_ROUTE_EXPECTED_OUTPUT_LIMIT'}
 if ($PSCmdlet.ParameterSetName -ceq 'Policy') {
     if (-not $SelfTest) {throw 'OWNED_ROUTE_MODE'}
     Assert-RouteResult 0 $expected '' $false
@@ -67,6 +75,18 @@ if ($PSCmdlet.ParameterSetName -ceq 'Policy') {
         @{code=0; text=$expected.Replace('caller-sequence=True', 'caller-sequence=False'); err=''; bad=$false},
         @{code=0; text=$expected.Replace('match-limit=96', 'match-limit=97'); err=''; bad=$false},
         @{code=0; text=$expected.Replace('command-kind=OwnedInheritedCommand match-limit=96', 'command-kind=RoutedCommand match-limit=96'); err=''; bad=$false},
+        @{code=0; text=$expected.Replace('OWNED_DISABLED_AVAILABILITY_WITNESS route=', 'OWNED_AVAILABILITY_WITNESS route='); err=''; bad=$false},
+        @{code=0; text=$expected.Replace('OWNED_DISABLED_AVAILABILITY_WITNESS route=parent-preview,child-preview,child-can-execute,parent-can-execute', 'OWNED_DISABLED_AVAILABILITY_WITNESS route='); err=''; bad=$false},
+        @{code=0; text=$expected.Replace('host-enabled=False', 'host-enabled=True'); err=''; bad=$false},
+        @{code=0; text=$expected.Replace('parent-enabled=False', 'parent-enabled=True'); err=''; bad=$false},
+        @{code=0; text=$expected.Replace('target-enabled=False', 'target-enabled=True'); err=''; bad=$false},
+        @{code=0; text=$expected.Replace('before=1', 'before=0'); err=''; bad=$false},
+        @{code=0; text=$expected.Replace('during=5', 'during=0'); err=''; bad=$false},
+        @{code=0; text=$expected.Replace('after=1', 'after=0'); err=''; bad=$false},
+        @{code=0; text=$expected.Replace('ancestry=EXACT', 'ancestry=UNKNOWN'); err=''; bad=$false},
+        @{code=0; text=$expected.Replace(('OWNED_DISABLED_AVAILABILITY_CASE PASS name=detached-disabled-host-rejected'+$newline), ''); err=''; bad=$false},
+        @{code=0; text=$expected.Replace(('OWNED_DISABLED_AVAILABILITY_CASE PASS name=missing-disabled-property-rejected'+$newline), ''); err=''; bad=$false},
+        @{code=0; text=$expected.Replace('OWNED_DISABLED_AVAILABILITY_SUITE PASS cases=3', 'OWNED_DISABLED_AVAILABILITY_SUITE PASS cases=2'); err=''; bad=$false},
         @{code=0; text=$expected.Replace(('OWNED_AVAILABILITY_CASE PASS name=substituted-denial-rejected'+$newline), ''); err=''; bad=$false},
         @{code=0; text=$expected.Replace('OWNED_PRESENT_TREE_SUITE PASS cases=17', 'OWNED_PRESENT_TREE_SUITE PASS cases=16'); err=''; bad=$false},
         @{code=0; text=$expected.Replace('OWNED_LATER_TREE_SUITE PASS cases=5', 'OWNED_LATER_TREE_SUITE PASS cases=4'); err=''; bad=$false},
@@ -208,7 +228,7 @@ function Invoke-OwnedRoute([bool]$Invalid) {
         $started = $true
         $clock = [Diagnostics.Stopwatch]::StartNew()
         $streams = @(
-            @{pipe=$process.StandardOutput.BaseStream; bytes=[byte[]]::new(4097); offset=0; done=$false},
+            @{pipe=$process.StandardOutput.BaseStream; bytes=[byte[]]::new($stdoutLimit+1); offset=0; done=$false},
             @{pipe=$process.StandardError.BaseStream; bytes=[byte[]]::new(513); offset=0; done=$false}
         )
         foreach ($s in $streams) { $s.pending = $s.pipe.ReadAsync($s.bytes,0,$s.bytes.Length) }

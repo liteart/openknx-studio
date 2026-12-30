@@ -127,6 +127,7 @@ internal static class OwnedAvailabilityRoute
     {
         internal readonly Grid parent = new Grid();
         internal readonly TreeView child = new TreeView();
+        internal readonly Border inspectionHost;
         internal readonly object parameter = new object();
         internal readonly List<string> route = new List<string>();
         readonly RoutedCommand command;
@@ -145,12 +146,18 @@ internal static class OwnedAvailabilityRoute
         internal object observedTarget, observedParameter;
         Exception observedDenial;
         bool queryActive, insideHandler, queried;
+        int disabledBefore, disabledDuring, disabledAfter;
 
         internal Harness(bool isBusy, bool isCached, bool isAbsent, Behavior selected)
             : this(isBusy, isCached, isAbsent, selected, false) { }
 
         internal Harness(bool isBusy, bool isCached, bool isAbsent, Behavior selected, bool inherited)
+            : this(isBusy, isCached, isAbsent, selected, inherited, false) { }
+
+        internal Harness(bool isBusy, bool isCached, bool isAbsent, Behavior selected, bool inherited,
+            bool disabledHost)
         {
+            Require(!disabledHost || inherited, "DISABLED_INHERITED_COMMAND");
             command = inherited ? (RoutedCommand)new OwnedInheritedCommand()
                 : new RoutedCommand("OwnedAvailability", typeof(OwnedAvailabilityRoute));
             busy = isBusy;
@@ -179,6 +186,11 @@ internal static class OwnedAvailabilityRoute
 
             parent.Children.Add(child);
             Require(Object.ReferenceEquals(VisualTreeHelper.GetParent(child), parent), "CHILD_PARENT");
+            if (disabledHost)
+            {
+                inspectionHost = new Border { Child = parent, IsEnabled = false };
+                CheckDisabledTree();
+            }
             binding = new CommandBinding(command);
             binding.PreviewCanExecute += ParentPreview;
             if (selected == Behavior.AlternateHandler) binding.CanExecute += AlternateCanExecute;
@@ -204,9 +216,33 @@ internal static class OwnedAvailabilityRoute
             }
         }
 
+        // Inspect the same owned instances at every query stage; a disabled flag alone is insufficient.
+        void CheckDisabledTree()
+        {
+            if (inspectionHost == null) return;
+            CheckThread();
+            Require(Object.ReferenceEquals(inspectionHost.Child, parent)
+                && Object.ReferenceEquals(VisualTreeHelper.GetParent(parent), inspectionHost)
+                && Object.ReferenceEquals(parent.Parent, inspectionHost)
+                && Object.ReferenceEquals(VisualTreeHelper.GetParent(child), parent)
+                && Object.ReferenceEquals(child.Parent, parent), "DISABLED_ANCESTRY");
+            Require(Object.Equals(inspectionHost.ReadLocalValue(UIElement.IsEnabledProperty), false)
+                && !inspectionHost.IsEnabled && !parent.IsEnabled && !child.IsEnabled,
+                "DISABLED_STATE");
+            Require(Object.ReferenceEquals(inspectionHost.Dispatcher, dispatcher)
+                && Object.ReferenceEquals(parent.Dispatcher, dispatcher)
+                && Object.ReferenceEquals(child.Dispatcher, dispatcher)
+                && inspectionHost.Parent == null && VisualTreeHelper.GetParent(inspectionHost) == null
+                && Window.GetWindow(inspectionHost) == null
+                && !inspectionHost.IsVisible && !parent.IsVisible && !child.IsVisible,
+                "DISABLED_UNSHOWN");
+        }
+
         void CheckEvent(object sender, CanExecuteRoutedEventArgs e, object expectedSender, RoutedEvent kind)
         {
             CheckThread();
+            CheckDisabledTree();
+            if (inspectionHost != null) disabledDuring++;
             if (!queryActive || closed || !Object.ReferenceEquals(sender, expectedSender)
                 || !Object.ReferenceEquals(e.Command, command) || !Object.ReferenceEquals(e.Parameter, parameter)
                 || !Object.ReferenceEquals(e.OriginalSource, child) || !Object.ReferenceEquals(e.Source, child)
@@ -308,6 +344,8 @@ internal static class OwnedAvailabilityRoute
         void OnDenial(string descriptor)
         {
             CheckThread();
+            CheckDisabledTree();
+            if (inspectionHost != null) disabledDuring++;
             if (records < 2) records++;
             if (!queryActive || !insideHandler || closed || handlers != 1 || route.Count != 4)
             {
@@ -336,6 +374,8 @@ internal static class OwnedAvailabilityRoute
         {
             CheckThread();
             Require(!queried && !closed && !queryActive, "QUERY_ONCE");
+            CheckDisabledTree();
+            if (inspectionHost != null) disabledBefore++;
             queried = true;
             queryActive = true;
             try
@@ -352,7 +392,12 @@ internal static class OwnedAvailabilityRoute
                 Require(proxy.MatchesCallers, "DENIAL_CALLER");
                 denied = true;
             }
-            finally { queryActive = false; }
+            finally
+            {
+                queryActive = false;
+                CheckDisabledTree();
+                if (inspectionHost != null) disabledAfter++;
+            }
         }
 
         internal void DirectCallback()
@@ -405,6 +450,7 @@ internal static class OwnedAvailabilityRoute
         {
             CheckThread();
             Require(!closed && !queryActive && !insideHandler, "CLOSE");
+            CheckDisabledTree();
             proxy.State.Close();
             closed = true;
         }
@@ -412,6 +458,7 @@ internal static class OwnedAvailabilityRoute
         internal void Audit(Observation value)
         {
             CheckThread();
+            CheckDisabledTree();
             Require(Object.ReferenceEquals(value.Target, child) && Object.ReferenceEquals(value.Parameter, parameter)
                 && value.Preview == 1 && value.ChildPreview == 1 && value.ChildBubble == 1 && value.Handlers == 1
                 && value.Executed == 0 && value.Records == 1 && value.Denied && !value.QueryReturned
@@ -424,6 +471,18 @@ internal static class OwnedAvailabilityRoute
             Require(proxy.MatchesDenial(observedDenial), "DENIAL_IDENTITY");
             Require(proxy.MatchesCallers, "DENIAL_CALLER");
             Require(proxy.State.Faulted && !proxy.State.Broken && proxy.State.Lifetime == 2, "FINAL_LATCH");
+            if (inspectionHost != null)
+                Require(disabledBefore == 1 && disabledDuring == 5 && disabledAfter == 1,
+                    "DISABLED_CHECK_COUNT");
+        }
+
+        internal void AuditDisabledPreflightRejection()
+        {
+            CheckDisabledTree();
+            Require(inspectionHost != null && !queried && disabledBefore == 0 && disabledDuring == 0
+                && disabledAfter == 0 && route.Count == 0 && records == 0 && handlers == 0
+                && sdk.Calls == 0 && sdk.Conversions == 0, "DISABLED_PREFLIGHT_REJECTION");
+            AuditNegativeState(0, false, false);
         }
 
         internal void AuditNegativeState(int entries, bool fault, bool stateBroken)
@@ -438,7 +497,8 @@ internal static class OwnedAvailabilityRoute
         internal string WitnessLine(Observation value)
         {
             Audit(value);
-            return "OWNED_AVAILABILITY_WITNESS route=" + value.Route
+            return (inspectionHost == null ? "OWNED_AVAILABILITY_WITNESS" : "OWNED_DISABLED_AVAILABILITY_WITNESS")
+                + " route=" + value.Route
                 + " denial=availability handlers=" + value.Handlers + " records=" + value.Records
                 + " value-returned=" + value.ValueReturned + " executed=" + value.Executed
                 + " entries=" + proxy.State.Entries + " lifetime=" + proxy.State.Lifetime
@@ -448,13 +508,18 @@ internal static class OwnedAvailabilityRoute
                 + " exception-identity=" + proxy.MatchesDenial(observedDenial)
                 + " caller-sequence=" + proxy.MatchesCallers
                 + " command-kind=" + (command.GetType() == typeof(OwnedInheritedCommand)
-                    ? "OwnedInheritedCommand" : "RoutedCommand") + " match-limit=96";
+                    ? "OwnedInheritedCommand" : "RoutedCommand") + " match-limit=96"
+                + (inspectionHost == null ? "" : " host=Border host-enabled=" + inspectionHost.IsEnabled
+                    + " parent-enabled=" + parent.IsEnabled + " target-enabled=" + child.IsEnabled
+                    + " before=" + disabledBefore + " during=" + disabledDuring + " after=" + disabledAfter
+                    + " ancestry=EXACT window=NOT_CREATED");
         }
 
         public void Dispose()
         {
             if (!closed) Close();
             parent.CommandBindings.Remove(binding);
+            if (inspectionHost != null) inspectionHost.Child = null;
             parent.Children.Remove(child);
             GC.KeepAlive(proxy);
         }
@@ -618,6 +683,36 @@ internal static class OwnedAvailabilityRoute
         }
         Pass("deep-stack-rejected");
         Require(cases == 19, "CASE_COUNT");
+    }
+
+    static void RunDisabledHost()
+    {
+        using (var h = new Harness(false, false, false, Behavior.Availability, true, true))
+        {
+            h.Query(false, false);
+            h.Close();
+            Console.WriteLine(h.WitnessLine(h.Capture(false)));
+        }
+        Console.WriteLine("OWNED_DISABLED_AVAILABILITY_CASE PASS name=inherited-command-disabled-host-denial");
+        using (var h = new Harness(false, false, false, Behavior.Availability, true, true))
+        {
+            h.inspectionHost.Child = null;
+            Reject(delegate { h.Query(false, false); }, "DISABLED_ANCESTRY");
+            h.inspectionHost.Child = h.parent;
+            h.Close();
+            h.AuditDisabledPreflightRejection();
+        }
+        Console.WriteLine("OWNED_DISABLED_AVAILABILITY_CASE PASS name=detached-disabled-host-rejected");
+        using (var h = new Harness(false, false, false, Behavior.Availability, true, true))
+        {
+            h.inspectionHost.ClearValue(UIElement.IsEnabledProperty);
+            Reject(delegate { h.Query(false, false); }, "DISABLED_STATE");
+            h.inspectionHost.IsEnabled = false;
+            h.Close();
+            h.AuditDisabledPreflightRejection();
+        }
+        Console.WriteLine("OWNED_DISABLED_AVAILABILITY_CASE PASS name=missing-disabled-property-rejected");
+        Console.WriteLine("OWNED_DISABLED_AVAILABILITY_SUITE PASS cases=3 host=Border effective-disabled=CHECKED ancestry=CHECKED stages=BEFORE_DURING_AFTER original-runtime=NOT_RUN window=NOT_CREATED execution=NOT_CALLED");
     }
 
 #if OWNED_PRESENT_TREE_TEST
@@ -814,6 +909,7 @@ internal static class OwnedAvailabilityRoute
                 "WINDOWS_X64_REQUIRED");
             Require(Thread.CurrentThread.GetApartmentState() == ApartmentState.STA, "STA_REQUIRED");
             Run();
+            RunDisabledHost();
 #if OWNED_PRESENT_TREE_TEST
             RunPresentTree();
 #endif

@@ -463,6 +463,32 @@ is undetermined. Use the actual
 to check routing. Neither managed caller observation nor a routed
 event establishes network isolation.
 
+### Disabled outer container
+
+The original read-only inspection hosts the view inside a disabled
+`Border`. The earlier unshown route fixture used an enabled parent.
+The additional [Task-013](../tasks/Task-013.md) fixture nests its
+existing grid and tree under a disabled border and uses the inherited
+command. Run the same [owned route commands](#owned-wpf-route-check).
+
+The fixture checks the exact logical and visual parent chains, local
+disabled setting, effective state of all three controls, shared
+dispatcher and absence of a window. It checks these properties before
+the query, at all four routed events and the proxy rejection, and
+afterwards. It still requires the typed denial, exception identity,
+ordered callers, closed lifetime, one request and zero executions.
+The two preflight negatives detach the grid or clear the disabled
+setting. Neither may enter the query or reach a callback.
+
+The Windows comparison requires one disabled-route witness and three
+case markers in addition to the original 19 cases. The complete
+30-line UTF-8 receipt occupies 3,297 bytes with Windows line endings.
+The output limit remains 4,096 bytes. The local PowerShell self-test
+checks the expected receipt with synthetic inputs. Only a separate
+Windows run can establish actual routing on this framework. No fixture
+establishes that the original group tree exists or that its handler
+reaches the host.
+
 ## Interpretation references
 
 The distinction between availability and execution follows the
