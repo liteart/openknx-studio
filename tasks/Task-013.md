@@ -1100,3 +1100,26 @@ outputs. No second guest execution occurred.
 No original DCA, network observation or hardware operation ran.
 AC-001 and AC-002 still require independent isolation and traffic
 evidence and an explicit denial originating in the original UI.
+
+### Passive inspection attempt 04 (2026-12-30 UTC)
+
+**INCONCLUSIVE.** The private Windows PowerShell 5.1 launcher used the
+caseproof11 build above. Its `-Preview` checked 67 files, both policy stores
+and process inactivity. In the non-elevated Windows console, selecting
+`inspect` after external link disconnection reached the elevation request.
+At 13:34:22 Windows reported cancellation at Start.ps1 line 306
+(`Start-Process -Verb RunAs`). The console reported child exit -1,
+quiet true and restoration unconfirmed. The helper never started.
+The message does not distinguish a timeout from an explicit cancellation.
+
+The hypervisor reported the same interface index and unchanged packet
+and byte counters from 13:31:48 through the disconnected check at 13:35:19.
+At 13:36:12 the original connected configuration and enabled hypervisor
+firewall were confirmed. These observations cover an aborted launch only.
+Original UI inspection, connection denial and hardware access were NOT RUN.
+
+| Private evidence | SHA-256 |
+|---|---|
+| Start.ps1 | `1729dfc8c9bf57ee302474d5a68b9c8296687ea3835546372e4929da23453c8e` |
+| Shield.ps1 | `97f80bfae77cd551b911e121689e69edf12c49f73de1d3f33f64041c0d9dbe61` |
+| Manual console notes | `546e0ef5f6ca5c8d059e021b316dcf75e2e094ed0e5ce79dc42ce9ccfcd97ef4` |
