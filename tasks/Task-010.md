@@ -1134,3 +1134,30 @@ Select-String -Pattern dca.state.ui.edit.end,dca.ui.closed,sdk.ui.final.revalida
 |---|---|
 | `010-console-restoration-30.log` | `8455c65e26689331ae0a69a0a6d767e1821422e6902892407e4b7a2c145bf7db` |
 | `010-console-verification-30.log` | `4f247b4f8a81923c1e1ca884937bda2e68a41c10f95c7830b5a21a956b67f8ba` |
+
+### Active and persistent rule checks · 2026-12-30
+
+Between 08:24 and 08:27 UTC the same console showed all three profiles
+enabled in both Windows policy stores. The log path, 4,096 KiB limit and
+both disabled logging switches matched the original settings in each
+store. Neither rule query displayed a matching rule or an error. These
+are observations after restoration. They do not establish what happened
+during either test window.
+
+```powershell
+Get-NetFirewallProfile -PolicyStore PersistentStore
+Get-NetFirewallProfile -PolicyStore PersistentStore -Name Domain
+Get-NetFirewallProfile -PolicyStore PersistentStore -Name Private
+Get-NetFirewallRule -PolicyStore PersistentStore -Name DcaObservation-*,OpenKNX-Temporary-Isolation-20261103-*
+Get-NetFirewallRule -PolicyStore ActiveStore -Name DcaObservation-*,OpenKNX-Temporary-Isolation-20261103-*
+Get-NetFirewallProfile -PolicyStore ActiveStore -Name Public
+Get-NetFirewallProfile -PolicyStore ActiveStore -Name Domain
+Get-NetFirewallProfile -PolicyStore ActiveStore -Name Private
+```
+
+Private note `010-console-policy-confirmed.txt`, SHA-256
+`2a46692108abb1167fe52ea5f5fe0d3a7a5204e32027e9c955db5fa723a5834e`,
+also records the row counts and partial hash readings from the case
+directories. The display truncated paths. Only complete original files
+can support the pending comparison. The check made no changes to the
+firewall and did not repeat the event query or run the DCA.
