@@ -9,7 +9,7 @@ Initialize and display the unchanged original MDT DCA
 | Field | Value |
 |---|---|
 | Task ID | Task-010 |
-| Status | Blocked |
+| Status | Done |
 | Stage | PoC |
 | Priority within stage | P0 |
 | Component / Git project | knx-editor / poc/dca-host (C#/.NET) |
@@ -41,7 +41,7 @@ The current SDK context/device probe boundaries are recorded in
 ## Acceptance Criteria
 
 - [x] AC-001: The original vendor window/control renders and remains responsive to a benign UI action.
-- [ ] AC-002: A recording/log identifies the original package hash and clean-machine environment.
+- [x] AC-002: A recording/log identifies the original package hash and clean-machine environment.
 - [x] AC-003: Assembly loading alone is not reported as UI success.
 
 ## Dependencies to Other Tasks
@@ -78,21 +78,14 @@ No configuration persistence, DALI commissioning, firmware update, or general DC
 
 ## Risks and Blockers
 
-The original DCA initialized and rendered on the Windows development
-host. The separate ETS provisioning host was never the
-runtime host. Simon previously reported that the visible UI interacted and
-dialogs opened. The available machine inventory is limited to selected roots,
-registry entries, named services and processes; it does not establish absence of
-all ETS components. Task011 qualified one bounded offline application context;
-the original ETS selector and physical device identity were not qualified.
-The earlier run `dca012a13301` restored a synthetic offline value into the
-original UI and closed with exit 0, but this is not a human interaction test,
-accepted configuration, or device qualification. Network isolation, existing service
-access and absence of direct vendor network paths remain unproven. No live
-device connection or hardware test is claimed. The
-[retrieved December run](#retrieved-windows-edit-window-evidence--2026-12-30)
-adds direct SDK edit readback. Clean-machine qualification and the
-original missing-dependency result remain open.
+The [closed Windows observations](#closed-windows-observations--2026-12-30)
+qualify the unchanged UI and a named startup failure for one offline
+application context on the selected guest. The owner and bounded
+inventories identify an environment without an ETS installation or
+running ETS service. The standalone SDK files are inventoried separately.
+This record does not qualify another host, a physical device, direct
+driver mediation or an ETS selector. The failed partial-import cleanup
+is retained. Task-013 and the PoC decision remain separate.
 
 ## Completion Record
 
@@ -344,7 +337,7 @@ them. Commands and limits are in
 This is not a CLR callback test: the original Windows/vendor path and observed
 absence of UI remain NOT RUN. TEST-003 and task acceptance remain open.
 
-| Field | Current value |
+| Field | Historical checkpoint before the December observations |
 |---|---|
 | Implementation / report status | Blocked on clean Windows isolation and the late dependency test |
 | Source commit(s) | Source89 baseline `09cd05bf19636bb872f0c11ae24798a32d3f7c68`; latest Task012 restore host based on `26bdef14b3518746f51caf3efdc416dae6156a14` with audited uncommitted source (`source-audit.json` SHA-256 `a2bf71cfde34741b44d63540ceab6614a532c37d6b0f78d3bdb48e4f503c0d61`) |
@@ -1538,3 +1531,169 @@ checks run after loading. The comparison provides no evidence about
 unrecorded modules or external service access. No fresh Windows
 launch, event query or hardware operation took place. TEST-002 remains
 INCONCLUSIVE.
+
+### Closed Windows observations · 2026-12-30
+
+**PASS for this Task-010 reference.** This entry supersedes the earlier
+open checkpoints. The separate Task-013 controls, contact with a device,
+redistribution and the PoC gate receive no approval here.
+
+| Item | Evidence |
+|---|---|
+| Original execution | Windows build 26300.10251, .NET Framework release 534296, Windows PowerShell 5.1, frozen editor source `81fdd4da412eacfccf5d773d88a5381d88be6dba` |
+| Offline review | `d8381f7f75ffda9dde0e8278ab1da7fa4e6c67ae` on `78baf113ff2515a333262a2c653313a857684448`, macOS 27.2.1 arm64 |
+| Original package | `cd5bbe33e8b13ba92d7575d33b3ca8f895589f5ec5d87706f847f997cddc3ec9` |
+| Original assembly | `4507e7b0e1eb10fea9556f19dd8d34c5f9fcf3cd8efa79e891b13f2585d7cf8d` |
+| Private staged reference | `acb27092ff23deaed14a7d8fb2c2328ea0c410008f9f77c1f6c69a8172543cfd` |
+| 45 ordered input events, both runs on the same guest | `e5329a5c0aec1c4f9686a2d7d7772999bfb59270201f03ce31efcf225104fbbb` |
+| Negative ID, SHA-256 of ASCII | `e12fc759591b6b83da738657afe4af4c5162d4f06c4d9d3596cd59939ea3be29` |
+
+**TEST-001 PASS.** The [retrieved edit](#retrieved-windows-edit-window-evidence--2026-12-30)
+ran from 06:38:09.0567109 to 06:48:28.9229852 UTC. The unchanged control
+displayed the offline text. The automated WPF edit, cell and row commits,
+validation and changed SDK readback demonstrated responsiveness. The
+guard closed the UI at the configured deadline and the child exited 0.
+Rechecking the complete window reproduced the earlier report byte for
+byte. No persistence or live configuration is inferred.
+
+**TEST-002 PASS for this recorded environment.** The owner confirmed
+both Windows intervals on December 30. To the owner's knowledge there
+was no installed, portable or running ETS application or running ETS
+service, and the owner added no connections, devices or services.
+The provisioning computer was separate. The inventoried standalone
+SDK and manufacturer dependencies were explicitly distinguished from
+an ETS installation or service. The earlier administrative survey
+covered 27,651 entries and the named process, service, driver, task and
+device checks [above](#interactive-inventory-with-one-measured-historical-artifact--2026-12-29).
+All four contemporaneous inventories agree on the selected guest
+profile, observer, reference, package and assembly. Each checked 125
+registry entries, 70 immediate filesystem entries, 739 service or driver
+entries and two adapters. The edit examined 135 then 136 processes,
+the denial 136 then 137. The only hit in each was the reviewed
+282-byte cleanup file. Both tests used the same allowlisted inputs.
+The [retained dependency checks](#observed-product-dependencies--2026-12-30)
+and the two complete original logs were assessed together.
+
+Direct console access, independent hypervisor configuration and link
+observations, the disconnected sole non-loopback interface, guest
+controls and guest link polls (597 and one respectively) covered the
+two launches. No ETS service or active network path to such a service
+was identified. There was no bus capability. This conclusion is
+limited to the selected reference, owner statement and measured
+windows. Six skipped links, 18 missing process paths in the prior survey,
+non-enumerated locations, renamed binaries and compacted load events
+limit the audit. It cannot exclude a privileged change or reconstruct
+every module. The missing optional application-event receipt remains
+unresolved. No additional event query ran. Task-013 still needs a
+controlled connection request and independent observation.
+
+**TEST-003 PASS for the named failure.** The first two attempts remain
+inconclusive. For the cancelled second attempt only `selection.json`
+and `status.json` were present. The helper had not started and the
+child status was -1. The inspected third attempt used the separately
+approved one-use admission and [03c script hashes](../experiments/dca-constructor/TASK010-GUEST-OBSERVATION.md#compare-the-two-guest-control-records).
+The preview at 10:58 UTC checked the staged files, guest and policy.
+The following are the equivalent commands with the private script
+directory as the working directory. The second required the direct
+console and the owner's own Windows consent.
+
+```powershell
+powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File .\Start.ps1 -Preview
+powershell.exe -NoLogo -NoProfile -ExecutionPolicy RemoteSigned -File .\Start.ps1
+```
+
+The guest SSH session ended before disconnection. The host showed
+the only network link down at 11:07:14 UTC. The observed tap index
+and receive counters stayed constant during the 11:07:15–11:11:16 UTC
+sampling window and matched again at 11:11:30. These were host-side
+observations, without packet or process attribution. The user confirmed
+the Windows prompt. Guest policy blocked both directions. The launcher
+interval was 11:09:22.0954923–11:09:24.3646396 UTC. The worker reported
+quiet and restored at 11:09:36.7252658. The host showed its original
+link configuration at 11:12:59. No hypervisor firewall setting changed.
+The later independent guest check confirmed both policy stores, all
+three profiles, previous logging, absent temporary rules and quiet
+processes. The five helper events are distinct from Windows traffic logs.
+
+The explicit converter request was denied before loading. The file
+remained on disk. The recorded frames and lack of an earlier matching
+resolution request distinguish the origin on this frozen binary.
+`PRODUCT_RUNTIME_DEPENDENCY_DENIED` and the first `FileNotFoundException`
+precede the failed wrapper. There is no UI or successful project result.
+The [five-exception sequence](../experiments/dca-constructor/TASK010-GUEST-OBSERVATION.md#observed-converter-denial-in-03c)
+includes a separate disposal refusal. The cache fault, failed trace
+postcondition and unbound master remain explicit. The terminal
+`CONTENT_EXISTS_FINAL_DENIAL` alone would misidentify the cause.
+The launcher captured 85 bytes, confirmed child exit 2 and an empty
+job, and removed its temporary tree. A successful host cleanup is
+not claimed.
+
+The earlier comparator stopped at `host_fault`. The first amendment
+could still accept the earlier predicted sequence under the same
+ID if the entire record set was replaced. A failing
+regression demonstrated this fallback. Now the external ID selects
+the frozen comparison independently of the submitted log hash. Tests also
+alter the returned disposal, lifetime, cache and stream fields with
+recomputed synthetic hashes. All eleven real receipt digests are
+retained in `OBSERVED_CONVERSION_PINS`. The original unsuccessful
+comparison and all three attempts remain separate.
+
+**Reproduction.** Use the independently retained IDs and the absolute
+path to the reviewed comparator. Under the private evidence root
+`$G`, the first and second inventory of the final eleven files agreed.
+A local check also compared both cases with both authenticated listings,
+the retained owner statement and survey, console observations, policy
+checks and recorded times. No Windows operation is needed to repeat it.
+
+```sh
+(cd "$G/final-010" && python3 -IB compare.py --two-closed-windows)
+(cd "$G/closed-01-b/edit" && python3 -IB "$audit" edit "$edit_id" --window)
+(cd "$G/closed-02-final/cvnext" && python3 -IB "$audit" cvnext "$denial_id" --window)
+(cd "$G/closed-02-final/cvnext" && python3 -IB "$audit" cvnext "$denial_id")
+(cd "$G/closed-02-final/cvnext" && python3 -IB "$audit" cvnext "$denial_id" --window --wfp)
+```
+
+The two full comparisons returned 0 for local correspondence only.
+Repeated complete negative reports were byte-identical. The four-file and WFP
+invocations both returned 2 without a report. No event store
+is queried by this program. The ten PowerShell suites and
+[local integration commands](#standalone-converter-denial-policy--2026-12-30)
+ran again with the same toolchain, the two historical UI cases and
+the additional inputs and checks below.
+
+```sh
+export TASK010_CONVERSION_EVIDENCE="$G/closed-02-final/cvnext"
+export TASK010_DEPENDENCY_LOG="$G/closed-01-b/edit/original.log"
+python3 -IB -m unittest discover -s "$D" -p 'test_*.py' -v
+ruff check "$D"/{audit_guest_run,test_guest_window,test_guest_conversion}.py
+ruff format --check --line-length 100 "$D"/{audit_guest_run,test_guest_window,test_guest_conversion}.py
+```
+
+PASS for all 45 constructor tests with the private cases enabled,
+all ten PowerShell suites, formatting, lint, 58 workspace tests,
+the separately selected archived transcript, 34 script tests and
+scope and whitespace checks. Independent verification reproduced
+the prior refusal and the initial amendment. A separate static review
+covered the frozen producer, final comparator and bounded environment
+evidence. AC-001 through AC-003 are met for this task. The gate is
+unevaluated. Hardware was NOT RUN.
+
+| Private evidence under the guest evidence root | SHA-256 |
+|---|---|
+| Previous provisioning and guest roles, sibling `task010-readiness/host-roles.json` | `1f09e274af03785f414ef4e7a019177ed03990912ae1f5e92bf10ccd1eeaaef3` |
+| `final-010/environment-owner.txt` | `d126dc7b92830e91289fa808c0de9da29e5fa090b09945c0914be2c7a7acffcc` |
+| `final-010/compare.py` | `2945ee108641d36fde705bad5e4ea138262c1f89222b3e2a9868526e43a05dbf` |
+| `final-010/environment.log` | `8e92885310a02ec40e0843f228a298ffd0e77e533774f0cd44ef79e9492f5ab3` |
+| Cancelled second attempt, both listings | `28e9ea6e85fc66be9c2fa04191c91d451c58c109069e7e4882e4944ec3713c96` |
+| `closed-02-cancelled/reviewed.batch` | `dbd7373f1ea11c171d57aa75fefb1d8284ae0d7ba7560d482a84d97aa4ba11be` |
+| Cancelled selection | `dc600ddbfe10dd27f88940bec937ce580e99a34b1cd09c2b99a16194bb12a576` |
+| Cancelled status | `0f69b10cc551cdf943dcae2882153772265435f91ac8110ac0f425cebe529606` |
+| `010-cv2-ready-for03.log` | `3156b997cefd4b823a2eefd0fa3196892cf2d05c82ec46b024feec37cda7b9d3` |
+| `010-cvnext03-before.log` | `9d5e4203539b1a8b9524725e08ce1c57a605fedf2bf32d146d082e129126ccc0` |
+| `010-console-cvnext-03.txt` | `b7c80286f3c9db96a6dced1f91632428ed8c78222f9614280bd7b9cde9569041` |
+| `010-cv3-after.log` | `92a7852c3d9483ab82ba0e6ab8e40c279db69e3a87aa5528a5e2a66ac6b52c51` |
+| Both third-attempt listings | `8fe1dfb888a91f03a8ffa1fe4d1af384c271ccbde219b47fdccb6495eaa35837` |
+| `closed-02-final/reviewed.batch` | `e52f3516616d20330c3fbe2b790aed8b23156cd6a96cf67073787f9c3e72d5a4` |
+| `final-010/finalguest-a.json` and `finalguest-b.json` | `dc061922d92365f3a3d6f2cc723d40f03cfab337e257ed7a732f3a70e7f0e833` |
+| `final-010/finaledit.json` | `0ddc4f2f5b6d0d96c31ea265c3108adc097c1d386db9bd4f2a5915e57d308b71` |
+| `loader-and-later-02/010-closure-audits.log` | `6a6fca110c40c378ce758c25fe7e4ff5b95f32806a2b1afd4394f60b6e0e9d72` |
