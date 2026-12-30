@@ -1,6 +1,6 @@
 # Task Index
 
-This backlog contains **214 individually specified tasks**, numbered Task-001 through Task-214. Every task has its own Markdown file. IDs above Task-214 are unallocated.
+This backlog contains **215 individually specified tasks**, numbered Task-001 through Task-215. Every task has its own Markdown file. IDs above Task-215 are unallocated.
 
 All implementation/report statuses initially are **Not started**. This kit specifies work; it does not assert that tests, forks, code or releases already exist. Task dependencies and explicit phase-gate outcomes both govern readiness. A NO-GO report does not unlock the next stage.
 
@@ -17,7 +17,7 @@ Start with Task-001 through Task-004 and obtain the actual fixture/rights/enviro
 | Stage | Task IDs | Count | Gate |
 |---|---|---:|---|
 | PoCs and feasibility gate | Task-001 to Task-028 | 28 | Task-028 |
-| Additional PoC investigations, protocol work and test reliability | Task-139 to Task-149, Task-151 to Task-214 | 75 | No gate unlocked. Task-005 still governs provisioning |
+| Additional PoC investigations, protocol work and test reliability | Task-139 to Task-149, Task-151 to Task-215 | 76 | No gate unlocked. Task-005 still governs provisioning |
 | Alpha integration | Task-029 to Task-092 | 64 | Task-092 |
 | Beta functionality | Task-093 to Task-112 | 20 | Task-112 |
 | Release candidate | Task-113 to Task-125 | 13 | Task-125 |
@@ -276,6 +276,7 @@ Start with Task-001 through Task-004 and obtain the actual fixture/rights/enviro
 | [Task-212](tasks/Task-212.md) | Rehearse the review deadline through the capture client and local HTTP server | knx-editor / temporary operator broker | Task-169, Task-187, Task-190, Task-194, Task-196, Task-203 |
 | [Task-213](tasks/Task-213.md) | Check one expired review after successful diagnostic preservation | knx-editor / temporary operator broker | Task-153, Task-167, Task-172, Task-178, Task-191, Task-192, Task-196, Task-197, Task-198, Task-199, Task-200, Task-209, Task-210 |
 | [Task-214](tasks/Task-214.md) | Preserve one expired review after a successful connection check | knx-editor / temporary operator broker | Task-153, Task-167, Task-172, Task-178, Task-191, Task-192, Task-196, Task-197, Task-198, Task-199, Task-200, Task-209, Task-210, Task-213 |
+| [Task-215](tasks/Task-215.md) | Package the separate preservation helper for the expired successful review | knx-editor / temporary operator broker | Task-153, Task-177, Task-197, Task-198, Task-199, Task-200, Task-209, Task-210, Task-211, Task-213, Task-214 |
 
 ## Project identity and repository workflow
 
@@ -285,4 +286,4 @@ Start with Task-001 through Task-004 and obtain the actual fixture/rights/enviro
 
 ## How to extend the backlog
 
-Use [TASK-TEMPLATE.md](templates/TASK-TEMPLATE.md). Assign the next unused ID (Task-215), define exact requirements/tests/ownership and connect the dependency graph. Do not renumber completed or referenced tasks. Add protocol gaps to the fork, not as implementation shortcuts inside an editor or host task. Update the requirement traceability and affected phase gate.
+Use [TASK-TEMPLATE.md](templates/TASK-TEMPLATE.md). Assign the next unused ID (Task-216), define exact requirements/tests/ownership and connect the dependency graph. Do not renumber completed or referenced tasks. Add protocol gaps to the fork, not as implementation shortcuts inside an editor or host task. Update the requirement traceability and affected phase gate.

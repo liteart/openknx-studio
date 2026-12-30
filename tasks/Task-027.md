@@ -87,6 +87,7 @@ Prove the end-to-end KNXPROD-to-device chain on the approved reference device, w
 - [Task-212](Task-212.md) measures the shared operator deadline over local HTTP in simulation.
 - [Task-213](Task-213.md) compares the expired second review with its retained successful diagnostic.
 - [Task-214](Task-214.md) qualifies separate preservation of that exact expired set before another placement.
+- [Task-215](Task-215.md) prepares the additive local package for that single preservation helper.
 
 **Required phase gate:** None; execute only satisfied prerequisites and approved lab actions.
 
