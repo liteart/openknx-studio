@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Unprivileged Task-211 tests. No package installer or helper is launched."""
+"""Unprivileged Task-215 tests. No package installer or helper is launched."""
 
 import copy
 import os
