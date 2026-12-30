@@ -182,6 +182,7 @@ fn operator_directory() -> Result<File, Failure> {
 enum Tool {
     Placement,
     Preservation,
+    FailedPreservation,
 }
 
 #[cfg(not(test))]
@@ -193,6 +194,9 @@ fn installed(tool: Tool, image: &str, cdhash: &str) -> Result<(File, (u64, u64))
         Tool::Placement => "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-place",
         Tool::Preservation => {
             "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-archive"
+        }
+        Tool::FailedPreservation => {
+            "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-retire"
         }
     };
     const BAD: Failure = Failure::Installation;

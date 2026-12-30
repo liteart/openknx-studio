@@ -9,7 +9,7 @@ const TEMPLATE: &str = include_str!("preview.html");
 
 // POSIX seconds after 1970. Only the four-digit Gregorian UTC display
 // range is supported. The decimal expiry in the proposal stays authoritative.
-fn utc(seconds: u64) -> Result<String, Error> {
+pub(super) fn utc(seconds: u64) -> Result<String, Error> {
     let mut days = seconds / 86_400;
     for year in 1970_u64..=9999 {
         let leap =

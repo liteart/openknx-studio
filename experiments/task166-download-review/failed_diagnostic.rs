@@ -161,6 +161,7 @@ fn hash_file(hash: &mut Sha256, prefix: &str, file: &Snapshot) {
 struct Evidence {
     review: source::Set,
     owner: u32,
+    reader: u32,
     parent: Directory,
     retained: Directory,
     copies: [Snapshot; 2],
@@ -168,9 +169,17 @@ struct Evidence {
 }
 
 impl Evidence {
-    fn load(parent: &File, retained: &File, pin: &str, now: u64) -> Result<Self, Failure> {
-        let uid = geteuid().as_raw();
-        if uid == 0 {
+    // A separate offline administrator may compare this account's records
+    // under the original store lock. No file can select its own owner.
+    fn load(
+        parent: &File,
+        retained: &File,
+        pin: &str,
+        now: u64,
+        uid: u32,
+    ) -> Result<Self, Failure> {
+        let reader = geteuid().as_raw();
+        if uid == 0 || (reader != 0 && reader != uid) {
             return Err(REFUSE);
         }
         let original_parent = Directory::read(parent, uid)?;
@@ -222,6 +231,7 @@ impl Evidence {
         let evidence = Self {
             review,
             owner: uid,
+            reader,
             parent: original_parent,
             retained: retained_directory,
             copies,
@@ -269,7 +279,7 @@ impl Evidence {
     }
 
     fn check_directories(&self, parent: &File, retained: &File) -> Result<(), Failure> {
-        if geteuid().as_raw() != self.owner
+        if geteuid().as_raw() != self.reader
             || Directory::read(parent, self.owner)? != self.parent
             || Directory::read(retained, self.owner)? != self.retained
             || Directory::read(&child(parent)?, self.owner)? != self.retained
@@ -319,7 +329,7 @@ fn inspect(
 ) -> Result<Receipt, Failure> {
     let first = clock()?;
     let retained = child(parent)?;
-    let evidence = Evidence::load(parent, &retained, pin, first)?;
+    let evidence = Evidence::load(parent, &retained, pin, first, geteuid().as_raw())?;
     let receipt = evidence.receipt();
     let checked = clock()?;
     if checked < first || checked < evidence.review.input.expires_at_utc_seconds {

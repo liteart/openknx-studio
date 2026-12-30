@@ -217,6 +217,7 @@ class AdministrationBuildTests(unittest.TestCase):
             "placement_only",
             "archive_only",
             "failed_diagnostic_only",
+            "failed_archive_only",
         ):
             with (
                 self.subTest(name=name),
@@ -227,6 +228,7 @@ class AdministrationBuildTests(unittest.TestCase):
             "--placement-only",
             "--archive-only",
             "--failed-diagnostic-only",
+            "--failed-archive-only",
             "--build-administration",
             "path",
         ):
@@ -253,6 +255,19 @@ class AdministrationBuildTests(unittest.TestCase):
                 self.assertRaisesRegex(ValueError, "one offline proof"),
             ):
                 VERIFY.run(failed_diagnostic_only=True, **{mode: True})
+
+    def test_failed_archive_has_a_separate_offline_suite(self):
+        for mode in (
+            "connected",
+            "placement_only",
+            "archive_only",
+            "failed_diagnostic_only",
+        ):
+            with (
+                self.subTest(mode=mode),
+                self.assertRaisesRegex(ValueError, "one offline proof"),
+            ):
+                VERIFY.run(failed_archive_only=True, **{mode: True})
 
     def test_requires_only_the_pinned_dpt_dependency_and_exact_origins(self):
         base, profile = Path("/example"), BUILD.ADMINISTRATION

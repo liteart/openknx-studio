@@ -81,7 +81,7 @@ fn absent(parent: &File, name: &str) -> Result<(), ()> {
     }
 }
 
-fn parent_identity(parent: &File, directory: &Path) -> Result<(u64, u64), ()> {
+pub(super) fn parent_identity(parent: &File, directory: &Path) -> Result<(u64, u64), ()> {
     let held = parent.metadata().map_err(|_| ())?;
     let named = fs::symlink_metadata(directory).map_err(|_| ())?;
     if !held.is_dir()
@@ -97,7 +97,12 @@ fn parent_identity(parent: &File, directory: &Path) -> Result<(u64, u64), ()> {
     Ok((held.dev(), held.ino()))
 }
 
-fn socket_stamp(parent: &File, directory: &Path, name: &str, acl: &str) -> Result<Stamp, ()> {
+pub(super) fn socket_stamp(
+    parent: &File,
+    directory: &Path,
+    name: &str,
+    acl: &str,
+) -> Result<Stamp, ()> {
     let read = || -> Result<Stamp, ()> {
         let m = fstatat(parent, name, AtFlags::AT_SYMLINK_NOFOLLOW).map_err(|_| ())?;
         if m.st_uid != geteuid().as_raw()
@@ -137,7 +142,7 @@ fn socket_stamp(parent: &File, directory: &Path, name: &str, acl: &str) -> Resul
     Ok(before)
 }
 
-fn inactive(path: &Path) -> Result<(), ()> {
+pub(super) fn inactive(path: &Path) -> Result<(), ()> {
     let socket = Socket::new(Domain::UNIX, Type::STREAM, None).map_err(|_| ())?;
     let address = SockAddr::unix(path).map_err(|_| ())?;
     // A successful connect, timeout, missing node or permissions error proves

@@ -13,13 +13,19 @@ struct FailedDiagnosticFixture {
 
 impl FailedDiagnosticFixture {
     fn new() -> Self {
+        Self::with_events(&placement_facts().unwrap().acl, |_, _, _| {})
+    }
+
+    fn with_events(acl: &str, mut event: impl FnMut(&mut Placement, &str, &str)) -> Self {
         use std::{fs, os::unix::fs::PermissionsExt, time::SystemTime};
         let now = SystemTime::now()
             .duration_since(SystemTime::UNIX_EPOCH)
             .unwrap()
             .as_secs();
         let expires = now + 120;
-        let sample = Placement::prepare(|input| input["expires_at_utc_seconds"] = expires.into());
+        let mut sample = Placement::with_acl(acl, |input| {
+            input["expires_at_utc_seconds"] = expires.into()
+        });
         let review = sample.inspect().unwrap();
         let incident = private_journal_directory();
         let parent = fs::File::open(incident.path()).unwrap();
@@ -48,6 +54,7 @@ impl FailedDiagnosticFixture {
             ),
             ("host-exchange.exit", "1\n"),
         ] {
+            event(&mut sample, name, &review.files_sha256);
             Self::write(&incident.path().join(name), content.as_bytes());
         }
         let retained = incident.path().join("retained-failure");

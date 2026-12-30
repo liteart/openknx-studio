@@ -1166,6 +1166,83 @@ selection, restore hardware or make the next connection. Retain all
 evidence and obtain a separately reviewed and authorized procedure
 before changing protected state.
 
+### Preserve the expired failed connection attempt
+
+[Task-210](../tasks/Task-210.md) covers only the specific incident
+recorded in [Task-027](../tasks/Task-027.md). It cannot preserve a
+successful result, grant approval, extend the review or start a service.
+The unprivileged proof uses temporary stores and synthetic installation
+and process observations.
+
+```sh
+RUST_TEST_THREADS=3 python3 -B "$PROOF/verify.py" --failed-archive-only
+```
+
+Keep the original incident directory and child unchanged. Store all
+new output elsewhere. First repeat the independent comparison above.
+The additional mode 0600, single-link file `failed-diagnostic-closed.txt`
+in the incident directory has a fixed SHA-256 in the command. Reconstruct
+it from the four command results and the protected directory and socket
+metadata before accepting it. The six ASCII lines end with LF. Separate
+fields with one space.
+
+1. In order, `publication`, `host-check`, `host-exchange` and
+   `operator-exchange`. Each line gives the name, exit file modification
+   time in UTC with six fractional digits and `+00:00`, then lowercase
+   SHA-256 of output, errors and exit file. For the last two outputs
+   use the corresponding retained `connection-*.txt` records.
+2. In order, `replacement-execution` and `replacement.sock`. Each
+   line gives the name, device number, inode number, complete mode
+   and status change time in Unix nanoseconds. All four numbers
+   use decimal notation.
+
+A protected operation requires an independently reviewed installation,
+owner approval for this transition and administrator authentication.
+Exclude concurrent privileged changes and service launches. The only
+eligible image is
+`/Library/PrivilegedHelperTools/org.openknxstudio.replacement-retire`.
+It requires root and wheel. Use the unchanged incident directory as
+working directory. The sole action `--preserve-failed-diagnostic`
+takes the independent file set and evidence hashes in that order,
+then this image's independently verified SHA-256 and CDHash.
+
+Under the existing nonblocking enrollment lock, check the installed
+images, operator, prior assertion and completed property history,
+original evidence, expiry and exact store. Keep the five prior files
+and the `execution` journal intact. Any additional entry, including
+a property socket, stops this procedure. Both service images must
+pass the bounded process inspection. One bounded connection attempt
+to the local replacement socket must return a refusal. No request
+bytes are sent. A successful connection could consume a listener
+and requires investigation.
+
+The first no-replace rename moves the empty `replacement-execution`
+directory to `replacement-execution.staging`. This prevents another
+placement while the original four files and socket move into it,
+each under its original name. Each step checks identities, contents
+and permissions and syncs both directories. Only the complete set
+can move to the unused name `replacement-failed`. Recheck the
+archived socket for inactivity, the process observation and all
+remaining inputs. These checks cannot establish past inactivity.
+
+Require exit 0 and the following output, comparing all three digests.
+
+```text
+archived=true
+diagnostic=failed
+authorization=false
+files_sha256=<digest>
+evidence_sha256=<digest>
+closed_sha256=<digest>
+```
+
+A refusal before the first rename leaves all names intact. A failure
+from the first rename attempt onwards, missing output or interrupted
+operation requires manual reconciliation, even if the final name is
+visible. Preserve every entry. Never retry, repair, remove a blocker
+or launch a service on an uncertain outcome. A confirmed archive
+still requires a separately authorized fresh review and placement.
+
 ### One protected device ceremony
 
 [Task-187](../tasks/Task-187.md) consumes the retained continuous
