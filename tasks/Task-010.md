@@ -1508,3 +1508,33 @@ directory reproduced the retained guest report exactly.
 Windows scheduling, cross-integrity event access, original execution
 and actual cleanup of this draft are NOT RUN. The local checks provide
 no transfer or runtime authority. TEST-002 and TEST-003 remain open.
+
+### Observed product dependencies · 2026-12-30
+
+PASS for [retained product records](../experiments/dca-constructor/TASK010-DEPENDENCY-RECORDS.md)
+in `b821593e240e97b60af5aeac3b506361eea00e10` on
+`fc2ab6ea4325796731be2b18c74ec3e6c67ff30e`. A changed non-converter
+held hash passed the earlier general check. The additional test rejects
+it and checks the eight observed identity and hash pairs, converter
+resolution, logging alias and return, and final summary. The approved
+59,876-byte original log matched SHA-256
+`a00adec2a5036acc45e682b3845ab493ce23ecccbe49eefced484fe6406bb24a`.
+
+On macOS 27.2.1 arm64 the focused unittest command in the linked
+procedure passed six synthetic tests and skipped the historical case
+without private input. With `TASK010_DEPENDENCY_LOG` set independently
+to that file, all seven passed. Ruff and its format check passed.
+The [local integration checks](#standalone-converter-denial-policy--2026-12-30)
+with the same environment and both historical inputs passed all
+38 constructor cases, ten PowerShell suites, 58 Rust cases, the
+archived transcript and 34 script tests. The private integrated log
+`loader-and-later-02/010-loads-main.log` has SHA-256
+`d6f2a06db25c8746e0740fa01505bac2fad9fc8b7802f44da9bcb4a2755dc0ec`.
+Independent review checked the frozen producer and the bounded reader.
+
+The 59 checked loads include 42 compacted healthy records. The summary
+does not recover their individual paths or identities. The retained
+checks run after loading. The comparison provides no evidence about
+unrecorded modules or external service access. No fresh Windows
+launch, event query or hardware operation took place. TEST-002 remains
+INCONCLUSIVE.
