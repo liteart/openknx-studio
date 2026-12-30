@@ -1,6 +1,6 @@
 # Task Index
 
-This backlog contains **208 individually specified tasks**, numbered Task-001 through Task-208. Every task has its own Markdown file. IDs above Task-208 are unallocated.
+This backlog contains **209 individually specified tasks**, numbered Task-001 through Task-209. Every task has its own Markdown file. IDs above Task-209 are unallocated.
 
 All implementation/report statuses initially are **Not started**. This kit specifies work; it does not assert that tests, forks, code or releases already exist. Task dependencies and explicit phase-gate outcomes both govern readiness. A NO-GO report does not unlock the next stage.
 
@@ -17,7 +17,7 @@ Start with Task-001 through Task-004 and obtain the actual fixture/rights/enviro
 | Stage | Task IDs | Count | Gate |
 |---|---|---:|---|
 | PoCs and feasibility gate | Task-001 to Task-028 | 28 | Task-028 |
-| Additional PoC investigations, protocol work and test reliability | Task-139 to Task-149, Task-151 to Task-208 | 69 | No gate unlocked. Task-005 still governs provisioning |
+| Additional PoC investigations, protocol work and test reliability | Task-139 to Task-149, Task-151 to Task-209 | 70 | No gate unlocked. Task-005 still governs provisioning |
 | Alpha integration | Task-029 to Task-092 | 64 | Task-092 |
 | Beta functionality | Task-093 to Task-112 | 20 | Task-112 |
 | Release candidate | Task-113 to Task-125 | 13 | Task-125 |
@@ -270,6 +270,7 @@ Start with Task-001 through Task-004 and obtain the actual fixture/rights/enviro
 | [Task-206](tasks/Task-206.md) | Identify how the original MDT window selects its commissioning view | knx-editor / DCA compatibility research | Task-005, Task-006, Task-008, Task-012, Task-140, Task-142, Task-144, Task-201, Task-205 |
 | [Task-207](tasks/Task-207.md) | Trace startup references to the original main dialog content | knx-editor / DCA compatibility research | Task-005, Task-006, Task-008, Task-012, Task-140, Task-142, Task-144, Task-201, Task-205, Task-206 |
 | [Task-208](tasks/Task-208.md) | Compare a switch observation selection with a released device readback | knx-editor / poc/product-download functional test | Task-022, Task-026, Task-173, Task-174, Task-179, Task-180, Task-182, Task-189, Task-193 |
+| [Task-209](tasks/Task-209.md) | Check the expired private review and the two failed diagnostic records offline | knx-editor / temporary operator broker | Task-153, Task-167, Task-172, Task-178, Task-191, Task-192, Task-196, Task-197, Task-198, Task-199, Task-200 |
 
 ## Project identity and repository workflow
 
@@ -279,4 +280,4 @@ Start with Task-001 through Task-004 and obtain the actual fixture/rights/enviro
 
 ## How to extend the backlog
 
-Use [TASK-TEMPLATE.md](templates/TASK-TEMPLATE.md). Assign the next unused ID (Task-209), define exact requirements/tests/ownership and connect the dependency graph. Do not renumber completed or referenced tasks. Add protocol gaps to the fork, not as implementation shortcuts inside an editor or host task. Update the requirement traceability and affected phase gate.
+Use [TASK-TEMPLATE.md](templates/TASK-TEMPLATE.md). Assign the next unused ID (Task-210), define exact requirements/tests/ownership and connect the dependency graph. Do not renumber completed or referenced tasks. Add protocol gaps to the fork, not as implementation shortcuts inside an editor or host task. Update the requirement traceability and affected phase gate.
