@@ -2744,3 +2744,14 @@ Even after confirmed preservation the operator must independently
 confirm the archive, fresh operation ID, exact new review, original
 recovery source, current device identity and a new passkey. Any other
 outcome, including another interruption, remains blocked.
+
+### Local package for the stopped review
+
+[Task-219](../tasks/Task-219.md) selects the offline archive executable
+and the read-only installation preflight. Check the retained candidate
+and inventory before asking the owner to open the unsigned package.
+Never bypass a macOS refusal. The only installed leaf is
+`org.openknxstudio.replacement-stopped`. Check the installed owner,
+mode, ACL, SHA-256 and CDHash separately. Installation gives no
+authority to run the helper. Preservation requires its own confirmation,
+the original files and current observation of the protected names.
