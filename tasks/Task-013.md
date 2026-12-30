@@ -1252,3 +1252,61 @@ without a binding observation.
 
 No original activation, network isolation or hardware operation was
 part of the owned fixture. AC-001 and AC-002 remain open.
+
+### Original MDT passive inspection 06 (2026-12-30 UTC)
+
+**FAIL for the proposed owner match.** The original view contained
+six instance bindings. At least one had the name `CmdSwitchGroup`
+and the expected command type. None of those commands reported the
+view type as its owner. The observer did not record the actual owner,
+read the static field value, query availability or execute a command.
+The result rules out using the view type as a selection criterion
+for this run. It does not identify the handler.
+
+Using the caseproof12 outputs at `105ccb6a56cfdfb0ef60dd11b3421177e67f300c`,
+repeat the inspection 05 Windows commands in a fresh private stage.
+The preview confirmed 67 files and both policy stores. After closing
+SSH and disconnecting the single adapter, the operator approved the
+policy helper. The original disabled window showed groups 01 through
+16. At 15:18:37.1736145 the initial scan visited 234 nodes and found
+a partial candidate. At 15:18:42.1983234 the second scan visited 1,824
+nodes and returned `1,1,VISIBLE_CANDIDATE` and `6,0,OWNER_MISMATCH`.
+The window closed at its deadline at 15:28:37.2641873. The process
+exited 0 with empty stderr, 594 link checks and 19 helper monitor
+records. At 15:28:50 Windows confirmed quiet processes and restoration
+of the two temporary rules and three logging profiles.
+
+The hypervisor showed no forwarded device. All 25 displayed samples
+of adapter index, received packets and bytes from 15:17:26 through
+15:29:28 agreed, using the one-second loop from inspection 05. The
+15:29:48 disconnected check agreed too. At 15:30:41 the original
+adapter configuration with firewall enabled was back and the counters
+had advanced. The host shell was logged out. This observation covers
+the passive run only. No additional Windows event log query ran.
+Blocked network attempts inside the guest remain unknown.
+
+All eleven private records matched their Windows lengths and SHA-256
+values. From the private guest evidence root, the preparation and
+verification commands were
+
+```sh
+python3 -IB inspect06-prep/prepare.py --verified-report c575683f4a6417735cbfb1ccfd92e8f34c01ad826bf72ab46d7bd30362a3e033
+python3 -IB binding12/prepare_audit.py 0fbf61d990152ca4e8285ec229d5d49f435d6006b35c83826511009ae1eae185 77a1c0ae79af7c82ad85d5ddd3e2c149889a2e1af6a6c2a6b85524a286c833ab c575683f4a6417735cbfb1ccfd92e8f34c01ad826bf72ab46d7bd30362a3e033
+python3 -IB binding12/prepare_audit.py --synthetic
+cd closed-06 && python3 -IB ../binding12/audit_binding.py inspect "$RUN_ID" --window
+```
+
+Two synthetic traces passed and six were rejected. The local comparison
+confirmed correspondence only. Independent traffic observation during
+a denied original request remains outstanding for AC-001 and AC-002.
+No KNX hardware operation was performed.
+
+| Private evidence | SHA-256 |
+|---|---|
+| Start.ps1 | `cc2a7ae01433ba1a5569ccfca4ff355a1f2ac6bfa309c43b8c332f20133cea83` |
+| Shield.ps1 | `77a1c0ae79af7c82ad85d5ddd3e2c149889a2e1af6a6c2a6b85524a286c833ab` |
+| Guest hash list | `c42107b346bfad712e9635d55484f718a37ec6aecf1b06e872a347c9a0368f7e` |
+| Original log | `3ebb420df3fbaa305fe9fe44de2cd843e751d811c6ac812246cf75db47311bb9` |
+| Helper events | `e11e9311ac22aba1bfdf1426c9ad57b393b545cf1b3f53d1e7028b6dfc34b158` |
+| Manual console notes | `404f62ea96642b483b346b1ad9e517eb65a34378360230e704425c2fcbff946e` |
+| Private comparison | `25681646e712ad15e314ca8bfcf7e40f6e16c5409481df4e33064d9aa28dc0c9` |
