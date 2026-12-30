@@ -1943,3 +1943,29 @@ whether to install the two additional files. Verify the resulting
 identities before requesting activation. Do not reuse the archived
 selection. A fresh placement and device operation still require their
 own review and authorization. Hardware remains NOT RUN for this step.
+
+### Installed update files verified · 2026-12-30
+
+The macOS receipt for `org.openknxstudio.operator.development.replacement-update`
+records 20:55:40 UTC and exactly the two additional files on the startup
+volume. The ordinary-account
+inspection verified root/wheel ownership, parent modes, single-link
+0755 executables, SHA-256, strict signature validity, ad hoc runtime
+flags and CDHashes against the [Task-217 inventory](Task-217.md#local-candidate-and-decision).
+The original host remained in place. Reopening the Task-216 foreground
+inventory also passed. This verifies file placement only. Activation,
+protected placement and a device attempt require separate decisions.
+
+```sh
+id=org.openknxstudio.operator.development.replacement-update
+/usr/sbin/pkgutil --pkg-info "$id"
+/usr/sbin/pkgutil --files "$id"
+O=private/evidence/task027-download-20261229/host-update-217
+python3 -IB "$O/check.py" before
+```
+
+| Private evidence | SHA-256 |
+|---|---|
+| Receipt and file list | `87aff816614562242213ce5d89acd9f3e351c0d548895f7c1e64538cd71de0cb` |
+| File comparison | `a3898fcfaecc1cb9adc03ff96bad59f95ff5393fcbf4c07403c6080fb1c4aad5` |
+| Installed pair before activation and updater | `012465963f0ba668e7479ed4d3d723ec9fef1295756cad416273e8f9e5d50132` |
