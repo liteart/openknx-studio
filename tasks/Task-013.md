@@ -852,3 +852,114 @@ python3 -IB -m unittest discover -s "$D" -p 'test_guest_wfp.py'
 | `013-wfp-bind-storage-b.log` | `234de45a353e00927150fd5282ca0f7ad71f154d2dec4517588eca21a07aa861` |
 | `wfp_case_wrapper.py` | `7063ad7f2e6d0cde51ae34c977560c274b7be5f8de8ec1ad4eb09b6cf78ea8d6` |
 | `013-wfp-bind-wrapper.log` | `f404e6b13c440952a001cc53cc74a24721cc2afcb9acdbc657c460b9b48bdb72` |
+
+### One later observation in an owned disabled window · 2026-12-30
+
+Editor `fbef27a47bda9f33539b93f812396db1dee3cf0e` adds one optional
+[second visual scan](../docs/DCA-GROUP-AVAILABILITY.md#one-later-observation-of-the-same-window).
+The first observation can precede insertion of a child. Only the
+600-second editor inspection can schedule the later observation.
+Neither a timer tick nor an absent result establishes completion of
+original work. Enumeration can re-enter the host through control
+overrides. Detachment, hiding or cancellation during enumeration
+suppresses the record. An active traversal error fails inspection.
+
+The independent patch was prepared at
+`2f9ac4cdd4538443a43b5865b68eb6985634749a`. Applying this patch and
+the [Task-010 loader correction](Task-010.md#standalone-converter-denial-policy--2026-12-30)
+in either order reproduced all eight reviewed inputs. The earlier
+Task-010 draft with the Windows recorder failure was excluded. After
+the Windows result, only the separate Task-010 explanation changed
+among those inputs. The five compiled or tested sources in the
+six-file transfer were byte-identical to the integrated copies on
+main after `226bb3014ec0d492ecd075eb16f4aaf30a68cc65`.
+
+The private stage was assembled once in the guest evidence directory.
+The transport checked the six new inputs and all 30 prior files.
+Eleven existing owned inputs were reused. The harness checked all
+16 source identities again at the end. Windows build 26300 with .NET
+Framework release 534296 used the Task-195 x64 C# 5 build. The
+noninteractive Windows PowerShell 5.1.26100.10248 Session 0 harness
+ran at 10:10:36–10:11:08 UTC. RemoteSigned applied to the child
+process only. The parent reported Restricted.
+
+```sh
+python3 -IB loader-and-later-02/stage.py --local-only
+```
+
+```powershell
+powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File (Join-Path $d 'Run.ps1')
+```
+
+The Mac checked all 47 outer records against the earlier
+`caseproof07` run. Differences were limited to the expected transfer
+count, ordered times, two build hashes and four record changes. The
+217-case report was byte-identical. The framing and comparison were
+repeated after integration.
+
+```sh
+python3 -IB check_session_framing_b.py 013-caseproof10
+python3 -IB compare_later_b.py caseproof10
+```
+
+PASS for 37 timing policy cases, 19 owned routes, 17 structural
+cases, five delayed observations and six reentrant enumeration
+cases. The fixture inserted a child into a previously empty view.
+The two original-mode entry guards both refused with exit 2. The
+WPF controls were owned, unshown fixtures. No vendor window was
+started, no original command was queried and no network event store
+was read. These checks do not show whether the original tree changes
+after rendering or whether a later candidate can reach the bridge.
+
+The following checks passed at the editor root on macOS 27.2.1
+arm64 with Rust 1.99.1, PowerShell 7.6.7, Python 3.14.6, Ruff 0.15.0
+and the Task-012 private fixtures selected by `TASK010_UI_EVIDENCE`.
+They covered ten local PowerShell suites, 29 constructor cases,
+58 Rust workspace cases, the explicit archived transcript and
+34 script tests.
+
+```sh
+D=experiments/dca-constructor
+for t in GuestObservation GuestWfpObservation StateCandidate StateInspection StateRestore CompilerProfile ManifestSelection
+do
+    "$PWSH" -NoLogo -NoProfile -NonInteractive -File "$D/Test-$t.ps1"
+done
+for t in StableFixtureIdentity OwnedAvailabilityRoute HostBusDenial
+do
+    "$PWSH" -NoLogo -NoProfile -NonInteractive -File "$D/Test-$t.ps1" -SelfTest
+done
+python3 -IB -m unittest discover -s "$D" -p 'test_*.py' -v
+ruff check "$D"/{test_runtime_dependency_negative,audit_guest_run,test_guest_window,test_guest_run}.py
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked --offline -- -D warnings
+cargo test --workspace --locked --offline
+cargo test --locked --offline --test task020-guard archived_owner_transcript_matches_the_validated_plan -- --ignored
+python3 -B -m unittest discover -s scripts
+python3 -B scripts/check_project_scope.py
+git diff --check
+```
+
+| Private record or reviewed input | SHA-256 |
+|---|---|
+| Later observation patch | `77246ac9832eabc79a2a81279911b17146024aabd40478dd66287b35de4e13be` |
+| Combined eight-input manifest | `2b8c15cb5f68d7a641af395919738a85eaa0b956c1a82e6711ae5749749c168b` |
+| Local regression manifest | `224ddd044fee1ecfe851e3123c94734f00a622475ea979f0b78f364dae88d6bf` |
+| Combined project C# | `e56533647ff3a31f9b6b2533fe6c56229cf63b46f5e216a986d7def8bad1d1cb` |
+| Owned route C# | `683435745896467cc6c2db4c13287378b0e00ef6c3c8cbc2791f6f2e2731a0bb` |
+| Owned route PowerShell | `b745c8b6da5f14615dd49a9d641cd2253f9d815a16450c9d37fdb10f54c8b66b` |
+| `loader-and-later-02/stage.py` | `ec2b351ed3af606d0204560b73ad942fd51a77aa465e0b32a7413b29481a34bd` |
+| `caseproof10/Run.ps1` | `cc1281d9d46c9a2ec7f16a0a4df8510eb07f5a94e1102e2485582a1111e7f87e` |
+| `013-caseproof10-stage.log` | `522d2dc70cd5e612cf7aa5f680a35f21aa92ab4d6343a1f2a2c0b54ed6280636` |
+| Owned route executable | `0e5c0b785c80b40927811a9ed4570ae8796aa4d0f77c337107e355f5ea0d6384` |
+| Project executable | `57661fd02ddedeb54afea0a3d679d96a115a02a512ffd17a0436fc8465fd6717` |
+| `013-caseproof10.log` | `71381cce3e414c7c07983875588be5552f2ea296d1595f4fcbedbc2c6e299ba6` |
+| `013-caseproof10-session.txt` | `2d7bb9b7b1c67e49d1bb0f93212c2602c9b3711e84f6510307d2ac1441b70467` |
+| `check_session_framing_b.py` | `3f7b70022cbfe0bf83e8ae045447e244d05ff24c831f805861d521da1e27e602` |
+| `compare_later_b.py` | `f7fb2efa51425d1cb4b1149a71a51c01b3517129d099c3c3d39a2ecff2bc6c88` |
+| `013-caseproof10-compared.log` | `987453c5dab4d017a759745a81f2507e494df27571bb5037c1176a44e36afc18` |
+| `loader-and-later-02/013-main.log` | `6c0e1ee4d1c38632e7d879a76d1198385b4e56ed81ea5c7e958d470d620f2652` |
+
+The [retrieved edit files](Task-010.md#retrieved-windows-edit-window-evidence--2026-12-30)
+validate the local record relationships for another mode. They
+contain no supplementary application-event report or original
+connection denial. Task-013 remains Blocked on AC-001 and AC-002.
