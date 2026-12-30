@@ -24,6 +24,8 @@ pub enum Failure {
     Installation,
     Source,
     Expired,
+    ReviewActive,
+    Clock,
     Predecessor,
     Conflict,
     Partial,

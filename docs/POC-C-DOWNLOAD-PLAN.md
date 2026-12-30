@@ -1078,6 +1078,94 @@ uses temporary local sockets and same-account fixtures. Installed
 access and the administrator's actual process observation require
 separate evidence.
 
+### Check an expired failed connection attempt offline
+
+[Task-209](../tasks/Task-209.md) checks one observed failure in which
+the installed server timed out or otherwise failed and the operator
+invoked the server image with an unsupported client argument. It cannot
+tell which server failure occurred. Never substitute this comparison
+for the two successful outputs required above.
+
+Use the private, unchanged incident directory as the working directory
+of the original login account. Both directories must have mode 0700.
+Require its `retained-failure` child to contain six independent copies
+of the [review files](#place-a-verified-review-in-the-protected-store)
+in the documented order and two copied records, `connection-host.txt`
+and `connection-operator.txt`. Each record must contain exactly
+`exit=1` followed by LF. Keep all originals, prior independent pins
+and the private inventory. Each input must be a single-link regular
+file owned by that account with mode 0600 and no granting ACL.
+
+The ten original records in the parent must appear in this time order.
+
+| Name prefix | Files in order | Required contents |
+|---|---|---|
+| `publication` | `.stderr`, `.stdout`, `.exit` | Empty errors, exact publication with matching files, proposal and preview hashes, exit 0 |
+| `host-check` | `.stderr`, `.stdout`, `.exit` | Empty errors, the exact input check success line, exit 0 |
+| `operator-exchange` | `.stderr`, `.exit` | Exact argument rejection, exit 1 |
+| `host-exchange` | `.stderr`, `.exit` | Exact diagnostic failure, exit 1 |
+
+Use the temporary unprivileged proof and an independently checked
+`files_sha256` from the initial inspection. Build outside the incident
+directory and keep all output outside both directories.
+
+```sh
+RUST_TEST_THREADS=3 python3 -B "$PROOF/verify.py" --failed-diagnostic-only
+(cd "$INCIDENT" && "$CARGO_TARGET_DIR/debug/task209-check-failed-diagnostic" --check-expired-diagnostic "$FILES_SHA256")
+```
+
+The check uses the original publication output's modification time
+in whole UTC seconds to reconstruct the historical preview. It requires
+expiry against the real clock before and after comparison. The recorded
+operator failure through the server exit must fit within 30 seconds.
+All originals must precede expiry. Each original's modification and
+status change times must be ordered before the next file. The copies
+must follow the final server record. These checks assume a stable
+clock and a quiescent working directory. File metadata cannot prove
+when an action occurred or authenticate its author.
+
+Exit 0 means only that these local records match. Check these six lines
+in order. Each digest uses 64 lowercase hexadecimal digits.
+
+```text
+diagnostic=failed
+protected_state=unknown
+authorization=false
+evidence_sha256=<digest>
+files_sha256=<digest>
+proposal_sha256=<digest>
+```
+
+An active review is refused with `ReviewActive`. An unavailable or
+decreasing clock is refused with `Clock`. A failed check, changed input
+or missing output requires investigation. The procedure checks no
+socket, protected file or device state.
+
+For an independent reconstruction of `evidence_sha256`, concatenate
+the following fields and hash once with SHA-256. Use big-endian
+integers. A name is ASCII terminated by one zero byte. UIDs use four
+unsigned bytes. Device numbers, inode numbers and lengths use eight
+unsigned bytes. Times are modification then status change, each as
+signed eight-byte Unix seconds followed by signed eight-byte
+nanoseconds within the second.
+
+1. The name `openknx-studio.failed-diagnostic.v1`, then operator UID.
+2. For each directory, first `.`, then `retained-failure`, append its
+   name, owner UID, device number, inode number and times.
+3. Append the 64 ASCII characters of the six-file digest without
+   a terminator.
+4. For each of the eight copies, then the ten originals in order,
+   append the relative name, owner UID, device number, inode number,
+   length, times and original bytes. Prefix copied names with
+   `retained-failure/`. Other entries are outside this comparison.
+   Adding a file can change the directory times and invalidate the
+   expected digest.
+
+The command issues no approval and cannot archive a socket, renew a
+selection, restore hardware or make the next connection. Retain all
+evidence and obtain a separately reviewed and authorized procedure
+before changing protected state.
+
 ### One protected device ceremony
 
 [Task-187](../tasks/Task-187.md) consumes the retained continuous

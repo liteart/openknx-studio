@@ -110,6 +110,10 @@ impl Set {
             .map_err(|_| Error::Inputs)
     }
 
+    pub(super) fn snapshots(&self) -> &[Snapshot; 6] {
+        &self.files
+    }
+
     pub(super) fn protected(&self) -> [&[u8]; 4] {
         let [archive, material, selection, host, _, _] = &self.files;
         [

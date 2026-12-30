@@ -216,6 +216,7 @@ class AdministrationBuildTests(unittest.TestCase):
             "build_foreground",
             "placement_only",
             "archive_only",
+            "failed_diagnostic_only",
         ):
             with (
                 self.subTest(name=name),
@@ -225,6 +226,7 @@ class AdministrationBuildTests(unittest.TestCase):
         for bad in (
             "--placement-only",
             "--archive-only",
+            "--failed-diagnostic-only",
             "--build-administration",
             "path",
         ):
@@ -243,6 +245,14 @@ class AdministrationBuildTests(unittest.TestCase):
             )
             self.assertEqual((result.returncode, result.stdout), (1, b""))
             self.assertIn(b"Expected no argument", result.stderr)
+
+    def test_failure_comparison_stays_separate_from_other_proofs(self):
+        for mode in ("connected", "placement_only", "archive_only"):
+            with (
+                self.subTest(mode=mode),
+                self.assertRaisesRegex(ValueError, "one offline proof"),
+            ):
+                VERIFY.run(failed_diagnostic_only=True, **{mode: True})
 
     def test_requires_only_the_pinned_dpt_dependency_and_exact_origins(self):
         base, profile = Path("/example"), BUILD.ADMINISTRATION

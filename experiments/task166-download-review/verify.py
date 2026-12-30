@@ -62,6 +62,24 @@ def stage_placement(broker, journal):
         manifest.write('\n[[bin]]\nname = "task199-preserve-diagnostic"\npath = "src/archive_main.rs"\n')
 
 
+def stage_failed_diagnostic(broker, journal):
+    # A separate reader in the unprivileged proof. Keep it out of both
+    # connected builds and the installation candidate.
+    for name in ("failed_diagnostic.rs", "failed_diagnostic_tests.rs"):
+        copy_review_source(name, journal / name)
+    with (journal / "placement.rs").open("a") as source:
+        source.write('\n#[path = "failed_diagnostic.rs"] pub(crate) mod failed_diagnostic;\n')
+    with (broker / "src/root_passkey.rs").open("a") as source:
+        source.write("pub use replacement::successor::preparation::placement::failed_diagnostic::{"
+                     "run as run_failed_diagnostic, Receipt as FailedDiagnosticReceipt};\n")
+    with (journal.parent / "tests.rs").open("a") as source:
+        source.write('include!("replacement/failed_diagnostic_tests.rs");\n')
+    copy_review_source("failed_diagnostic_main.rs", broker / "src/failed_diagnostic_main.rs")
+    with (broker / "Cargo.toml").open("a") as manifest:
+        manifest.write('\n[[bin]]\nname = "task209-check-failed-diagnostic"\n'
+                       'path = "src/failed_diagnostic_main.rs"\n')
+
+
 def check_placement_command(base, broker):
     target = Path(os.environ.get("CARGO_TARGET_DIR", broker / "target"))
     if not target.is_absolute():
@@ -110,15 +128,35 @@ def check_placement_command(base, broker):
                 result.stderr != f"{message} ({reason})\n".encode()):
             raise ValueError("Unexpected diagnostic preservation result")
     print(f"ARCHIVE refusals={len(cases)}", flush=True)
+    command = target / "debug/task209-check-failed-diagnostic"
+    action = "--check-expired-diagnostic"
+    cases = [
+        ([], "Arguments"), (["--help"], "Arguments"), ([action], "Arguments"),
+        ([action, "1" * 64], "Source"), ([action, "1" * 64, "extra"], "Arguments"),
+        ([action, "A" * 64], "Arguments"), ([action, "0" * 64], "Arguments"),
+        ([action, "9" * 63], "Arguments"), ([action, "a" * 65], "Arguments"),
+        (["--check-diagnostic", "1" * 64], "Arguments"), (preserve, "Arguments"),
+        (publish, "Arguments"), (["--serve-connection-check"], "Arguments"),
+        (["--approve"], "Arguments"), (["--clock", "1" * 64], "Arguments"),
+    ]
+    message = "failed_diagnostic.refused: The failed diagnostic records could not be verified."
+    for args, reason in cases:
+        result = subprocess.run([command, *args], cwd=empty, stdin=subprocess.DEVNULL,
+                                capture_output=True, timeout=15)
+        if (result.returncode != 1 or result.stdout or any(empty.iterdir()) or
+                result.stderr != f"{message} ({reason})\n".encode()):
+            raise ValueError("Unexpected failed diagnostic check result")
+    print(f"FAILED_DIAGNOSTIC refusals={len(cases)}", flush=True)
 
 
 def run(connected=False, *, terminal_only=False, device_only=False, after_reader=None,
         connection_only=False, transfer_only=False, build_foreground=False, placement_only=False, archive_only=False,
-        build_administration=False):
+        build_administration=False, failed_diagnostic_only=False):
+    offline_proofs = sum((placement_only, archive_only, failed_diagnostic_only))
     if build_administration and (connected or terminal_only or device_only or after_reader is not None or
-                                 connection_only or transfer_only or build_foreground or placement_only or archive_only):
+                                 connection_only or transfer_only or build_foreground or offline_proofs):
         raise ValueError("The offline administration build cannot run a proof.")
-    if (placement_only or archive_only) and (connected or (placement_only and archive_only)):
+    if offline_proofs and (connected or offline_proofs != 1):
         raise ValueError("Choose one offline proof.")
     if build_foreground and (not connected or terminal_only or device_only or
                              connection_only or transfer_only or after_reader is not None):
@@ -231,6 +269,8 @@ def run(connected=False, *, terminal_only=False, device_only=False, after_reader
         lock = LOCK
         if not connected:
             stage_placement(broker, journal)
+            if not build_administration:
+                stage_failed_diagnostic(broker, journal)
         if connected:
             import verify_connected
             allowed |= pinned_packages(verify_connected.configure(
@@ -297,11 +337,17 @@ def run(connected=False, *, terminal_only=False, device_only=False, after_reader
             clients.extend(["--bin", "task192-replacement-host", "--bin", "task194-collect-review",
                             "--bin", "task196-replacement-session"])
         else:
-            clients.extend(["--bin", "task198-place-review", "--bin", "task199-preserve-diagnostic"])
+            clients.extend(["--bin", "task198-place-review", "--bin", "task199-preserve-diagnostic",
+                            "--bin", "task209-check-failed-diagnostic"])
         cargo("build", "--locked", "--offline", "--lib", *clients)
         cargo("clippy", "--locked", "--offline", "--lib", "--tests", *clients, "--", "-D", "warnings")
         if not connected:
             check_placement_command(base, broker)
+            if failed_diagnostic_only:
+                cargo("test", "--locked", "--offline", "--lib", "--", "--show-output",
+                      "root_passkey::tests::failed_diagnostic_",
+                      "root_passkey::replacement::successor::preparation::placement::failed_diagnostic::")
+                return
             if placement_only:
                 cargo("test", "--locked", "--offline", "--lib", "--", "--show-output",
                       "root_passkey::tests::placement_",
@@ -348,7 +394,10 @@ def run(connected=False, *, terminal_only=False, device_only=False, after_reader
 
 if __name__ == "__main__":
     options = sys.argv[1:]
-    if options not in ([], ["--placement-only"], ["--archive-only"], ["--build-administration"]):
-        raise SystemExit("Expected no argument, --placement-only, --archive-only or --build-administration.")
+    if options not in ([], ["--placement-only"], ["--archive-only"], ["--failed-diagnostic-only"],
+                       ["--build-administration"]):
+        raise SystemExit("Expected no argument, --placement-only, --archive-only, "
+                         "--failed-diagnostic-only or --build-administration.")
     run(placement_only=options == ["--placement-only"], archive_only=options == ["--archive-only"],
+        failed_diagnostic_only=options == ["--failed-diagnostic-only"],
         build_administration=options == ["--build-administration"])
