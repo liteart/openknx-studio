@@ -88,6 +88,7 @@ Prove the end-to-end KNXPROD-to-device chain on the approved reference device, w
 - [Task-213](Task-213.md) compares the expired second review with its retained successful diagnostic.
 - [Task-214](Task-214.md) qualifies separate preservation of that exact expired set before another placement.
 - [Task-215](Task-215.md) prepares the additive local package for that single preservation helper.
+- [Task-216](Task-216.md) checks the longer review budget before another device attempt.
 
 **Required phase gate:** None; execute only satisfied prerequisites and approved lab actions.
 
