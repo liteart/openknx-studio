@@ -56,7 +56,7 @@ $expectedLines = @(
     'OWNED_LATER_REENTRANCY PASS cases=6 cancellation-detach-hide=SUPPRESSED active-error=RETHROWN original-runtime=NOT_RUN'
     'OWNED_PRESENT_TREE_SUITE PASS cases=17 real-tree=UNSHOWN visibility=HIDDEN navigation=NOT_CALLED original-runtime=NOT_RUN'
     'OWNED_PRESENT_BINDING_WITNESS group-binding=1,1,NAME_OWNER_CANDIDATE field=UNKNOWN visibility=SIMULATED static-field=NOT_READ handler=UNKNOWN route=NOT_QUERIED'
-    'OWNED_PRESENT_BINDING_SUITE PASS cases=22 absent-duplicate-type-name-owner=CHECKED enabled-detached-partial-lifetime=CHECKED wrong-instance=CANDIDATE_ONLY original-runtime=NOT_RUN'
+    'OWNED_PRESENT_BINDING_SUITE PASS cases=23 absent-duplicate-type-name-owner=CHECKED enabled-detached-partial-lifetime=CHECKED wrong-instance=CANDIDATE_ONLY original-runtime=NOT_RUN'
     'OWNED_AVAILABILITY_SUITE PASS cases=19 original-runtime=NOT_RUN window=NOT_CREATED execution=NOT_CALLED'
 )
 $newline = [Environment]::NewLine
@@ -97,7 +97,7 @@ if ($PSCmdlet.ParameterSetName -ceq 'Policy') {
         @{code=0; text=$expected.Replace('NAME_OWNER_CANDIDATE field=UNKNOWN', 'MATCH field=EXACT'); err=''; bad=$false},
         @{code=0; text=$expected.Replace('static-field=NOT_READ', 'static-field=READ'); err=''; bad=$false},
         @{code=0; text=$expected.Replace('wrong-instance=CANDIDATE_ONLY', 'wrong-instance=MATCH'); err=''; bad=$false},
-        @{code=0; text=$expected.Replace('OWNED_PRESENT_BINDING_SUITE PASS cases=22', 'OWNED_PRESENT_BINDING_SUITE PASS cases=18'); err=''; bad=$false},
+        @{code=0; text=$expected.Replace('OWNED_PRESENT_BINDING_SUITE PASS cases=23', 'OWNED_PRESENT_BINDING_SUITE PASS cases=22'); err=''; bad=$false},
         @{code=0; text=$expected+$newline; err=''; bad=$false},
         @{code=0; text=$expected+$expected; err=''; bad=$false},
         @{code=0; text=$expected.TrimEnd(); err=''; bad=$false},
@@ -168,7 +168,7 @@ public static class LaterTreeProof {
     foreach($required in @('receipt+=observation.BindingSuffix(limited,continuation);','original.ResolveField(0x0400015b)',
                           'field.DeclaringType==observedView.GetType()','field.IsPublic&&field.IsStatic&&field.IsInitOnly',
                           'type.MetadataToken==0x02000030','Dali.DcaApp.Command','type.BaseType==typeof(System.Windows.Input.RoutedUICommand)',
-                          'command.Name,"CmdSwitchGroup",StringComparison.Ordinal','command.OwnerType!=observedView.GetType()',
+                          'command.Name,"CmdSwitchGroup",StringComparison.Ordinal','!Object.ReferenceEquals(command.OwnerType,command.GetType())',
                           'NAME_OWNER_CANDIDATE','field=UNKNOWN','count>128','bindings.Count!=count',
                           'Object.ReferenceEquals(bindings[i].Command,snapshot[i])','if(limited||!BindingReady(continuation))',
                           '!host.IsEnabled&&!root.IsEnabled&&!view.IsEnabled&&!tree.IsEnabled',

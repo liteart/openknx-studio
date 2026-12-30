@@ -381,7 +381,20 @@ An existing view does not establish when its static fields were initialized.
 
 Compare each [bound command](https://learn.microsoft.com/en-us/dotnet/api/system.windows.input.commandbinding.command?view=windowsdesktop-10.0)
 against the literal name `CmdSwitchGroup`, exact type from the original
-module and owner equal to the view type. The name and owner are hypotheses.
+module and owner identical to that command type. The field still belongs
+to the commissioning view. [Inspection 06](../tasks/Task-013.md#original-mdt-passive-inspection-06-2026-12-30-utc)
+found no match for the earlier assumption that the view also owns the command.
+
+The pinned view initializer (`06000378`) supplies the selected name and
+two zeros to `Command.Create` (`060002E9`) at offset 75 and stores the
+result in `0400015B` at offset 80. Both conditional branches in the
+factory converge on the construction path at offset 39. The type token
+at 41 is `02000030` (`Dali.DcaApp.Command`). The factory converts
+it to a type and passes it as the third constructor argument at 52.
+The command constructor (`060002E8`) forwards that argument to the
+base `RoutedUICommand` constructor (`0A000245`). These are static
+observations. Check the actual owner on the already bound instance.
+
 A single match yields `NAME_OWNER_CANDIDATE`. A different command instance
 can have the same metadata. The observation does not establish the static
 field value, handler, route or callback. A missing name says nothing about

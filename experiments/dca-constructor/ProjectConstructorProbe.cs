@@ -379,7 +379,8 @@ internal sealed class ReferenceDcaPresentTree
             name=true;
             if(!KnownCommand(command.GetType()))continue;
             exact=true;
-            if(command.OwnerType!=observedView.GetType())continue;
+            // The pinned Command.Create factory passes typeof(Command), not the field declaring type.
+            if(!Object.ReferenceEquals(command.OwnerType,command.GetType()))continue;
             owner=true;matches++;
         }
         string state=!metadata?"FIELD_UNQUALIFIED":!name?"NAME_ABSENT":!exact?"TYPE_MISMATCH"
