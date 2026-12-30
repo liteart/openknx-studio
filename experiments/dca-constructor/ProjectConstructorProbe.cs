@@ -13,6 +13,27 @@ using System.Threading;
 using System.Windows;
 using System.Windows.Threading;
 
+// The two owned call sites select attribution. Unknown values cannot label or admit a load.
+internal enum ProductDependencyLoader { ExplicitImport=1, AssemblyResolve=2 }
+internal static class ProductDependencyAttribution
+{
+    internal static void BeforeLoad(bool negative,string raw,string policy,ProductDependencyLoader origin,
+        Action reject,Action<string> record)
+    {
+        string label;
+        switch(origin){
+            case ProductDependencyLoader.ExplicitImport:label="EXPLICIT_IMPORT_LOADER";break;
+            case ProductDependencyLoader.AssemblyResolve:label="ASSEMBLY_RESOLVE";break;
+            default:reject();throw new InvalidDataException("PRODUCT_DEPENDENCY_LOADER_ORIGIN");
+        }
+        ProductRuntimeDependencyNegative.BeforeLoad(negative,raw,policy,delegate{
+            reject();
+            record("PRODUCT_RUNTIME_DEPENDENCY_DENIED identity="+ProductRuntimeDependencyNegative.Identity
+                +" loader="+label+" assembly-load=NOT_RUN ui=NOT_STARTED");
+        });
+    }
+}
+
 // Task011 fixed-reference manifest selection, owned from the observed ETS predicate.
 internal static class ReferenceDcaManifestSelection
 {
@@ -2168,16 +2189,14 @@ internal static class ProjectConstructorProbe
         const int index=4;
         ProjectResourceRequire(SdkProductMode&&ProductDependencyComplete&&SdkWrapperEligible()&&ProductDependencyFiles.Length>index
             &&ProductDependencyFiles[index]==OriginalProductImportProbe.CvNextFile&&ProductDependencyIdentities[index]==OriginalProductImportProbe.CvNextIdentity,"PRODUCT_IMPORT_CONVERTER_LOAD_PHASE");
-        string identity=ProductDependencyIdentities[index];return ResolveProductDependency(identity,AppDomain.CurrentDomain.ApplyPolicy(identity),index);
+        string identity=ProductDependencyIdentities[index];return ResolveProductDependency(identity,AppDomain.CurrentDomain.ApplyPolicy(identity),index,ProductDependencyLoader.ExplicitImport);
     }
-    static Assembly ResolveProductDependency(string raw,string policy,int index)
+    static Assembly ResolveProductDependency(string raw,string policy,int index,ProductDependencyLoader origin)
     {
         try{
             ProbeFiles.Require(ProductDependencyPolicy(mode,ProductDependencyComplete,raw,policy,index),"PRODUCT_IMPORT_DEPENDENCY_EXACT_PROFILE");
-            ProductRuntimeDependencyNegative.BeforeLoad(runtimeDependencyNegative,raw,policy,delegate {
-                rejected=true;
-                Record("PRODUCT_RUNTIME_DEPENDENCY_DENIED identity="+ProductRuntimeDependencyNegative.Identity+" loader=EXPLICIT_IMPORT_LOADER assembly-load=NOT_RUN ui=NOT_STARTED");
-            });
+            ProductDependencyAttribution.BeforeLoad(runtimeDependencyNegative,raw,policy,origin,
+                delegate{rejected=true;},Record);
             Assembly value=Assembly.LoadFrom(Path.Combine(stage,ProductDependencyFiles[index]));
             ProbeFiles.Require(ProductDependencyReferencePolicy(mode,ProductDependencyComplete,value,index),"PRODUCT_IMPORT_DEPENDENCY_PRIVATE_ORIGIN");
             Record("PRODUCT_IMPORT_DEPENDENCY_RESOLVED identity="+Text(value.FullName)+" held-pin="+ProductDependencyHashes[index]+" purpose="+(index==2?"SHARED_LOCAL_CACHE_ENUM_ABI_ONLY":index==3?"ORIGINAL_LOCAL_XML_SCHEMA_MODEL":index==4?"ORIGINAL_LOCAL_SCHEMA_VERSION_CONVERTER":index==8?"ORIGINAL_FLUENTRESULTS_LOGLEVEL_ABI":index>=5?"ORIGINAL_LOCAL_CONVERSION_EXTRACT_AND_SIGNATURES":"ORIGINAL_LOCAL_ZIP_ENCODING"));return value;
@@ -2661,7 +2680,7 @@ internal static class ProjectConstructorProbe
         if (AllowSdkNameResourceNull(args)) return null;
         if (AllowAutofacResourceNull(args)) return null;
         if(SdkProductMode&&args.Name==OriginalProductImportProbe.LoggingLegacyIdentity)return ResolveProductLoggingLegacy(args);
-        if(SdkProductMode)for(int i=0;i<ProductDependencyFiles.Length;i++)if(args.Name==ProductDependencyIdentities[i])return ResolveProductDependency(args.Name,AppDomain.CurrentDomain.ApplyPolicy(args.Name),i);
+        if(SdkProductMode)for(int i=0;i<ProductDependencyFiles.Length;i++)if(args.Name==ProductDependencyIdentities[i])return ResolveProductDependency(args.Name,AppDomain.CurrentDomain.ApplyPolicy(args.Name),i,ProductDependencyLoader.AssemblyResolve);
         if(SdkOriginal&&args.Name==SdkHawkIdentity)return ResolveSdkHawk(args.Name,AppDomain.CurrentDomain.ApplyPolicy(args.Name));
         if (GuidOriginal) for (int i = 0; i < GuidExtraFiles.Length; i++) if (args.Name == GuidExtraIdentities[i]) return ResolveGuidExtra(args.Name, AppDomain.CurrentDomain.ApplyPolicy(args.Name), i);
         if (XmlRegistrationOriginal && args.Name == XmlRegistrationIdentity) {

@@ -24,8 +24,9 @@ The finite diagnostic option `--runtime-dependency-negative cvnext` is accepted
 only with `original-sdk-product-store-fixture`. After the normal exact-profile
 check, and before `Assembly.LoadFrom`, it latches rejection, records the exact
 identity and throws `FileNotFoundException` with code
-`PRODUCT_RUNTIME_DEPENDENCY_DENIED`. The named failure remains even if the
-recorder fails. It never returns an alternative assembly or UI. If import
+`PRODUCT_RUNTIME_DEPENDENCY_DENIED`. Ordinary recorder failures preserve
+this denial. Critical faults propagate. The guard never returns an
+alternative assembly or UI. If import
 returns without the expected failure, the negative fails with
 `PRODUCT_RUNTIME_DEPENDENCY_NEGATIVE_NOT_REACHED` before the DCA UI path.
 Without the option, the existing loading path is unchanged.
@@ -37,6 +38,85 @@ both `LoadProductImportConverter` and the CLR resolution callback enter
 `ResolveProductDependency`. The denial site prints the same loader label
 for either caller. The callback records `PROJECT_RESOLVE requested=` first.
 The label alone cannot establish which path ran.
+
+The producer correction based on editor
+`60c702a64c9553badbcd2440c020f3d4cedd40b1` passes a bounded
+`ProductDependencyLoader` enum from each caller. The explicit call retains
+exactly `loader=EXPLICIT_IMPORT_LOADER`. The resolution callback uses
+`loader=ASSEMBLY_RESOLVE`. Both selected negatives latch rejection before
+recording and preserve the same named `FileNotFoundException` on an
+ordinary recorder failure. Unknown enum values latch rejection and throw
+`PRODUCT_DEPENDENCY_LOADER_ORIGIN` before loading or recording an origin.
+No caller supplies a loader-label string. Positive records, admission,
+aliases, selection and UI guards are unchanged. The attribution wrapper
+delegates the exact-match decision and named denial to
+`ProductRuntimeDependencyNegative.BeforeLoad` in `ConstructorProbe.cs`.
+
+The correction does not alter the frozen Windows build or reinterpret its
+old label. The initial checks used project-owned code on macOS.
+
+```sh
+python3 -IB -m unittest discover -s experiments/dca-constructor -p 'test_runtime_dependency_negative.py'
+git diff --check
+```
+
+The initial three local tests passed. The extracted policies compiled and executed through
+local PowerShell/Roslyn with C# 5 and warnings as errors. They check both
+normal origins, both exact negative records and named failures, recorder
+failure, and eight unknown-origin cases. Wiring checks bind the two typed
+call sites and require denial after profile validation and before loading.
+Those checks did not exercise an original dependency or a CLR callback.
+
+### Standalone recorder-failure correction
+
+The first owned Windows origin proof compiled successfully with the pinned
+C# 5/.NET Framework 4.8 profile, then failed its strict result check.
+The separately hash-checked `OriginProof.exe` was 10,240 bytes with SHA-256
+`f215414b8b47ea09a1210e2468c752e9172df0264e20b7ab1e75a79a292e133f`.
+It exited `-532462766`, emitted no stdout and emitted 217 stderr bytes.
+The private diagnostic identified an unhandled recorder exception in the
+old `ProductRuntimeDependencyNegative.BeforeLoad` call. The proof had
+not reached its success markers. No vendor code ran.
+
+The old helper tried to replace a recorder exception by throwing the named
+denial in `finally`. The standalone failure demonstrates that this cannot
+be relied on when the recorder exception has no matching outer handler.
+The local PowerShell-hosted proof had passed and did not establish the
+standalone behavior. The observations do not isolate the effect of the
+runtime version.
+
+The shared `ProductRuntimeDependencyNegative.BeforeLoad` now contains ordinary
+recorder failure with an explicit typed catch and throws the named denial
+afterward. It no longer relies on `finally` to replace an unhandled exception.
+`OutOfMemoryException`, `StackOverflowException`, `ThreadAbortException` and
+`AccessViolationException` are rethrown. Critical failures are not converted
+into an ordinary dependency diagnosis. Recorder details are not logged or
+attached to the named denial.
+
+Both typed loader origins delegate to this corrected helper. The wrapper
+continues to latch rejection before recording and rejects unknown origins.
+It contains no duplicated exact-match predicate or diagnostic catch. The
+shared-file edit is confined to this helper's denial body.
+
+The proof retains the direct shared-helper recorder-failure case that failed
+on Windows and both origin recorder-failure cases. These catch only the
+required named exception. Separate synthetic checks require critical recorder
+exceptions to retain their exact object identity. No outer recorder catch was
+added to the named-denial cases. A source regression check binds wrapper
+delegation and the catch-before-denial structure. The updated four local tests
+pass using PowerShell/Roslyn C# 5.
+
+The corrected, independently compiled Windows proof also passed on
+2026-12-30. Its source was regenerated from the shared class, the two
+typed origins and the test entry point. Windows PowerShell 5.1 in
+Session 0 verified the four staged inputs before building. The proof
+returned both expected markers with exit 0 and empty stderr. Both
+original entry guards refused. The existing 217-case Session 0 record
+was byte-identical to the previous build. See the
+[Task-010 record](../../tasks/Task-010.md) for the source and evidence
+pins. Synthetic exceptions do not test real stack exhaustion or native
+faults. Original activation and actual CLR callback delivery remain
+unverified for the corrected source.
 
 The [offline comparison](audit_guest_run.py) excludes the 45 verified
 input pins and checks every remaining line containing the converter name

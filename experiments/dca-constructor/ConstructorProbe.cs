@@ -26,9 +26,14 @@ internal static class ProductRuntimeDependencyNegative
     internal static void BeforeLoad(bool enabled, string requested, string policy, Action recordDenial)
     {
         if (!enabled || requested != Identity || policy != Identity) return;
-        // Preserve the named failure even when the diagnostic recorder fails.
+        // Contain ordinary diagnostic failure before throwing the named denial.
         try { recordDenial(); }
-        finally { throw new FileNotFoundException(Failure, Identity); }
+        catch (OutOfMemoryException) { throw; }
+        catch (StackOverflowException) { throw; }
+        catch (System.Threading.ThreadAbortException) { throw; }
+        catch (AccessViolationException) { throw; }
+        catch (Exception) { }
+        throw new FileNotFoundException(Failure, Identity);
     }
 }
 

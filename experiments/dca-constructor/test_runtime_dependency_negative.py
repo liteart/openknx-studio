@@ -21,6 +21,10 @@ class RuntimeDependencyNegativeTests(unittest.TestCase):
         start = shared.index("internal static class ProductRuntimeDependencyNegative")
         end = shared.index("internal static class ProbeFiles", start)
         policy = shared[start:end]
+        project = (SOURCE / "ProjectConstructorProbe.cs").read_text()
+        start = project.index("internal enum ProductDependencyLoader")
+        end = project.index("// Task011 fixed-reference", start)
+        policy += project[start:end]
         proof = r'''
 public static class Proof {
  static void Require(bool value,string name){if(!value)throw new Exception(name);}
@@ -47,6 +51,38 @@ public static class Proof {
   try{ProductRuntimeDependencyNegative.BeforeLoad(true,identity,identity,delegate{throw new Exception("RECORDER");});}
   catch(FileNotFoundException error){denied=error.Message==ProductRuntimeDependencyNegative.Failure && error.FileName==identity;}
   Require(denied,"RECORDER_CANNOT_SUPPRESS_DENIAL");
+  foreach(Exception critical in new Exception[]{new OutOfMemoryException("OWNED_CRITICAL"),new StackOverflowException("OWNED_CRITICAL"),new AccessViolationException("OWNED_CRITICAL")}){
+   bool preserved=false;
+   try{ProductRuntimeDependencyNegative.BeforeLoad(true,identity,identity,delegate{throw critical;});}
+   catch(Exception error){preserved=Object.ReferenceEquals(error,critical);}
+   Require(preserved,"CRITICAL_RECORDER_EXCEPTION_PRESERVED");
+  }
+  foreach(ProductDependencyLoader origin in new[]{ProductDependencyLoader.ExplicitImport,ProductDependencyLoader.AssemblyResolve}){
+   int latched=0,records=0,loads=0;string observed=null;
+   ProductDependencyAttribution.BeforeLoad(false,identity,identity,origin,delegate{latched++;},delegate(string line){records++;});loads++;
+   Require(latched==0&&records==0&&loads==1,"ORIGIN_POSITIVE_UNCHANGED");
+   foreach(string wrong in new[]{null,identity+".resources",identity.Replace("6.4.8718.0","6.4.8718.1"),identity.Replace("61439873ec5e1159","61439873ec5e1158")}){
+    ProductDependencyAttribution.BeforeLoad(true,wrong,identity,origin,delegate{latched++;},delegate(string line){records++;});
+    ProductDependencyAttribution.BeforeLoad(true,identity,wrong,origin,delegate{latched++;},delegate(string line){records++;});
+   }
+   Require(latched==0&&records==0&&loads==1,"ORIGIN_NEARBY_NO_EFFECT");
+   denied=false;
+   try{ProductDependencyAttribution.BeforeLoad(true,identity,identity,origin,delegate{latched++;},delegate(string line){observed=line;records++;});loads++;}
+   catch(FileNotFoundException error){denied=error.Message==ProductRuntimeDependencyNegative.Failure&&error.FileName==identity;}
+   string label=origin==ProductDependencyLoader.ExplicitImport?"EXPLICIT_IMPORT_LOADER":"ASSEMBLY_RESOLVE";
+   Require(denied&&latched==1&&records==1&&loads==1&&observed=="PRODUCT_RUNTIME_DEPENDENCY_DENIED identity="+identity+" loader="+label+" assembly-load=NOT_RUN ui=NOT_STARTED","ORIGIN_EXACT_DENIAL");
+   denied=false;
+   try{ProductDependencyAttribution.BeforeLoad(true,identity,identity,origin,delegate{latched++;},delegate(string line){throw new Exception("RECORDER");});}
+   catch(FileNotFoundException error){denied=error.Message==ProductRuntimeDependencyNegative.Failure&&error.FileName==identity;}
+   Require(denied&&latched==2,"ORIGIN_RECORDER_FAILURE");
+  }
+  foreach(int invalid in new[]{0,-1,3,Int32.MaxValue})foreach(bool negative in new[]{false,true}){
+   int latched=0,records=0,loads=0;bool refused=false;
+   try{ProductDependencyAttribution.BeforeLoad(negative,identity,identity,(ProductDependencyLoader)invalid,delegate{latched++;},delegate(string line){records++;});loads++;}
+   catch(InvalidDataException error){refused=error.Message=="PRODUCT_DEPENDENCY_LOADER_ORIGIN";}
+   Require(refused&&latched==1&&records==0&&loads==0,"ORIGIN_UNKNOWN_REFUSED");
+  }
+  Console.WriteLine("OWNED_RUNTIME_DEPENDENCY_ORIGIN_PASS explicit=EXACT_LEGACY callback=ASSEMBLY_RESOLVE unknown=REFUSED vendor=NOT_RUN");
   Console.WriteLine("OWNED_RUNTIME_DEPENDENCY_POLICY_PASS vendor=NOT_RUN CLR-resolution=NOT_RUN UI=NOT_RUN");
   return 0;
  }
@@ -62,6 +98,29 @@ public static class Proof {
             executed = subprocess.run([str(runtime), "-NoLogo", "-NoProfile", "-NonInteractive", "-File", str(runner), str(source)], capture_output=True, text=True, timeout=30)
             self.assertEqual(executed.returncode, 0, executed.stdout + executed.stderr)
             self.assertIn("OWNED_RUNTIME_DEPENDENCY_POLICY_PASS", executed.stdout)
+            self.assertIn("OWNED_RUNTIME_DEPENDENCY_ORIGIN_PASS", executed.stdout)
+
+    def test_shared_guard_contains_recorder_failure_before_named_throw(self):
+        source = (SOURCE / "ConstructorProbe.cs").read_text()
+        start = source.index("internal static class ProductRuntimeDependencyNegative")
+        end = source.index("internal static class ProbeFiles", start)
+        policy = source[start:end]
+        self.assertNotIn("finally", policy)
+        self.assertLess(policy.index("catch (Exception) { }"), policy.index("throw new FileNotFoundException("))
+        self.assertIn("catch (System.Threading.ThreadAbortException) { throw; }", policy)
+        project = (SOURCE / "ProjectConstructorProbe.cs").read_text()
+        start = project.index("internal static class ProductDependencyAttribution")
+        end = project.index("// Task011 fixed-reference", start)
+        attribution = project[start:end]
+        self.assertIn("ProductRuntimeDependencyNegative.BeforeLoad(", attribution)
+        self.assertNotIn("if(!negative", attribution)
+        self.assertNotIn("catch", attribution)
+
+    def test_both_callers_pass_typed_loader_origin(self):
+        source = (SOURCE / "ProjectConstructorProbe.cs").read_text()
+        self.assertTrue("index,ProductDependencyLoader.ExplicitImport)" in source, "Explicit loader lacks typed origin")
+        self.assertTrue("i,ProductDependencyLoader.AssemblyResolve)" in source, "Callback loader lacks typed origin")
+        self.assertNotIn("string loaderOrigin", source)
 
     def test_loader_denial_is_after_profile_validation_and_before_assembly_load(self):
         source = (SOURCE / "ProjectConstructorProbe.cs").read_text()
@@ -73,10 +132,12 @@ public static class Proof {
         start = source.index("    static Assembly ResolveProductDependency(")
         end = source.index("    static Assembly ResolveProductLoggingLegacy(", start)
         body = source[start:end]
-        self.assertLess(body.index('"PRODUCT_IMPORT_DEPENDENCY_EXACT_PROFILE"'), body.index("ProductRuntimeDependencyNegative.BeforeLoad("))
-        self.assertLess(body.index("ProductRuntimeDependencyNegative.BeforeLoad("), body.index("Assembly.LoadFrom("))
+        self.assertLess(body.index('"PRODUCT_IMPORT_DEPENDENCY_EXACT_PROFILE"'), body.index("ProductDependencyAttribution.BeforeLoad("))
+        self.assertLess(body.index("ProductDependencyAttribution.BeforeLoad("), body.index("Assembly.LoadFrom("))
         self.assertIn("rejected=true;", body)
-        self.assertIn("loader=EXPLICIT_IMPORT_LOADER assembly-load=NOT_RUN ui=NOT_STARTED", body)
+        self.assertIn("delegate{rejected=true;},Record", body)
+        self.assertEqual(source.count("return ResolveProductDependency("), 2)
+        self.assertIn("ProductDependencyLoader origin)", body)
         construction = source.index("sdkProductImport=new OriginalProductImportProbe(")
         guard = source.index('ProbeFiles.Require(!runtimeDependencyNegative,"PRODUCT_RUNTIME_DEPENDENCY_NEGATIVE_NOT_REACHED")', construction)
         self.assertLess(guard, source.index('Record("DCA_UI_BEGIN', construction))
