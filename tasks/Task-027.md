@@ -1969,3 +1969,95 @@ python3 -IB "$O/check.py" before
 | Receipt and file list | `87aff816614562242213ce5d89acd9f3e351c0d548895f7c1e64538cd71de0cb` |
 | File comparison | `a3898fcfaecc1cb9adc03ff96bad59f95ff5393fcbf4c07403c6080fb1c4aad5` |
 | Installed pair before activation and updater | `012465963f0ba668e7479ed4d3d723ec9fef1295756cad416273e8f9e5d50132` |
+
+### Activate the reviewed host · 2026-12-30
+
+The owner separately authorized one activation and confirmed macOS
+authentication in Terminal. The reviewed private command started at
+21:00:41 UTC. The installed Task-217 updater ran once with
+`--activate-reviewed-host`, its pinned SHA-256 and CDHash. At 21:04:36
+UTC the receipt reported a synchronized exchange and retention of the
+original. Exit 0, empty stderr. The final preflight matched the earlier
+ordinary inspection. The command and a separate `python3 -IB "$O/check.py" after`
+run agreed on all three installed identities.
+
+| Installed name | SHA-256 after activation |
+|---|---|
+| replacement | `c9502bac5d320edcfcb98d346c555c74b5a019ddf6107160d044b7af3432dbe4` |
+| replacement-next | `d0a1b5eb0352863bbd871fdba5f16cc942633bda8ac5f09f271b254c517923c3` |
+| replacement-update | `f1e26643b4bd674242e86e04f73179ad3e7e98bd5cc8ebdcb1d20fabda734780` |
+
+| Private artifact | SHA-256 |
+|---|---|
+| Terminal command | `20b84668820cda16280a6d46fd533b0dde6e528be49e50768492edc85067e871` |
+| Activation receipt | `fa8645639edf9f41ae44d4e4bd681d2aaf27558f3f6ae16446a476db286758ee` |
+| Both after comparisons | `1fc1e8d4650f501017b4463a3a9003ec75c670c6ae3a865e93887863a77eef0d` |
+
+Restoration was NOT RUN and requires its own operator decision. This
+step started no service, browser, device session or authorization.
+
+### Fresh placement and local connection after activation · 2026-12-30
+
+**PASS, local only.** The owner separately approved six fresh files,
+protected placement, validation and one connection check. The new
+operator file driver uses the Task-216 inventory and host pins and
+keeps the target, scope and original 45-minute lifetime. A new operation
+was selected. The 54-step preview and all six files passed ordinary
+inspection. The selection expires at 21:51:14 UTC. The earlier
+`replacement-failed` and `replacement-checked` directories remained
+in place. The original historical input passed only its offline controls.
+
+The owner completed both admin prompts for publication and verification.
+Both installed commands exited zero with empty stderr and exact receipts.
+The first invocation of the ordinary client wrapper refused a missing
+terminal before creating its waiting marker or starting the client.
+The terminal invocation and the third admin confirmation produced one
+connection exchange. Both processes exited zero with empty stderr.
+The two original records were byte-identical and independently matched
+the proposal. Two read-only comparisons and the installed archive
+helper agreed. The role check initially rejected a missing mode before
+running with the explicit `--roles-only` option.
+
+The owner separately approved preservation of the closed socket and
+confirmed the admin prompt. The helper exited zero with empty stderr
+and returned `archived=true` with both original digests. The ordinary
+account compared the parent and socket device and inode numbers and
+recomputed the receipt with the original socket change time. The new
+change time fell in the preservation interval. The working socket
+name was absent. This check cannot establish continuous inactivity.
+
+In the private Task-027 evidence directory the following checks used
+the same platform and fixtures as the longer review preview. The dated
+checks require their original phase and cannot be replayed after rename.
+The first two command groups are local controls. The remaining commands
+describe the observed sequence and grant no authority to repeat it.
+
+```sh
+T=diagnostic-draft-027
+python3 -IB "$T/check_roles216.py" --roles-only
+python3 -IB "$T/draft_pair216.py" --self-test
+python3 -IB "$T/reconcile_pair216.py" --self-test
+python3 -IB "$T/compare_preserved216.py" --self-test
+python3 -IB prepare_operator_review216.py --prepare-operator-files
+python3 -IB "$T/draft_pair216.py" --draft-after-preservation
+# After approved placement, host check and the single local exchange
+python3 -IB "$T/reconcile_pair216.py" --compare-completed-records
+# After the installed --check-diagnostic, then separately after preservation
+python3 -IB "$T/compare_preserved216.py" --compare-before
+python3 -IB "$T/compare_preserved216.py" --compare-after
+```
+
+| Private artifact | SHA-256 |
+|---|---|
+| Preparation driver | `656e77aa3bc60f30a40fb94a463b18c2a7dad7cbb84761fd6255df19f0585bd0` |
+| Preparation log | `da8d0614ef57f4d94225adcfaa30a77ff4466ea05bf81904e4578f74d0940799` |
+| Placement command | `ad6949155d35c7fc32957abfac7bc11f5d6c1393e4921d88e5656256579d8825` |
+| Operator wrapper | `a984c4b1342ea5047ea5aaec70c85fbf164781dd931a3eaac499c88c40f0a10a` |
+| Service command | `b45357a268ad8de7efbc7f74d66582e115844e7bd7f3e69b0e6ae4eb98441191` |
+| Each connection result | `8497e50f1b86b2e1a2a4b8b61cf266fa171a8b05a0a947bb10aa0b40d2db09b6` |
+| Independent comparison | `1354c1aa5297532ab584a8ab8b1f862e907b1acc3bfb3cc4bbda15ebb635cd9f` |
+| Archive command | `64bf6f5e23fb9c5d865354c4ea36ca07b4f6bb7bc3954afcfd2f5b320d7c4024` |
+| Archive receipt | `45dcb387f2af7d95f37b829ec01f100172a74fe1b88c001d3a50f2a2fa7c9a7e` |
+
+Passkey, device access, programming and physical verification were
+NOT RUN in these steps. This is not a physical acceptance result.
