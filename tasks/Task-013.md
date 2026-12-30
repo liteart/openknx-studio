@@ -1025,3 +1025,33 @@ controlled startup failure. Neither selected an availability request.
 Task-013 remains Blocked on the actual Windows observation, original
 route, isolation and matching traffic evidence. No guest transfer,
 hardware call or new event-store access occurred in this increment.
+
+### Exercise the pending Windows report comparison · 2026-12-30
+
+On macOS arm64 at editor `ae56747`, the private Task-013 frame controls
+passed but never invoked the build report parser. Passing a synthetic
+report to the pinned `disabled-route-11/compare.py` reproduced a
+`TypeError` in `unique`. The source and artifact groupings passed a
+generator to a duplicate check that requires a length. The private
+`compare_v2.py` materializes the already bounded 10 or 18 pairs before
+checking uniqueness. Use that version for the pending comparison.
+The six staged guest files and the previous evidence are unchanged.
+
+From the private guest evidence root, run
+`python3 -IB disabled-route-11/check_report_v2.py`. The test derives a
+synthetic 52-line frame from the previous 47 lines and the expected WPF
+records. It uses the original build report with current source hashes
+and historical output identities to test parsing only. No synthetic
+frame or build report is saved as a guest result.
+
+PASS for the positive pair, the eight previous frame controls and 49
+additional refusals covering 30 missing WPF lines, five changed frame
+fields, ten changed source hashes, a mismatched project hash and three
+duplicate keys (source, artifact and JSON). Windows execution of
+`caseproof11`, the original connection request and traffic observation
+remain NOT RUN for this increment. AC-001 and AC-002 remain open.
+
+| Private file under `disabled-route-11` | SHA-256 |
+|---|---|
+| `compare_v2.py` | `aee7d0561173921fb72e7e82420d7c19a71b0149610b77b0a7b22390f32cfc63` |
+| `check_report_v2.py` | `749acfe6e84726a6941ea620579d2ea9da4d65958c5610e9db2548665cc36022` |
