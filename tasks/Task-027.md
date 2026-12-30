@@ -134,10 +134,10 @@ by the backend or dispatched.
    The corrected Task-196 server and Task-192 client produced matching
    results. The Task-199 helper archived the closed socket. The second
    file set expired at 10:38:21 UTC without a live session. The four
-   inputs, execution directory and archived socket remain in the
-   protected store. Reconcile and preserve them before another
-   placement. Do not replace the earlier failure archive, reuse
-   either selection or use the property service and spent assertion.
+   inputs, execution directory and archived socket were
+   [preserved together](#expired-checked-selection-preserved--2026-12-30).
+   Keep both archives. Do not reuse either selection or use the
+   property service and spent assertion.
 2. Establish sufficient review time for a person before generating
    another plan. The [HTTP rehearsal](Task-212.md) left at most 9.467
    seconds after the historical read and required reserves. The
@@ -1849,8 +1849,7 @@ seconds through input. The focused HTTP test displayed a cutoff
 88.227 seconds after the simulated read and declined input with
 29.999 seconds left at the terminal. The installed Task-197 generation
 still applies its original limit. Qualify the new host and matching
-client before considering another review. The expired selection still
-requires preservation. No operator or device action occurred.
+client before considering another review. The expired selection required preservation before reuse of the working names. No operator or device action occurred.
 
 ### Foreground build with longer review · 2026-12-30
 
@@ -1899,3 +1898,36 @@ No new installation, operator timing or physical result follows.
 | Preparation driver | `939bd147794e20f2f61903e893b3494768413f62162e52dab4d5a08f6ab35c17` |
 | Preview driver | `d3a6729423bcdfb37200695e04d2fdddcc7788769935bf0d4bfb8d43f3db3d2e` |
 | Preview result | `d790f9fb5d61feeea792b483807a2dc4eb0f5966df842f4c3824a34bba0a54e9` |
+
+### Expired checked selection preserved · 2026-12-30
+
+The owner authorized one preservation and confirmed the Terminal
+prompt. The installed Task-215 helper returned zero with empty stderr.
+The complete seven-line receipt matched the four digests from the
+ordinary check and reported `archived=true`, `diagnostic=checked` and
+`authorization=false`. The independent reconstruction and ordinary
+comparison agreed on the previously recorded pair
+`79d31f1a0f4ce2d1fa40f329828d45cffbb1aeabadbca533ed24b25bbe56d534`.
+
+The new offline build had changed the Cargo output at the old verifier
+path. A private copy of the original Task-213 binary from the retained
+build artifacts matched SHA-256
+`cb8ec7966988f88ff7f1c2b61086844c5701bcc5e17ad1f138c1cc11b1e0b35f`.
+Only the verifier location in the pinned check and invocation changed.
+The private `checked-preservation-027/preserve-pinned.command` followed
+the [one-use procedure](../docs/POC-C-DOWNLOAD-PLAN.md#preserve-the-expired-successful-diagnostic-and-unused-selection).
+Do not repeat this operation.
+
+Both archive names were root-owned directories with mode 0700.
+The ordinary metadata check found no execution directory, staging
+directory, diagnostic socket, service socket or activation marker at
+the working names. It did not inspect the protected archive contents.
+No programming or real device contact occurred. The retired selection
+cannot be used again. A new placement needs separate authorization.
+
+| Private record | SHA-256 |
+|---|---|
+| Terminal command | `9a038a84b6cd9a3cedd93a0605106398de497f6780c14f6b19c43ec892229a57` |
+| Independent reconstruction | `4ad022ef26e9c886024a8efa151f0e122808a382158e8c7e9ff1220c5e206bf4` |
+| Ordinary comparison | `638dd180a67b1b8077fe1af6cc70ff7e81821ddd65b9bcb38b59211dbd4b9981` |
+| Preservation receipt | `cd6e233f4ce5efaf355760bd43187aa7ef6f983555f0bcf41ee12a379f6256d3` |
