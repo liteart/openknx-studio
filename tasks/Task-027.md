@@ -1554,3 +1554,52 @@ A real comparison still requires a new pair, independent observation of
 both command exits and the installed `--check-diagnostic` result.
 Test data never create a successful receipt or qualify a socket for
 preservation. The recovery package and both hardware tests remain pending.
+
+### Retain the original socket time across preservation · 2026-12-30
+
+The [archive procedure](../docs/POC-C-DOWNLOAD-PLAN.md#preserve-a-closed-diagnostic-endpoint)
+uses the socket change time **before** the rename in both diagnostic
+digests. Reviewed the helper sources from
+`40297edbe338e6837f75ead30c9681aa008153ad` and
+`34835b01ae5b366270a117f2998e7b667393df09` at editor
+`60c702a64c9553badbcd2440c020f3d4cedd40b1`. Both procedures probe
+inactivity at the original and archived names. This is distinct from
+the unprivileged comparison, which makes no connection.
+
+On macOS 27.2.1 arm64 with Python 3.14.6, the private comparison
+matched two synthetic receipts with the same diagnostic and proposal.
+Review found that an unrelated later metadata change could fit the
+first comparison. The revised check requires ordered results and
+places any changed socket time within the preservation interval.
+Five controls passed and 65 invalid combinations failed. Without a
+real result directory both comparison modes exited 2 without output.
+
+A separate temporary Unix socket test used real file times and inode
+numbers with synthetic account and path bindings and fixture receipts.
+The sandbox refused the initial bind. The approved local run created
+a socket in a private temporary directory and closed it without listening.
+The rename kept its device and inode numbers and increased its change
+time by 4,825,182 ns. The two observations agreed using the saved time.
+Changing the mode after the recorded exit and restoring it to 0600
+then failed the comparison despite unchanged reports and inode.
+
+From the private `diagnostic-draft-027` directory, the commands were
+
+```sh
+ruff check compare_preserved_b.py
+python3 -IB compare_preserved_b.py --self-test
+python3 -IB compare_preserved_b.py --compare-before
+python3 -IB compare_preserved_b.py --compare-after
+python3 -IB verify_temporary_rename.py --local-fixture
+```
+
+| Private source or result | SHA-256 |
+|---|---|
+| `compare_preserved_b.py` | `56991c9bc90c88795ca7566aecc4edce1c4568f7377c67fde3ad5300aae25c59` |
+| `preserved-b.log` | `df6fb9f331026dd9768ca332085c253892d469d1bc48d60744138cba931c485c` |
+| `verify_temporary_rename.py` | `b3e6535b54e500c45642574ba292df74c1e669c9e1ea8a2782dbe2435b5ede03` |
+| `temporary-rename-outside.log` | `48e9979fb3f1f4099e5fc4c5c6f1f5ec7f8d207f0c94165e86b2a59eed4bfc3a` |
+
+The comparison cannot authenticate exits, prove continuous inactivity
+or grant authorization. Actual preservation, a fresh connection check
+and device tests remain pending. No installed command ran in this test.

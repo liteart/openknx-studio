@@ -1069,17 +1069,31 @@ an empty execution directory. Check the fixed images, deadline, store,
 evidence and absence of the foreground process. Require one single-link
 mode 0600 socket with the exact operator write ACL.
 
-This step attempts a bounded **local Unix socket connection** and
-sends no request bytes. Only a connection refusal qualifies. An
-unexpected successful connection can consume a listener and requires
-investigation. The command renames `replacement.sock` to
-`replacement-diagnostic.sock` without replacement, syncs the parent,
-and checks the same inode, ACL, inactivity and absence of the old
-name. It leaves `operator.sock` unchanged. Only a confirmed result
-prints `archived=true`. Check both returned digests against the retained
-values. Preservation provides no evidence of a device effect. On any
-failure or lost result, keep the files, stop and reconcile the state.
-Never delete, retry or automatically launch a service.
+The [archive helper](../experiments/task166-download-review/archive_socket.rs)
+attempts a **local Unix socket connection** before the rename and
+another at the archived name after syncing the parent. Each probe has
+a one-second timeout and sends no request bytes. Both must return
+`ECONNREFUSED`. An unexpected successful connection can consume a
+listener and requires investigation. The command renames
+`replacement.sock` to `replacement-diagnostic.sock` without replacement.
+It checks the same inode, ACL and absence of the old name. It leaves
+`operator.sock` unchanged.
+
+Retain the socket change time from **before** the rename alongside
+the directory and socket device and inode numbers. The diagnostic
+digest in both receipts uses that original time. A rename can change
+it. For an independent comparison, match both identities again and
+recompute the digest with the saved time and the original two files.
+If the time changed, check that it falls between the observed start
+of preservation and the output of its receipt. A later change cannot
+be attributed to the rename. Even a matching interval cannot prove
+uninterrupted inactivity.
+
+Only a confirmed result prints `archived=true`. Check both returned
+digests against the retained values. Preservation provides no evidence
+of a device effect. On any failure or lost result, keep the files,
+stop and reconcile the state. Never delete, retry or automatically
+launch a service.
 
 Run `python3 -B "$PROOF/verify.py" --archive-only` with the
 [offline test inputs](#reproduce-with-the-historical-writer). This
@@ -1230,9 +1244,12 @@ directory to `replacement-execution.staging`. This prevents another
 placement while the original four files and socket move into it,
 each under its original name. Each step checks identities, contents
 and permissions and syncs both directories. Only the complete set
-can move to the unused name `replacement-failed`. Recheck the
-archived socket for inactivity, the process observation and all
-remaining inputs. These checks cannot establish past inactivity.
+can move to the unused name `replacement-failed`. After the last sync,
+the [helper](../experiments/task166-download-review/failed_store.rs)
+makes a second local connection attempt at the archived name. Both
+probes have a one-second timeout, send no request bytes and require
+`ECONNREFUSED`. Recheck the process observation and all remaining
+inputs. These checks cannot establish past inactivity.
 
 Require exit 0 and the following output, comparing all three digests.
 
