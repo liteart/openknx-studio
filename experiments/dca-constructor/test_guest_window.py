@@ -208,6 +208,28 @@ class GuestWindowTests(unittest.TestCase):
             self.assertNotIn("guest_controls", legacy)
             self.assertEqual(set(legacy["receipt_sha256"]), set(audit.FILES))
 
+    def test_fresh_negative_helper_requires_its_exact_run_and_case(self):
+        retry_helper = "1dbf06be6655e0c833a79a93a944426748cd0853ad7aced83fb3ffcf39f1e7f5"
+        denial = example("cvnext")
+        retry = mutate(denial, "selection", ["helper"], retry_helper)
+        with self.assertRaises(audit.Invalid):
+            audit.compare(retry, RUN, "cvnext", window=True)
+        with mock.patch.object(audit, "CVNEXT_RETRY_RUN_SHA256", audit.digest(RUN.encode())):
+            result = audit.compare(retry, RUN, "cvnext", window=True)
+            self.assertFalse(result["runtime_authorized"])
+            self.assertEqual(result["guest_controls"], "LOCAL_RECORDS_ONLY")
+            alternate = mutate(retry, "selection", ["helper"], "3" * 64)
+            for bad in (denial, alternate):
+                with self.assertRaises(audit.Invalid):
+                    audit.compare(bad, RUN, "cvnext", window=True)
+            ui = example("edit")
+            for bad in (ui, mutate(ui, "selection", ["helper"], retry_helper)):
+                with self.assertRaises(audit.Invalid):
+                    audit.compare(bad, RUN, "edit", window=True)
+            with self.assertRaisesRegex(audit.Invalid, "negative_window"):
+                audit.compare(retry | {"wfp": b"{}"}, RUN, "cvnext", window=True, wfp=True)
+        audit.compare(denial, RUN, "cvnext", window=True)
+
     def test_no_implicit_fallback_or_partial_receipts(self):
         data = example("edit")
         for key in data:

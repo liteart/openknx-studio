@@ -49,6 +49,10 @@ WINDOW_PINS = {
     "observer": "bd80ca46a83ffd211ac3554c079a3d0d7e21ae0c3a0c10a9d86f77bd87692ff3",
     "helper": "5633ef4da78a7f7a0951e6575d92d36e3757c836d13656a4e28ec7172fef2f33",
 }
+# The second, denial-only stage has a separate identifier and immutable policy helper.
+# Choose the profile from the independently supplied run, never from selection.json.
+CVNEXT_RETRY_RUN_SHA256 = "c9dbe976a3dcc6581085035acc0adcc1df76a5f2b821baa56a6cc3a289d59174"
+CVNEXT_RETRY_HELPER = "1dbf06be6655e0c833a79a93a944426748cd0853ad7aced83fb3ffcf39f1e7f5"
 # The image selectors and idle response were measured separately on the same build.
 WFP_FILE = ("wfp.json", 180224)
 WFP_COLLECTOR = "f2202a23846a92eaf8237c7dcc8bf03a3711d52f22fb5c384bc0f5b0b686926e"
@@ -625,7 +629,7 @@ def policy_events(data, common, network, profiles, directions, prefix, session):
     return times, worker
 
 
-def check_window(data, run_id, case, before, after, start, finish, deadline, child):
+def check_window(data, run_id, case, before, after, start, finish, deadline, child, *, wfp):
     """Compare two local reporters. Neither establishes the external link or traffic."""
     for observation_data in (before, after):
         require(
@@ -660,10 +664,15 @@ def check_window(data, run_id, case, before, after, start, finish, deadline, chi
         operational="Down",
     )
     session = number(selected.pop("session", None), 1)
+    pins = WINDOW_PINS
+    if digest(run_id.encode("ascii")) == CVNEXT_RETRY_RUN_SHA256:
+        # The event collector is tied to the original stage. No cross-stage joins.
+        require(case == "cvnext" and not wfp, "negative_window")
+        pins = pins | {"helper": CVNEXT_RETRY_HELPER}
     exact(
         selected,
         **common,
-        **WINDOW_PINS,
+        **pins,
         binding="CONSOLE_DEV_NONADMIN",
         bus="DENIED",
         hardware="NOT_RUN",
@@ -853,7 +862,7 @@ def compare(data, run_id, case, *, window=False, wfp=False):
     }
     if window:
         started, recorded = check_window(
-            data, run_id, case, before, after, start, finish, deadline, child
+            data, run_id, case, before, after, start, finish, deadline, child, wfp=wfp
         )
         result.update(guest_controls="LOCAL_RECORDS_ONLY", traffic_observation="NOT_ESTABLISHED")
         if wfp:

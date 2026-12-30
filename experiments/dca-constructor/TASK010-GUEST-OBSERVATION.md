@@ -197,8 +197,14 @@ two polling intervals and missing final coverage require investigation.
 The worker's own process and link checks are separate.
 
 Collect the observer and helper source hashes, build report, reference
-manifest and the elevated event file independently. The expected
-digests are in `WINDOW_PINS`. A different build or provisioning set
+manifest and the elevated event file independently. The initial
+digests are in `WINDOW_PINS`. For the separately prepared denial attempt
+the SHA-256 of the supplied ASCII run ID must match
+`CVNEXT_RETRY_RUN_SHA256`. Only that ID selects `CVNEXT_RETRY_HELPER`
+for the policy helper. All other pins stand. This profile requires
+`cvnext` and rejects `--wfp` because that collector belongs to the
+initial stage. Never combine files across attempts or infer the run ID
+from the guest's own selection. A different build or provisioning set
 requires its own comparison. Do not edit receipts to match a profile.
 Exit 2 is inconclusive. Never fall back to the four-file result to
 qualify a missing control record.
