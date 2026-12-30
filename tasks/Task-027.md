@@ -84,6 +84,7 @@ Prove the end-to-end KNXPROD-to-device chain on the approved reference device, w
 - [Task-209](Task-209.md) checks the expired failure evidence under the operator account.
 - [Task-210](Task-210.md) preserves this exact failed attempt after independent admission.
 - [Task-211](Task-211.md) provides the local package for that separate recovery command.
+- [Task-212](Task-212.md) measures the shared operator deadline over local HTTP in simulation.
 
 **Required phase gate:** None; execute only satisfied prerequisites and approved lab actions.
 
@@ -125,21 +126,22 @@ reproduced the earlier baseline in 12.533 seconds. The operator has
 authorized the selected target. No replacement has been approved
 by the backend or dispatched.
 
-1. Qualify the [foreground host](Task-196.md) and the operator tools
-   identified by [Task-197](Task-197.md). The [Task-177](Task-177.md)
-   helper remains diagnostic. The [owner installation and static checks](#owner-installation-and-static-checks--2026-12-29)
-   passed. The first placement and protected host check succeeded.
-   The client used the wrong executable and the connection failed.
-   The owner must install the [recovery helper](Task-211.md) before
-   [preserving the expired selection and endpoint](Task-210.md).
-   Confirm preservation before a fresh placement and another check
-   across accounts. The property service and spent assertion cannot
-   be reused.
-2. Confirm actual device access and acceptable session timing. Refresh
-   the direct route, identity and differing starting image under one
-   lease. Check the recovery plan and obtain a new human passkey
-   assertion bound to the exact replacement. A blank ETS key field
-   and the loopback timing limits cannot establish device admission.
+1. The [first failed attempt was preserved](#recovery-and-corrected-connection--2026-12-30).
+   The corrected Task-196 server and Task-192 client produced matching
+   results. The Task-199 helper archived the closed socket. The second
+   file set expired at 10:38:21 UTC without a live session. The four
+   inputs, execution directory and archived socket remain in the
+   protected store. Reconcile and preserve them before another
+   placement. Do not replace the earlier failure archive, reuse
+   either selection or use the property service and spent assertion.
+2. Establish sufficient review time for a person before generating
+   another plan. The [HTTP rehearsal](Task-212.md) left at most 9.467
+   seconds after the historical read and required reserves. The
+   [access comparison](#unconfigured-project-access-and-review-time--2026-12-30)
+   covers only a request for free rights. The device must grant the
+   required level. Recheck the recovery plan, then refresh the direct
+   route, identity and different starting image under one lease.
+   A new personal passkey assertion must name that exact replacement.
 3. After an authorized download and confirmed writer retirement,
    use the [qualified reader](#offline-qualification-of-the-after-reader-and-observer--2026-12-30)
    for [independent image readback](../docs/POC-C-DOWNLOAD-PLAN.md#independent-image-readback).
@@ -1603,3 +1605,161 @@ python3 -IB verify_temporary_rename.py --local-fixture
 The comparison cannot authenticate exits, prove continuous inactivity
 or grant authorization. Actual preservation, a fresh connection check
 and device tests remain pending. No installed command ran in this test.
+
+### Recovery and corrected connection · 2026-12-30
+
+The following are historical results at editor
+`346e1592d71f8005a1696b6b48e08ff5a18919b2` on macOS 27.2.1 arm64.
+The operator authorized the installation, the failed-attempt archive,
+the new comparison and preservation of the closed socket separately.
+None authorized a device session. The [Task-211 package](Task-211.md)
+had SHA-256 `38e1ef86a167c58225dd4e89b50c105c4d9a1b4d6b1c2b78fe7d1b1229981bbe`.
+The owner installed it. Its receipt records 09:49:38 UTC. The new
+helper and three unchanged installed programs passed the file,
+permission and identity checks. The retained inventory SHA-256 was
+`ba32c60e8abcda2f798cebbda1b121dc340a2d1e50da0eb32bc5b3d03712fd16`.
+
+The [failed-attempt helper](Task-210.md) at
+`34835b01ae5b366270a117f2998e7b667393df09` completed at 09:52:04 UTC.
+The output reported a failed diagnostic, archive success and no
+authorization. The six former names were absent immediately afterwards.
+The protected `replacement-failed` directory existed with the expected
+ownership. The property metadata checks agreed. This action did not
+convert either failed connection into a success.
+
+The new six-file review used the recorded Before, 54 steps and
+09:53:21–10:38:21 UTC validity. It passed local verification. The
+publication and protected check used two administrator prompts. The
+server needed a third prompt, clarified before start. A cancelled
+operator tool dispatch left no client start marker. The subsequent
+single invocation used the correct ordinary-account image. The two
+processes exited, both independent records agreed byte for byte,
+and each contained the same correlation, proposal and zero exit.
+The results below all had exit 0 and empty stderr.
+
+| UTC | Command and role |
+|---|---|
+| 09:54:37 | Task-198 administrator `--publish-review-files` |
+| 09:54:43 | Task-196 administrator `--check-replacement` |
+| 09:55:27 | Task-196 administrator `--serve-connection-check` |
+| 09:55:27 | Task-192 operator `--check-operator-connection` |
+| 09:56:20 | Task-199 operator `--check-diagnostic` |
+| 09:59:16 | Task-199 administrator `--preserve-diagnostic` |
+
+The [preservation helper](Task-199.md) at
+`40297edbe338e6837f75ead30c9681aa008153ad` checked refusal at both
+names and retained the socket inode as `replacement-diagnostic.sock`.
+The private comparison used the original change time to reconstruct
+the pair and checked that the later change fell inside the rename
+interval. The same private comparison passed again after expiry at
+`51394b63db1b95fafcc979d38bece1d716f31d0b`. The comparison itself cannot attest the command exits or
+exclude later access.
+
+The exact private administration wrappers were `preserve.command`,
+`01-place.command`, `02-server.command` and `archive-pair.command`.
+They are spent. See the
+[failed attempt](../docs/POC-C-DOWNLOAD-PLAN.md#preserve-the-expired-failed-connection-attempt),
+[operator comparison](../docs/POC-C-DOWNLOAD-PLAN.md#checking-the-operator-connection-without-a-device-read)
+and [preservation](../docs/POC-C-DOWNLOAD-PLAN.md#preserve-a-closed-diagnostic-endpoint)
+for the exact parameter order and account boundaries. The following
+commands describe the separate operator steps in their original order.
+The comparison scripts are private. The client and inspection used the
+original operator directory.
+
+```sh
+python3 -IB "$NEXT/operator.py" --one-operator-check
+python3 -IB "$REDO/reconcile_pair_e.py" --compare-completed-records
+"$TOOLS/org.openknxstudio.replacement-archive" --check-diagnostic "$FILES_SHA256"
+python3 -IB "$REDO/compare_preserved_b.py" --compare-before
+python3 -IB "$REDO/compare_preserved_b.py" --compare-after
+```
+
+| Private input, record or identity | SHA-256 |
+|---|---|
+| `211-installed-a.log` | `ce030fc097ddb2a8a73a14cd744853dec75ef407d05da566df85101d8bc41ef2` |
+| `preserve.command` | `f63a20bf06c227adbc7253a30a506177d4b121928e1be0925dfd1f401031a595` |
+| `archive.stdout` | `f8a40b41613287c2ff7879b28484a808b0ad4d5c8593c957e9300cfef3f37000` |
+| Before and after property metadata | `ab503bee06ac7a0de75f058e6ee877f11264198706ef6594412103e15130fdd0` |
+| `prepare.log` for the new review | `f99ae0e10a297a95e2feaf0eb1ec68099aaf2aef889018f8ade361476e6e3d1a` |
+| Six review files | `a3b0807db4343555923855f4a5d138995a38211a0587eb5edece7103534d91ba` |
+| Expired proposal | `62e2ab4af680e3ddc2c150da95b90a09cf8ad20cd98b279aa0a89af62a8d92dc` |
+| `01-place.command` | `a2a9011d6555ee8db47abb9cb92cebcd8b1fb2f42b7af1ed224f867db46d7949` |
+| `02-server.command` | `ce67031c7469d0e1e2222c06450b4be3e59bc9131eb8f393e2a7bf5f55c4f646` |
+| `publication.stdout` | `9232d32f341fe9e5514fb0dfcc9163fa2d5d273ac28bfa07027a58fc93fea330` |
+| `host-check.stdout` | `07a4a052565ff1e345cbbd440758474399e57132dbb237ed35a52aad08ced0ee` |
+| Host and operator records separately | `6835145a3e4375e0927e3d8cdf361d292fd3a8f0b2e68987d5f7259aca57094d` |
+| `reconciled.log` | `5c9c66ee8f74152ea60db8ef20c513577f4f116a675279635c9758a5e53119b2` |
+| `inspect.stdout` | `f7f804bc2a857dbe75b89a78b621d23fc11c5c6a048e908fe1f2668cd9e83c7f` |
+| `before.log` | `b1e4c1dea3cc2de6ee4dd89ee1453f225a26971214db6b8722a96e01fc3aedf3` |
+| Original diagnostic digest | `0d9ffc4cebfcdaa576b5baefb6a321971c09cf56d1e4cf22c373a75ff0f2ccac` |
+| `archive-pair.command` | `e0377d6e7ef14f3f9eb19d2960153dc27dbbf26c5591aadf39a4de2f85fc7d67` |
+| `preserve.stdout` | `d42f255dc41e6ab2da21356f64441635fe513ab4e474bc6cd75ffaabaf47d996` |
+
+The local comparison and socket preservation passed. The diagnostic
+never issued a live approval or contacted a device. The unused file
+set expired with its execution directory and archived socket still
+present. It is ineligible for execution or republication. No recovery
+of the physical device was required by this check.
+
+### Unconfigured project access and review time · 2026-12-30
+
+The owner reports successful ETS programming without a configured
+BCU key. The observed empty project field and the
+[KNX Association explanation](https://support.knx.org/hc/en-us/articles/360022130119-BCU-Key-Detailed)
+are project evidence. The target's current access level remains
+unobserved. The export password has no role in device authorization.
+
+The local KNX Standard 3.0.0 copies below distinguish the designation
+for freely available rights from a configured device credential.
+The management procedure describes an explicit request for the free
+level with the public value `FFFFFFFFh`. This is the first request in
+the documented procedure. The procedure can include further exchanges
+when a configured credential exists. The selected plan permits one
+exchange only. For mask 0705h the device must actually return level
+zero for this plan. No fallback, key search or additional attempt is
+permitted. This check assigns no rights and changes no input handling.
+
+| Source and location | Private PDF SHA-256 |
+|---|---|
+| Management Procedures v02.01.02 AS, §3.5.2 pp. 75–76 | `a59e8ad58a4a0a0b0b755d5be255fbf03268afc1dbf684792da035a168ff92fe` |
+| Application Layer v02.01.01 AS, §3.5.7 pp. 127–128 | `34047bffc9d1ebc13778da6bf3b0b3f15e71625fa64940f7856d535b50c3fa5d` |
+| Profiles v02.01.01, §4.2 p. 37, mask 0705h and note 10 | `39d1258c1d9177178ad6e7f597adef8c9e0696c112ade54ad27d604adf1d8d14` |
+
+On macOS 27.2.1 arm64 a local PDFKit reader compared the full texts
+with the earlier extracts and rendered pages 76, 128 and 37. A
+private Rust check generated only that public request using the
+typed `AuthorizeRequest` API. It read only a response as input.
+Both [Task-158](Task-158.md) ETS loopback requests matched the generated
+bytes. Both simulated responses reported level zero. Four negative
+controls per recording refused empty, truncated, extended and
+different-level replies. The initial `dpt`-only build lacked that
+experimental API. The corrected offline build used Rust 1.99.1,
+Python 3.14.6 and the clean fork at
+`a494c9e1d3c4fcf6ca27aa04cdf2f898380061f0`. Secure was disabled.
+The comparison was repeated at editor
+`2081b90c568b207fbe56caaa11e8322307263b0c` with identical output.
+
+```sh
+cd "$PLAN_BUILD/access-027"
+export CARGO_TARGET_DIR="$PLAN_BUILD/fork"
+cargo build --locked --offline --lib --manifest-path "$PLAN_FORK/Cargo.toml" --no-default-features --features dpt,experimental-management-writes
+rustc --edition 2024 free_reference.rs --extern knust="$CARGO_TARGET_DIR/debug/libknust.rlib" -L dependency="$CARGO_TARGET_DIR/debug/deps" -o free_reference
+python3 -IB check_free.py --loopback-records-only
+```
+
+| Private input or result | SHA-256 |
+|---|---|
+| PDFKit reader | `c5a1a4df0c594ac4a5088c7bc2d141ec22ddba65731104c4c4c972bae8ced683` |
+| `free_reference.rs` | `7787f31372e36fe62d749b6f3ab5ee1369975437997c7b70d254b8412cdb975a` |
+| `check_free.py` | `ec33436afd6bcb0ac7a35065fefa2fb06daeedf4c265208e617f62857b33ad53` |
+| `loopback.log` | `6608e127e2ccac44c3d83a5063e5a84f220aa2933e05f20be7c8548344068e38` |
+
+[Task-212](Task-212.md#method-and-measurements) used the previous
+12.533-second Before, a two-second delivery reserve and a 96-second
+dispatch reserve. A 120-second session leaves at most 9.467 seconds
+for live inspection, a personal passkey and terminal input combined.
+Only 8.241 seconds remained at the simulated input refusal after the
+software assertion. No human timing was qualified. The passive
+preview was viewed without starting the live review. No device
+session, passkey or terminal input was attempted. TEST-001 and
+TEST-002 remain NOT RUN.
