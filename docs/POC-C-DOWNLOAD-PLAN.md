@@ -1929,6 +1929,24 @@ The local peer accepted a synthetic assertion, then refused a late
 terminal response before dispatch. A confirmed receipt alone cannot
 establish execution or qualify the time available to a human operator.
 
+[The HTTP timing test](../tasks/Task-212.md) uses the same budget with
+a disposable capture client and an ephemeral loopback server. It waits
+250 ms before connecting and 350 ms before requesting the page.
+The server must remove its temporary bootstrap before returning the
+challenge. The service sends its receipt over the local socket.
+The HTTP reply and the terminal prompt can then proceed independently.
+The test records both times and waits for its simulated page to accept
+the receipt before declining terminal input. A separate run leaves the
+displayed challenge unanswered through expiry.
+
+For an actual review, time starts before the foreground terminal checks
+and waiting for the client. Review the [inert preview](#preview-the-prepared-device-review)
+before starting the foreground session. The live review still requires
+checking the displayed proposal, effects, recovery, digest and deadline.
+Decline if there is insufficient time. The simulation uses a software
+authenticator and no Safari launch. Its timings cannot establish the
+time a person needs or the duration of device operations.
+
 #### Terminal records and release
 
 The device route uses `device_writer_terminal.v1` and the overriding

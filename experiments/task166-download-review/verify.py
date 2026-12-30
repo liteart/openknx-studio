@@ -346,8 +346,9 @@ def run(connected=False, *, terminal_only=False, device_only=False, after_reader
             with (journal.parent / "tests.rs").open("a") as src:
                 src.write('include!("replacement/writer_handoff_tests.rs");\n')
 
-        def cargo(*args):
-            subprocess.run(["cargo", *args], cwd=broker, check=True, timeout=360)
+        def cargo(*args, capture=False):
+            return subprocess.run(["cargo", *args], cwd=broker, check=True, timeout=360,
+                                  stdout=subprocess.PIPE if capture else None, text=capture)
 
         result = subprocess.run(["cargo", "metadata", "--offline", "--format-version", "1",
                         "--filter-platform", "aarch64-apple-darwin"], cwd=broker,
@@ -429,7 +430,7 @@ def run(connected=False, *, terminal_only=False, device_only=False, after_reader
             cargo("test", "--locked", "--offline", "--lib", "--", "--show-output",
                   "--test-threads=1", "device_before", "device_review", "device_dispatch")
             return
-        cargo("test", "--locked", "--offline", "--lib", "--", "--show-output", "root_passkey::tests::", "assertion_store::tests::",
+        full_filters = ("root_passkey::tests::", "assertion_store::tests::",
               "operator_browser::review_client::capture::",
               "macos_service::connection_check::tests::", "operator_browser::review_client::connection_probe::tests::",
               "root_passkey::replacement::successor::preparation::preview::tests::",
@@ -438,6 +439,10 @@ def run(connected=False, *, terminal_only=False, device_only=False, after_reader
               "root_passkey::replacement::step_journal::connected::sampling_tests::",
               "root_passkey::replacement::step_journal::connected::device_dispatch::tests::",
               "operator_connection::review_channel::device_before::device_review::tests::")
+        if connected:
+            verify_connected.run_full_test_groups(cargo, full_filters)
+        else:
+            cargo("test", "--locked", "--offline", "--lib", "--", "--show-output", *full_filters)
         cargo("test", "--locked", "--offline", "--lib", "operator_browser::review_browser::", "--", "--show-output")
         if connected:
             cargo("test", "--locked", "--offline", "--lib", verify_connected.INPUT_TESTS)

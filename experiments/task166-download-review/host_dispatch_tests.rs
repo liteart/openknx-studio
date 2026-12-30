@@ -98,7 +98,10 @@ fn exercise_host_device_dispatch(case: &str) {
                 );
                 assert!(input_deadline > Instant::now());
                 assert!(!cancelled.load(Ordering::Acquire));
-                assert!(crate::enrollment_store::exclusive_store_lock(parent).is_err());
+                assert_eq!(
+                    crate::enrollment_store::exclusive_store_lock(parent).map(drop),
+                    Err(crate::enrollment_store::StoreError::Busy)
+                );
                 // Input must follow the synchronously filed assertion and initial
                 // header, without any earlier execution intent or device request.
                 let assertion =
@@ -123,7 +126,11 @@ fn exercise_host_device_dispatch(case: &str) {
         page.join().unwrap();
         run
     });
-    assert!(crate::enrollment_store::exclusive_store_lock(&fixture.parent).is_ok());
+    assert_eq!(
+        crate::enrollment_store::exclusive_store_lock(&fixture.parent).map(drop),
+        Ok(()),
+        "immediate store reacquisition after {case}"
+    );
     assert!(UnixStream::connect(directory.join("replacement.sock")).is_err());
     assert_eq!(
         input_calls,

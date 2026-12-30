@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Connected rehearsal only. Real ephemeral HTTP and UnixStream::pair peers,
-//! synthetic ceremony bytes, no installed endpoint, browser or device.
+//! Rehearse HTTP with a software peer or a disposable capture endpoint.
+//! No installed service, real browser, physical authenticator or device.
 use super::*;
 use crate::operator_browser::{json, read_exact, unique_json, write_frame};
 use serde_json::Value;
@@ -85,11 +85,12 @@ fn software_peer(mut stream: UnixStream, view: Value, outcome: Outcome) -> JoinH
     })
 }
 
-struct Fixture {
+pub(crate) struct Fixture {
     address: SocketAddr,
     bootstrap: PathBuf,
+    pub(crate) deadline: Instant,
     browser: JoinHandle<Result<(), Error>>,
-    service: JoinHandle<()>,
+    service: Option<JoinHandle<()>>,
 }
 
 impl Fixture {
@@ -98,9 +99,20 @@ impl Fixture {
         let (client, service) = UnixStream::pair().unwrap();
         let service = software_peer(service, ready(), outcome);
         let (client, ready) = Client::synthetic_until(client, deadline).unwrap();
+        let mut fixture = Self::from_capture(client, ready);
+        fixture.service = Some(service);
+        fixture
+    }
+
+    // Test-only alternative to present(): retain its real serve loop and
+    // bootstrap, using ephemeral IPv4 loopback without opening Safari.
+    pub(crate) fn from_capture(client: Client, ready: Vec<u8>) -> Self {
         let deadline = client.deadline();
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
+        assert!(
+            matches!(address, SocketAddr::V4(value) if *value.ip() == std::net::Ipv4Addr::LOCALHOST && value.port() != 0)
+        );
         let bootstrap = Bootstrap::create(SECRET).unwrap();
         let path = bootstrap.fixture_path();
         assert!(path.is_file());
@@ -110,29 +122,71 @@ impl Fixture {
         Self {
             address,
             bootstrap: path,
+            deadline,
             browser,
-            service,
+            service: None,
         }
     }
 
     fn request(&self, bytes: &[u8]) -> Vec<u8> {
-        let mut stream = TcpStream::connect_timeout(&self.address, Duration::from_secs(1)).unwrap();
+        let remaining = self.deadline.saturating_duration_since(Instant::now());
+        assert!(!remaining.is_zero());
+        let mut stream =
+            TcpStream::connect_timeout(&self.address, remaining.min(Duration::from_secs(1)))
+                .unwrap();
         stream
-            .set_read_timeout(Some(Duration::from_secs(3)))
+            .set_read_timeout(Some(remaining.min(Duration::from_secs(3))))
             .unwrap();
         stream
-            .set_write_timeout(Some(Duration::from_secs(3)))
+            .set_write_timeout(Some(remaining.min(Duration::from_secs(3))))
             .unwrap();
         stream.write_all(bytes).unwrap();
         stream.shutdown(Shutdown::Write).unwrap();
         let mut response = Vec::new();
-        stream.read_to_end(&mut response).unwrap();
+        // Allow the service's maximum body plus its fixed headers.
+        let maximum = super::super::MAX_FRAME + 1024;
+        stream
+            .take((maximum + 1) as u64)
+            .read_to_end(&mut response)
+            .unwrap();
+        assert!(response.len() <= maximum && Instant::now() < self.deadline);
         response
     }
 
-    fn finish(self, expected: Result<(), Error>) {
+    pub(crate) fn bootstrap_exists(&self) -> bool {
+        self.bootstrap.is_file()
+    }
+
+    pub(crate) fn page(&self) {
+        for (path, expected) in [
+            ("/", include_bytes!("review.html").as_slice()),
+            ("/browser.js", include_bytes!("review.js").as_slice()),
+        ] {
+            let response = self.request(
+                format!("GET {path} HTTP/1.1\r\nHost: localhost:15300\r\n\r\n").as_bytes(),
+            );
+            assert!(response_body(&response, 200) == expected);
+        }
+        assert!(self.bootstrap_exists());
+    }
+
+    pub(crate) fn ceremony(&self) -> Vec<u8> {
+        let response = self.request(&command("/ceremony", b"{}"));
+        let body = response_body(&response, 200).to_vec();
+        assert!(!self.bootstrap_exists());
+        body
+    }
+
+    pub(crate) fn submit(&self, submission: &[u8]) -> Vec<u8> {
+        let response = self.request(&command("/finish", submission));
+        response_body(&response, 200).to_vec()
+    }
+
+    pub(crate) fn finish(self, expected: Result<(), Error>) {
         assert_eq!(self.browser.join().unwrap(), expected);
-        self.service.join().unwrap();
+        if let Some(service) = self.service {
+            service.join().unwrap();
+        }
         assert!(!self.bootstrap.exists());
         assert!(!self.bootstrap.parent().unwrap().exists());
         assert!(TcpStream::connect_timeout(&self.address, Duration::from_millis(50)).is_err());

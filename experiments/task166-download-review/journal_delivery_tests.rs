@@ -373,3 +373,263 @@ fn journal_transfer_timing_debits_observed_before_and_refuses_late_input() {
     assert!(crate::enrollment_store::exclusive_store_lock(&fixture.parent).is_ok());
     fixture.unchanged();
 }
+
+fn journal_capture_http_wait(wait: Duration, limit: Instant) -> Duration {
+    let started = Instant::now();
+    let until = started + wait;
+    assert!(until < limit);
+    while Instant::now() < until {
+        std::thread::sleep(
+            until
+                .saturating_duration_since(Instant::now())
+                .min(Duration::from_millis(10)),
+        );
+    }
+    assert!(
+        Instant::now() < limit,
+        "synthetic wait exhausted the review"
+    );
+    started.elapsed()
+}
+
+fn exercise_journal_capture_http(expired: bool) {
+    use crate::{
+        macos_service::{foreground, review_endpoint::Endpoint},
+        operator_browser::{CaptureHttp, Error, review_client::capture},
+        operator_connection::review_channel::Cancellation,
+    };
+    use std::{
+        fs,
+        sync::atomic::Ordering,
+        time::{SystemTime, UNIX_EPOCH},
+    };
+    #[derive(Clone, Copy)]
+    struct Timing {
+        pre_client_wait: Duration,
+        connecting: Instant,
+        ready: Instant,
+        browser_wait: Duration,
+        page: Instant,
+        challenge: Instant,
+        submitted: Option<Instant>,
+        receipt: Option<Instant>,
+        http_deadline: Instant,
+        cutoff: Duration,
+    }
+    const SESSION: Duration = Duration::from_secs(120);
+    const BEFORE: Duration = Duration::from_millis(12_533);
+    const DELIVERY: Duration = Duration::from_secs(2);
+    const DISPATCH: Duration = Duration::from_secs(96);
+    const PRE_CLIENT_WAIT: Duration = Duration::from_millis(250);
+    const BROWSER_WAIT: Duration = Duration::from_millis(350);
+    let budget = SESSION - BEFORE - DELIVERY - DISPATCH;
+    assert_eq!(budget, Duration::from_millis(9467));
+    let (_peer, gateway) = selected_device_peer(None, true);
+    assert_eq!(*gateway.ip(), std::net::Ipv4Addr::LOCALHOST);
+    let (mut fixture, lease, material, policy, proposal) =
+        device_before_material_until(true, 0, 300);
+    let directory = fixture.directory.path();
+    let output = private_journal_directory();
+    let path = output.path();
+    let parent = &fixture.parent;
+    let key = &mut fixture.authenticator;
+    let cancellation = Cancellation::default();
+    // Charge the observed hardware Before without sleeping for it. Actual
+    // local Before, both synthetic waits and all HTTP/page work cost extra.
+    let wall = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+    let start = Instant::now();
+    let wall_after = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+    let deadline = start + (SESSION - BEFORE);
+    let latest_input = start + budget;
+    let endpoint = Endpoint::fixture(
+        directory,
+        lease,
+        material,
+        policy,
+        cancellation.clone(),
+        deadline,
+    )
+    .unwrap();
+    let (events, observed) = std::sync::mpsc::sync_channel(1);
+    let mut callback_count = 0;
+    let mut input_allowance = Duration::ZERO;
+    let mut callback_at = None;
+    let mut refusal_at = None;
+    let (result, timing, admission) = std::thread::scope(|threads| {
+        let client_cancellation = cancellation.clone();
+        let client = threads.spawn(move || {
+            let _cancel_on_failure = EndpointTestCancellation(client_cancellation);
+            let pre_client_wait = journal_capture_http_wait(PRE_CLIENT_WAIT, latest_input);
+            let connecting = Instant::now();
+            let (client, ready, receiver) =
+                capture::fixture(directory, path, &proposal, deadline).unwrap();
+            let ready_at = Instant::now();
+            let shown: serde_json::Value = unique_json(&ready).unwrap();
+            assert_eq!(shown["proposal_digest"], proposal);
+            assert_eq!(shown["schema"], 2);
+            assert_eq!(shown["physical_authorization"], false);
+            let cutoff = Duration::from_secs(shown["expires_at_utc_seconds"].as_u64().unwrap());
+            // Independently bracket the exclusive whole-second cutoff. No
+            // admission, client connection or HTTP listener may renew it.
+            assert!(cutoff.as_secs() <= (wall_after + budget).as_secs());
+            assert!(cutoff.as_secs() >= (wall + budget).as_secs().saturating_sub(1));
+            let http = CaptureHttp::from_capture(client, ready.clone());
+            let http_deadline = http.deadline;
+            assert!(ready_at < http_deadline && http_deadline <= latest_input);
+            assert!(http.bootstrap_exists());
+            let browser_wait = journal_capture_http_wait(BROWSER_WAIT, http_deadline);
+            http.page();
+            let page_at = Instant::now();
+            let body = http.ceremony();
+            let challenge_at = Instant::now();
+            assert!(body == ready, "HTTP must deliver the exact bound proposal");
+            assert!(!http.bootstrap_exists());
+            assert!(challenge_at < http_deadline);
+            let mut timing = Timing {
+                pre_client_wait,
+                connecting,
+                ready: ready_at,
+                browser_wait,
+                page: page_at,
+                challenge: challenge_at,
+                submitted: None,
+                receipt: None,
+                http_deadline,
+                cutoff,
+            };
+            if expired {
+                // No simulated click or assertion at all: the real accept
+                // loop must expire on the client's original reduced limit.
+                http.finish(Err(Error::Timeout));
+                assert!(Instant::now() >= http_deadline);
+                assert!(Instant::now() < start + Duration::from_secs(11));
+            } else {
+                let (submission, page) = submit_in_simulated_page(&body, key);
+                timing.submitted = Some(Instant::now());
+                let receipt = http.submit(&submission);
+                timing.receipt = Some(Instant::now());
+                let expected = serde_json::json!({"schema":2,"status":"device_replacement_recorded","proposal_digest":proposal});
+                assert!(unique_json::<serde_json::Value>(&receipt).is_ok_and(|v| v == expected));
+                assert!(timing.receipt.unwrap() < http_deadline);
+                // Confirm the same receipt in the existing simulated page.
+                page.confirm(&receipt);
+                http.finish(Ok(()));
+                events.send(timing).unwrap();
+            }
+            assert!(receiver.collect().is_err(), "no successful journal transfer");
+            timing
+        });
+        let captured = endpoint
+            .capture()
+            .map_err(crate::macos_service::review_endpoint::delivery::Failure::Admission);
+        let admitted_at = Instant::now();
+        let result = foreground::deliver(
+            captured,
+            &cancellation,
+            deadline,
+            gateway,
+            |input_limit, cancelled| {
+                callback_count += 1;
+                assert!(!expired, "expired browser must not request terminal input");
+                // The server can prompt before HTTP delivers its receipt. Wait
+                // for the simulated page only in this test and charge that time.
+                let entered = Instant::now();
+                callback_at = Some(entered.duration_since(start));
+                let remaining = input_limit
+                    .min(latest_input)
+                    .saturating_duration_since(Instant::now());
+                let timing: Timing = observed.recv_timeout(remaining).unwrap();
+                let input_at = Instant::now();
+                assert!(timing.submitted.unwrap() <= entered && entered <= input_at);
+                assert!(!cancelled.load(Ordering::Acquire));
+                assert!(timing.receipt.unwrap() <= input_at && input_at < input_limit);
+                assert!(input_limit <= latest_input);
+                let execution = directory.join("replacement-execution");
+                assert!(execution.join("replacement-assertion.json").is_file());
+                assert_eq!(journal_records(&execution).len(), 1);
+                assert_eq!(
+                    crate::enrollment_store::exclusive_store_lock(parent).map(drop),
+                    Err(crate::enrollment_store::StoreError::Busy)
+                );
+                // Deliberately decline while the input window is still open.
+                let declined = Instant::now();
+                assert!(declined < input_limit);
+                refusal_at = Some(declined.duration_since(start));
+                input_allowance = input_limit.duration_since(declined);
+                assert!(input_allowance <= budget - timing.pre_client_wait - timing.browser_wait);
+                None
+            },
+        );
+        let timing = client.join().unwrap();
+        assert!(start <= timing.connecting && timing.connecting <= admitted_at);
+        assert!(admitted_at <= timing.ready);
+        (result, timing, admitted_at.duration_since(start))
+    });
+    assert!(timing.pre_client_wait >= PRE_CLIENT_WAIT);
+    assert!(timing.browser_wait >= BROWSER_WAIT);
+    assert!(timing.ready <= timing.page && timing.page <= timing.challenge);
+    if !expired {
+        assert!(timing.challenge <= timing.submitted.unwrap());
+        assert!(timing.submitted.unwrap() <= timing.receipt.unwrap());
+    }
+    assert_eq!(result, Err(foreground::Failure::Session));
+    assert_eq!(callback_count, usize::from(!expired));
+    let execution = directory.join("replacement-execution");
+    if expired {
+        assert!(timing.submitted.is_none() && timing.receipt.is_none());
+        assert!(!execution.join("replacement-assertion.json").exists());
+        device_before_no_authority(&fixture);
+    } else {
+        assert!(!input_allowance.is_zero());
+        let records = journal_records(&execution);
+        assert_eq!(records.len(), 2);
+        assert_eq!(records[0]["kind"], "device_step_journal.v2");
+        assert_eq!(records[1]["kind"], "stopped");
+    }
+    assert_eq!(fs::read_dir(path).unwrap().count(), 1);
+    assert_eq!(
+        fs::metadata(path.join("download-steps.jsonl"))
+            .unwrap()
+            .len(),
+        0
+    );
+    assert_eq!(
+        crate::enrollment_store::exclusive_store_lock(&fixture.parent).map(drop),
+        Ok(()),
+        "immediate store reacquisition after HTTP review, expired={expired}"
+    );
+    fixture.unchanged();
+    eprintln!(
+        "Synthetic capture HTTP timing only: expired={expired} modeled_before_ms=12533 delivery_reserve_ms=2000 dispatch_reserve_ms=96000 remaining_review_input_ms={} pre_client_wait_ms={} connecting_ms={} admission_ms={} ready_ms={} browser_wait_ms={} page_ms={} challenge_ms={} submission_ms={:?} receipt_ms={:?} http_limit_ms={} displayed_cutoff_offset_ms={} callback_ms={:?} refusal_ms={:?} input_allowance_ms={} elapsed_ms={}",
+        budget.as_millis(),
+        timing.pre_client_wait.as_millis(),
+        timing.connecting.duration_since(start).as_millis(),
+        admission.as_millis(),
+        timing.ready.duration_since(start).as_millis(),
+        timing.browser_wait.as_millis(),
+        timing.page.duration_since(start).as_millis(),
+        timing.challenge.duration_since(start).as_millis(),
+        timing
+            .submitted
+            .map(|at| at.duration_since(start).as_millis()),
+        timing
+            .receipt
+            .map(|at| at.duration_since(start).as_millis()),
+        timing.http_deadline.duration_since(start).as_millis(),
+        timing.cutoff.saturating_sub(wall).as_millis(),
+        callback_at.map(|t| t.as_millis()),
+        refusal_at.map(|t| t.as_millis()),
+        input_allowance.as_millis(),
+        start.elapsed().as_millis()
+    );
+}
+
+#[test]
+fn journal_transfer_http_waits_share_the_foreground_budget_and_declined_input_stops() {
+    exercise_journal_capture_http(false);
+}
+
+#[test]
+fn journal_transfer_http_expiry_never_submits_records_approval_or_requests_input() {
+    exercise_journal_capture_http(true);
+}
