@@ -125,28 +125,22 @@ See [RISKS-AND-INPUTS.md](../docs/RISKS-AND-INPUTS.md). Do not guess missing app
 
 ### Current decision · 2026-12-30
 
-TEST-003 passed in simulation. TEST-001 and TEST-002 remain NOT RUN
-on hardware. A [single continuous hardware read](#continuous-before-on-hardware--2026-12-29)
-reproduced the earlier baseline in 12.533 seconds. The operator has
-authorized the selected target. No replacement has been approved
-by the backend or dispatched.
+TEST-003 passed in simulation. The [first live device review](#first-live-device-review--2026-12-30)
+ended before dispatch. TEST-001 remains incomplete and TEST-002
+was NOT RUN. The earlier [continuous hardware read](#continuous-before-on-hardware--2026-12-29)
+took 12.533 seconds. The selected device has no verified deployment.
 
-1. The [first failed attempt was preserved](#recovery-and-corrected-connection--2026-12-30).
-   The corrected Task-196 server and Task-192 client produced matching
-   results. The Task-199 helper archived the closed socket. The second
-   file set expired at 10:38:21 UTC without a live session. The four
-   inputs, execution directory and archived socket were
-   [preserved together](#expired-checked-selection-preserved--2026-12-30).
-   Keep both archives. Do not reuse either selection or use the
-   property service and spent assertion.
-2. Establish sufficient review time for a person before generating
-   another plan. The [HTTP rehearsal](Task-212.md) left at most 9.467
-   seconds after the historical read and required reserves. The
-   [access comparison](#unconfigured-project-access-and-review-time--2026-12-30)
-   covers only a request for free rights. The device must grant the
-   required level. Recheck the recovery plan, then refresh the direct
-   route, identity and different starting image under one lease.
-   A new personal passkey assertion must name that exact replacement.
+1. Keep the [first failed attempt](#recovery-and-corrected-connection--2026-12-30)
+   and the [second expired set](#expired-checked-selection-preserved--2026-12-30).
+   The newer selection used the [extended review window](Task-216.md).
+   Its assertion is spent. Retain both sockets and all protected records.
+   Existing diagnostic archive commands require empty execution state
+   and cannot retire this attempt.
+2. Resolve preservation of the stopped review before preparing a new
+   selection. Require a new recovery check, clean profile, direct route,
+   fresh locked identity and image comparison, exact operator review
+   and personal passkey. The [free access request](#unconfigured-project-access-and-review-time--2026-12-30)
+   still needs a device response. No retry is authorized by this record.
 3. After an authorized download and confirmed writer retirement,
    use the [qualified reader](#offline-qualification-of-the-after-reader-and-observer--2026-12-30)
    for [independent image readback](../docs/POC-C-DOWNLOAD-PLAN.md#independent-image-readback).
@@ -2061,3 +2055,64 @@ python3 -IB "$T/compare_preserved216.py" --compare-after
 
 Passkey, device access, programming and physical verification were
 NOT RUN in these steps. This is not a physical acceptance result.
+
+### First live device review · 2026-12-30
+
+At editor `f76ef56fd6931023024ddcebbb81434f075ef1f8` on macOS 27.2.1
+arm64, the owner confirmed the preview, current ETS recovery source
+and one live attempt. A local inert file established Safari profile
+routing in a disposable profile. A separate newly created profile had
+an empty extensions list and remained on its start page for the first
+bridge navigation. The owner controlled Safari and the foreground
+terminal throughout authentication. The same-account limitation applies.
+The direct local route, both executable identities, six-file digest,
+proposal, diagnostic pair, archive receipt and empty private capture
+destination passed before launch. Independent static review found no
+blocker. The fixture and fork are unchanged from the qualified build.
+
+The fixed host and capture client ran once. The owner saw the hidden
+input prompt following the fresh hardware preflight and passkey.
+Both processes exited 1 at 21:22:31 UTC. The host reported
+`replacement_session.uncertain`. The client reported an I/O error and
+left an empty journal. No writer digest was released. This alone cannot
+distinguish a failed handoff from a completed device operation.
+
+With separate permission, one bounded read of only the protected step
+journal established exactly two LF-terminated records. The schema 2
+device header matched the approved proposal and time window. The only
+other record was `stopped`, integer index 0, reason
+`download_journal.handoff_refused`. The prompt places this refusal in
+`device_dispatch.rs` at the input gate before `journal.drive`. No
+device authorization exchange, unload, application write or restart
+was dispatched. The journal does not establish the underlying input
+error. No After read, function test, recovery, replay or cleanup ran.
+
+Private evidence in `live-review216-027` includes both exits, the empty
+operator copy and the inspection result. The following commands describe
+the single observed sequence. The live commands must not be replayed.
+
+```sh
+/bin/zsh -fn live.review
+python3 -IB collect.py --offline
+/usr/bin/python3 -IB collect.py --once "$PROPOSAL_SHA256"
+# Separately in the operator terminal via live.command
+/usr/bin/sudo -k -- /Library/PrivilegedHelperTools/org.openknxstudio.replacement --serve-reviewed-replacement
+/usr/bin/python3 -IB verify_stop.py --test
+# Once in inspect-stop.command with pipefail and a separate success marker
+/usr/bin/sudo -k -- /usr/bin/head -c 65537 /private/var/db/org.openknxstudio.operator/replacement-execution/download-steps.jsonl | /usr/bin/python3 -IB verify_stop.py --check > stop.result
+```
+
+The offline verifier accepted the synthetic refusal and rejected
+eleven malformed, substituted, extended or truncated cases. Only the
+digest and classification left the inspection pipeline. The protected
+assertion was not inspected. The journal digest below is an inspection
+reference and cannot serve as a writer release.
+
+| Private artifact | SHA-256 |
+|---|---|
+| Capture wrapper | `da5e163a1a107c014b5a3ef999f117479e647804cd56dc10d73b0127b59f9c93` |
+| Foreground command | `eb1dd39db6691cdb33a57c4d47601b9d4da1acbe20bded1d086fbabd68b51670` |
+| Client error | `2c2d0f7b455d10cc48cc526ca7cccd32b93a4736fe9f5b83e6a19b223af5eaf4` |
+| Inspection command | `ac354e9811541bdf6d343717c74718e471191c113fa322659fa0e380f72c127b` |
+| Inspection verifier | `539e9bf5e1de1a9551bd10fbcf64ad0c3c9c50afa75f2334c344c3d8fa071848` |
+| Stopped journal | `8e0f32257bb1e06295770fd876b99c3bba3626be8999c3554a530fde362e8637` |
