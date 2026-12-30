@@ -1055,3 +1055,48 @@ remain NOT RUN for this increment. AC-001 and AC-002 remain open.
 |---|---|
 | `compare_v2.py` | `aee7d0561173921fb72e7e82420d7c19a71b0149610b77b0a7b22390f32cfc63` |
 | `check_report_v2.py` | `749acfe6e84726a6941ea620579d2ea9da4d65958c5610e9db2548665cc36022` |
+
+### Disabled parent on Windows · 2026-12-30
+
+PASS for the owned WPF fixture at editor `0413c29` using the six
+[`caseproof11` inputs](#denial-with-a-disabled-parent--2026-12-30).
+After owner approval the existing SSH connection transferred the six
+files to a fresh private directory and verified their SHA-256 values.
+Windows PowerShell 5.1.26100.10248 ran the test in noninteractive
+Session 0 from 13:14:55 to 13:15:27 UTC with the Windows 26300
+Framework 534296 profile. The parent reported Restricted before and
+after the child. The outer process returned zero with empty stderr.
+
+With `$d` set to the staged directory, the guest command was
+
+```powershell
+powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File (Join-Path $d 'Run.ps1')
+foreach ($leaf in @('session.txt','build\build-report.json')) {
+    (Get-FileHash -LiteralPath (Join-Path $d $leaf) -Algorithm SHA256).Hash
+}
+```
+
+The disabled border, parent and target stayed disabled across the four
+routed events and one typed proxy denial. The inherited availability
+query reached one handler, returned no value and executed zero commands.
+Detaching the parent or removing the local disabled setting prevented
+the query. All 19 earlier routes passed. Both original entry points
+refused with exit 2. All 217 Session 0 cases produced the prior bytes.
+
+In the private guest evidence root on macOS, the first local
+`python3 -IB disabled-route-11/compare_v2.py --caseproof11` stopped
+at the post-read stat and length assertion for the build report.
+The cause was not isolated. Both downloaded files matched independent
+guest SHA-256 observations. The same command passed unchanged on the
+retained files, checking all 52 records, 10 build sources and 18
+outputs. No second guest execution occurred.
+
+| Private result | SHA-256 |
+|---|---|
+| `013-caseproof11.log` | `06cfe87926ee7f040536293380a3b1d2aaf2da3725fa3858b0966acf872556ec` |
+| `013-caseproof11-session.txt` | `2d7bb9b7b1c67e49d1bb0f93212c2602c9b3711e84f6510307d2ac1441b70467` |
+| `013-caseproof11-build.json` | `865d6077bbed0a4b33be82c0d6a88c6950069fcf3b12a9d2fa9265f2db042ced` |
+
+No original DCA, network observation or hardware operation ran.
+AC-001 and AC-002 still require independent isolation and traffic
+evidence and an explicit denial originating in the original UI.
