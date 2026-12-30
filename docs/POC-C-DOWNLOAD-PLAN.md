@@ -1243,6 +1243,66 @@ visible. Preserve every entry. Never retry, repair, remove a blocker
 or launch a service on an uncertain outcome. A confirmed archive
 still requires a separately authorized fresh review and placement.
 
+### Prepare the local package for a failed diagnostic
+
+[Task-211](../tasks/Task-211.md) adds one component to the existing
+installation. Its only destination is
+`/Library/PrivilegedHelperTools/org.openknxstudio.replacement-retire`.
+The installer checks the parent directories and absence of this leaf.
+Its preinstall invokes only the bundled read-only preflight with
+`--replacement-retire`. The package cannot install a service, change
+the existing three helpers or perform the archive.
+
+Use the ordinary account on arm64 macOS. Keep the established
+offline toolchain and caches. Choose a new lowercase candidate name.
+The package preparer exports raw Git blobs from editor
+`1f34b158731a448e62833d8ee8d596148d9f28f3`, checks the compiler,
+Cargo, both Git checkouts, combined lock and normal build graph and
+invokes `verify.py --build-retirement` in a private temporary tree.
+Only the archive helper and the installer preflight are selected.
+No product, incident files or simulator are required.
+
+```sh
+proof=experiments/task166-download-review
+python3 -IB "$proof/test_retirement_contents.py"
+python3 -IB "$proof/test_retirement_package.py"
+python3 -IB "$proof/retirement_package.py" --stage-retirement "$set_name"
+```
+
+Retain the printed inventory and package SHA-256 values, both program
+identities and the build record independently. The fresh mode 0700
+directory `private/evidence/task211-retirement-<set_name>` contains
+only `build.log`, `retirement-inventory.json` and
+`OpenKNX-Studio-Expired-Diagnostic.pkg`, each mode 0600.
+Never reuse a directory or continue from a partial result.
+
+Set `inventory_pin` to the recorded inventory SHA-256. Reopen the
+candidate before any installation handoff. The last command makes
+disposable private copies for negative checks.
+
+```sh
+python3 -IB "$proof/retirement_package.py" --check-retirement "$set_name" "$inventory_pin"
+python3 -IB "$proof/test_retirement_package.py" --with-candidate "$set_name" "$inventory_pin"
+```
+
+Verification checks the inventory, log and product digest before
+using the native package decoders. It compares distribution and
+component policy, the raw file table, bill of materials, modes,
+owners, payload and script archives, then compares the expanded
+contents and executable identities. Preserve an unexpected attribute
+or any mismatch and investigate it. Never remove metadata to make
+a package pass.
+
+The package is unsigned. The local ad-hoc signatures of both arm64
+programs use the hardened runtime. They do not attest publisher
+identity. Apply the [owner installation procedure](../experiments/task153-broker/provisioning/OPERATOR-ACTIONS.md)
+to the exact candidate. The owner must separately approve and open
+the package and handle macOS authentication. Respect any platform
+refusal. Verify the installed receipt, sole new leaf, code identity,
+permissions and original helpers independently. Installation cannot
+authorize [preserving the failed attempt](#preserve-the-expired-failed-connection-attempt)
+or a new diagnostic.
+
 ### One protected device ceremony
 
 [Task-187](../tasks/Task-187.md) consumes the retained continuous
