@@ -85,6 +85,8 @@ Prove the end-to-end KNXPROD-to-device chain on the approved reference device, w
 - [Task-210](Task-210.md) preserves this exact failed attempt after independent admission.
 - [Task-211](Task-211.md) provides the local package for that separate recovery command.
 - [Task-212](Task-212.md) measures the shared operator deadline over local HTTP in simulation.
+- [Task-213](Task-213.md) compares the expired second review with its retained successful diagnostic.
+- [Task-214](Task-214.md) qualifies separate preservation of that exact expired set before another placement.
 
 **Required phase gate:** None; execute only satisfied prerequisites and approved lab actions.
 
