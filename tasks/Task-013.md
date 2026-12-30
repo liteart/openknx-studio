@@ -1223,3 +1223,32 @@ The private stage manifest `013-caseproof12-finalstage.log` has SHA-256
 **NOT RUN at this checkpoint** on Windows pending SSH authentication.
 Both original entry guards remain closed. No original DCA request,
 independent traffic observation or physical operation was performed.
+
+### Windows binding fixture • 2026-12-30 UTC
+
+**PASS for the owned fixture** at `105ccb6a56cfdfb0ef60dd11b3421177e67f300c`.
+After checking all six staged hashes, Windows PowerShell 5.1.26100.10248
+ran `powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File .\Run.ps1`
+in the fresh private caseproof12 directory in Session 0. The parent
+remained Restricted. From 15:09:02 to 15:09:39 the pinned compiler
+profile built the host and ran all 22 new binding cases, the existing
+19 routes, three disabled-host cases and the earlier tree checks.
+The matching name and owner yielded only a candidate. The original
+entry guards both refused with exit 2. The 217 Session 0 cases produced
+the same bytes as caseproof11.
+
+In the private evidence root, `python3 -IB binding12/compare.py --caseproof12`
+checked 54 output lines, ten source digests and 18 output records.
+Both downloaded files matched Windows byte counts and hashes.
+`python3 -IB binding12/prepare_audit.py --synthetic` accepted two
+synthetic host traces and rejected six, including the historical trace
+without a binding observation.
+
+| Private record | SHA-256 |
+|---|---|
+| 013-caseproof12.log | `c14c263347be3fa7a0850283027285cdeebaf16a03cabde8a8990aa016016a73` |
+| 013-caseproof12-build.json | `c575683f4a6417735cbfb1ccfd92e8f34c01ad826bf72ab46d7bd30362a3e033` |
+| 013-caseproof12-session.txt | `2d7bb9b7b1c67e49d1bb0f93212c2602c9b3711e84f6510307d2ac1441b70467` |
+
+No original activation, network isolation or hardware operation was
+part of the owned fixture. AC-001 and AC-002 remain open.
