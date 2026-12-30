@@ -85,11 +85,14 @@ dialogs opened. The available machine inventory is limited to selected roots,
 registry entries, named services and processes; it does not establish absence of
 all ETS components. Task011 qualified one bounded offline application context;
 the original ETS selector and physical device identity were not qualified.
-Latest run `dca012a13301` restored a synthetic offline value into the
+The earlier run `dca012a13301` restored a synthetic offline value into the
 original UI and closed with exit 0, but this is not a human interaction test,
 accepted configuration, or device qualification. Network isolation, existing service
 access and absence of direct vendor network paths remain unproven. No live
-device connection or hardware test is claimed. See the latest checkpoint below.
+device connection or hardware test is claimed. The
+[retrieved December run](#retrieved-windows-edit-window-evidence--2026-12-30)
+adds direct SDK edit readback. Clean-machine qualification and the
+original missing-dependency result remain open.
 
 ## Completion Record
 
@@ -1275,3 +1278,174 @@ The full comparison still needs original guest files, including the
 here establishes external isolation or traffic. No guest application
 or network event query was repeated. TEST-002, TEST-003 and AC-002
 remain open.
+
+### Retrieved Windows edit-window evidence · 2026-12-30
+
+The closed original run used the frozen build at
+`81fdd4da412eacfccf5d773d88a5381d88be6dba`. The authenticated guest
+inventory agreed before and after transfer. Its two records both have
+SHA-256 `d95e555d6270445b805a42300e3e3d101e86767b7fe1e18f9f0ae2775cc7d526`.
+The first relative SFTP path retrieved no files. A reviewed batch with
+absolute guest paths (SHA-256
+`2f897d11c8854e66e1724a8d44eadaf44bc9e4d685ee9c10ca6cff798e95b49e`)
+retrieved eleven edit files and three files for the first, timed-out
+negative attempt. The local sizes and hashes matched each inventory.
+Nine separate retained console transcriptions agreed with the originals.
+
+In the private `closed-01-b/edit` directory the following comparison
+checked the eleven files including both guest observations. The
+independently selected ASCII identifier `$edit_id` has SHA-256
+`948ad8f367cb9ad3870409145cebce50d620f2444d86276a10982218424f69fa`.
+The audit path named `experiments/dca-constructor/audit_guest_run.py`
+at `025df5a1aa3d929ba627e970931a4f2db748bcdd` with SHA-256
+`e9c19a0d13f209164b62e45effae0b87f2f3503c2709d86f9bb6e6b0a9933ace`.
+
+```sh
+python3 -IB "$audit" edit "$edit_id" --window
+```
+
+Both comparisons returned identical `LOCAL_CORRESPONDENCE_ONLY` reports.
+The helper's policy ledger is separate from the optional Windows
+Filtering Platform event receipt. The latter was missing after a
+previously authorized query with unknown outcome. No additional event
+query was made. The records establish neither traffic nor its absence.
+
+| Private transfer record | SHA-256 |
+|---|---|
+| `comparisons/guest.json` and `guest-second.json` | `0ddc4f2f5b6d0d96c31ea265c3108adc097c1d386db9bd4f2a5915e57d308b71` |
+| `comparisons/console.log` | `fae0edb1dea179c6eb706873e9e92f6bd2f0c6e388864b80324f1864b420194c` |
+| `edit/before.json` | `4fb4e5e284f38c4763dd5b03decd637f93d446ed6d7fc95b16f0f732c8d3dac0` |
+| `edit/after.json` | `abe26824c7d8a1279be7bcd5466e313368d0cdcb8da78a0b9d83aae2b2938d46` |
+| `edit/launcher.log` | `adb57c31bcdc9d561d7449db1c4f02f89dc200348c5ba313471d9c3d39e88b2d` |
+| `edit/original.log` | `a00adec2a5036acc45e682b3845ab493ce23ecccbe49eefced484fe6406bb24a` |
+| `edit/events.jsonl` | `59473429fb4d46baab618c4833450d954baaf3c0059464352d1964d47b442f61` |
+
+**TEST-001 PASS for the offline edit.** The original control rendered the
+test text in the first Description row. The host recorded the automated
+WPF edit, successful cell and row commit, validation and changed SDK
+readback without a direct SDK setter. The window remained visible after
+ordinary close requests, then closed at the configured deadline. Exit was
+0 with `UI_EDIT_OBSERVED_NOT_CAPTURED`. That status refers to capture
+after the edit. Persistence, restart and hardware were NOT RUN. The
+worker reported restoration. No device operation was selected.
+
+The before and after guest receipts report the same package SHA-256
+`cd5bbe33e8b13ba92d7575d33b3ca8f895589f5ec5d87706f847f997cddc3ec9`
+and assembly SHA-256
+`4507e7b0e1eb10fea9556f19dd8d34c5f9fcf3cd8efa79e891b13f2585d7cf8d`.
+The bounded inventory examined 70 immediate entries across seven roots,
+739 service and driver registry entries, 125 registry entries, 135
+processes before and 136 after, and two adapters. The sole non-loopback
+adapter was down. The inventory identified one known cleanup artifact.
+
+**TEST-002 INCONCLUSIVE.** The inventory and disconnected adapter
+observations cannot independently establish a clean machine or exclude
+other service access paths. AC-002 remains unchecked.
+
+**TEST-003 INCONCLUSIVE.** The first attempt timed out before host
+launch. In the second attempt the worker started. The automated review
+declined a keyboard response because focus could be on the rejection
+option. An explicit click did not dismiss the prompt. The operator
+dialog was cancelled after admission expired. Neither the elevated
+helper nor the original host started. The console reported child
+`-1`, a quiet worker and no named dependency result. The hypervisor
+link was restored and the guest again reported its assigned address.
+No hypervisor firewall setting was changed.
+
+| Private second attempt | SHA-256 |
+|---|---|
+| `010-cvnext02-before.log` | `5a97b450d9898fb80b665fc481917cecdac37b02206a2ec5c567521c087bd9ef` |
+| `010-console-cvnext-02.txt` | `753d25830a899523436449a9bfd35449b1afc3b8aa3bcbb1826a0bd2c50db189` |
+
+Task-010 remains Blocked. This evidence grants no authority for
+Task-013 or any additional guest run.
+
+### Standalone converter denial policy · 2026-12-30
+
+PASS for the owned proof only. Source
+`1d32cdbd9cf1ea90e9379464401e4306e330852b` preserves the named dependency error after ordinary
+recorder failures and distinguishes the explicit loader from the
+resolution callback at the two call sites. See the
+[original standalone failure and correction](../experiments/dca-constructor/TASK010-RUNTIME-DEPENDENCY-NEGATIVE.md#standalone-recorder-failure-correction).
+The first standalone proof reported an unhandled exception. Its
+diagnostic record SHA-256 was
+`13886ccab1d8c39d56b5ccb43d5c51e82e18acae325de8176722a44ed39cf1ae`.
+Both the failing and passing proofs ran outside the original SDK UI.
+
+The reviewed patch applied to main after
+`e0827e5838db5dbde7aebb5b933627fea70e666f`. I compared both C# files with the four-input stage.
+On Windows build 26300 with .NET Framework release 534296, the
+noninteractive session used Windows PowerShell 5.1.26100.10248 and
+the [Task-195 compiler](Task-195.md). Its control record started at
+10:09:32 UTC and finished at 10:09:59. The console source was
+regenerated from the corrected shared helper, loader enum, attribution
+wrapper and the Python test's C# entry point. The harness checked 30
+prior files, reused 11 owned files, verified the four inputs and
+later rechecked all 14 files used in the build and proof. Only the
+child used process-local RemoteSigned. The parent still reported
+Restricted. The wrapper ran in a new private `origin02` directory.
+
+```powershell
+powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File (Join-Path $d 'Run.ps1')
+```
+
+The explicit call preserved its old marker, the callback path received
+its distinct marker and unknown origins refused. Real callback delivery
+and the original package were NOT RUN. Both original-mode entry guards
+returned 2 before starting the vendor path. The 217-case Session 0
+output was identical to the previous report. On the Mac the comparison
+also checked the complete outer record, separate executable identities
+and ordered time boundaries.
+
+```sh
+python3 -IB "$G/prepare_origin_b.py"
+cd "$G"
+python3 -IB check_session_framing_b.py 010-origin02
+python3 -IB compare_origin_b.py --compare-closed
+```
+
+Here `$G` names the private guest evidence directory. Preparation used
+the reviewed worktree at the editor root. The preparation script has
+SHA-256 `2e9e084d323bcf935e60457134c5a02c0cb306e2ac6ab38c351df40d9a2b647c`.
+Return to the editor root for the following commands. On macOS 27.2.1 arm64 with local PowerShell
+7.6.7, Python 3.14.6, Ruff 0.15.0 and Rust 1.99.1, the following checks
+passed with the Task-012 observations selected by `TASK010_UI_EVIDENCE`.
+
+```sh
+D=experiments/dca-constructor
+for t in GuestObservation GuestWfpObservation StateCandidate StateInspection StateRestore CompilerProfile ManifestSelection
+do
+    "$PWSH" -NoLogo -NoProfile -NonInteractive -File "$D/Test-$t.ps1"
+done
+for t in StableFixtureIdentity OwnedAvailabilityRoute HostBusDenial
+do
+    "$PWSH" -NoLogo -NoProfile -NonInteractive -File "$D/Test-$t.ps1" -SelfTest
+done
+python3 -IB -m unittest discover -s "$D" -p 'test_*.py' -v
+ruff check "$D"/{test_runtime_dependency_negative,audit_guest_run,test_guest_window,test_guest_run}.py
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked --offline -- -D warnings
+cargo test --workspace --locked --offline
+cargo test --locked --offline --test task020-guard archived_owner_transcript_matches_the_validated_plan -- --ignored
+python3 -B -m unittest discover -s scripts
+python3 -B scripts/check_project_scope.py
+git diff --check
+```
+
+The 29 constructor cases, ten PowerShell suites, 58 workspace cases,
+one archived transcript and 34 script cases passed. The independent
+review covered ordinary and critical exceptions and both loader
+origins. The existing frozen vendor build is unchanged.
+
+| Private record | SHA-256 |
+|---|---|
+| Corrected shared C# file | `c7a247f231a4ec92f25527bbe594f88b8637e16ec848216c64423ca869dcc951` |
+| Corrected project C# file | `4d57379e36c5d8ae33e4148b0edcdf64d8d83e49a7d0223eb9c7f74e76736b54` |
+| OriginProof.cs | `bb66bc94a531854c43d3a4ee0b84486abf5a5557dfae7a40cd5631ce79553a7f` |
+| Run.ps1 | `9fe5a3f689e12b15ebefa81e33710b91bf83a06bb5ba3d2f9ada37e752190c45` |
+| OriginProof.exe | `8b93f3a320fa20ad77b995046a58acb512822086a97004edb92e3332965c3e72` |
+| Project executable | `417cafce580c8cb20289138d78cb5996d0359fb3fc3fdfd6af5c7debd70617c7` |
+| 010-origin02.log | `911cd4b55a99ff788ef15135cd3e1e890416488386f3652d30bd955b1ccac9c0` |
+| 010-origin02-session.txt | `2d7bb9b7b1c67e49d1bb0f93212c2602c9b3711e84f6510307d2ac1441b70467` |
+| 010-origin02-compared.log | `3a128b20f2da50ad4b56ea2530c5eea58fd94b130b3ad0fedc614b1cdf6516ad` |
+| loader-and-later-02/010-main.log | `2a591cd2d3523dc945b08e3f48972402322e89a6e76913c6c09b81d081b44deb` |
