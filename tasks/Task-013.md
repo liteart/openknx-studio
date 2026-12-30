@@ -1123,3 +1123,58 @@ Original UI inspection, connection denial and hardware access were NOT RUN.
 | Start.ps1 | `1729dfc8c9bf57ee302474d5a68b9c8296687ea3835546372e4929da23453c8e` |
 | Shield.ps1 | `97f80bfae77cd551b911e121689e69edf12c49f73de1d3f33f64041c0d9dbe61` |
 | Manual console notes | `546e0ef5f6ca5c8d059e021b316dcf75e2e094ed0e5ce79dc42ce9ccfcd97ef4` |
+
+### Original MDT passive inspection 05 (2026-12-30 UTC)
+
+**PASS for visual discovery only.** The original read-only window
+displayed groups 01 through 16. The initial scan at 13:45:24.4877947
+visited 234 nodes and returned `1,1,VISIBLE_CANDIDATE_PARTIAL`. At
+13:45:29.4937387 the independent second traversal of the same window
+visited 1,824 nodes and returned `1,1,VISIBLE_CANDIDATE`. Each found
+one matching view and one visible tree. Object identity across scans
+and worker readiness remain unknown. The disabled window closed at
+its hold deadline at 13:55:24.5624047. No edit or command was attempted.
+
+The private launcher used the unchanged caseproof11 outputs from
+`c789cac5a9551fe1c98db7745ac7c70e67d1f466`, rechecked against
+`04ed193a479816e689c188f7b8591305009188c1`. Windows PowerShell 5.1
+ran `powershell.exe -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "$STAGE\Start.ps1" -Preview`
+in the private stage, checking 67 files and two policy stores. The
+non-elevated console used `powershell.exe -NoLogo -NoProfile -ExecutionPolicy RemoteSigned -File "$STAGE\Start.ps1"` and
+selected `inspect` after disconnection. The operator approved the
+separate policy helper. The probe used `--ui-state-editors 600`.
+It exited 0 with empty stderr, 595 link checks and 20 helper monitor
+records. At 13:55:38 the worker reported quiet processes and confirmed
+restoration of the two temporary rules and three logging profiles.
+
+The hypervisor showed one disconnected adapter and no observed
+device forwarding. The test SSH connection was closed before isolation.
+The host sampled the adapter index, received packets and bytes every
+second, stopping on a difference. All 24 displayed samples from
+13:44:23 through 13:55:55 were identical. The disconnected check at
+13:56:27 agreed. The original connection with firewall enabled was
+verified at 13:57:06. This covers the observed path during this passive
+run. It cannot rule out blocked attempts inside Windows. No separate
+Windows event log query or hardware test ran.
+
+All 11 private files matched guest lengths and SHA-256 values. From
+the private evidence directory, `python3 -IB inspect05-prep/test_inspection.py`
+passed three synthetic shapes and ten negative cases. From `closed-05`,
+`python3 -IB ../inspect05-prep/audit_inspection.py inspect "$RUN_ID" --window`
+passed local correspondence with the independently retained run ID.
+The comparison grants no runtime permission.
+
+| Private evidence | SHA-256 |
+|---|---|
+| Start.ps1 | `6b366bb5077ed200579b5ae59ec641582eaa351f8bf536bd393a75567d9e143e` |
+| Shield.ps1 | `b62e2a5268a980f8ce5b1b2ee1baf30c8889aa177a8a3181c60c440f1dc66a80` |
+| Guest hash list | `a850ac6aab8b6eff452a017c72dee6409e8d8a4a06c455ab7ab96cb23c97bb16` |
+| Original log | `9de14342ad18391132e7802d576f089daaa088133d7daff14ca93485884cdf8c` |
+| Helper events | `ed97ac3917ace899cb2c1731f4d39c06e5ede9e08306c2d13e3e109012264cb0` |
+| Manual console notes | `e3b2e206043291571b6191f1d017e6c56b42b62b96406fb01fea992990b136f5` |
+| Private comparison | `3c5f50ad12ec12e2eaf9ac16ff29eae54641ac45be9eca8630f774da382a39ba` |
+
+AC-001 and AC-002 remain open for the controlled request. Next verify
+the candidate's actual command binding and route before considering
+an availability query. Keep execution disabled. The requested denial
+and independent traffic observation must cover the same run.
