@@ -1178,3 +1178,48 @@ AC-001 and AC-002 remain open for the controlled request. Next verify
 the candidate's actual command binding and route before considering
 an availability query. Keep execution disabled. The requested denial
 and independent traffic observation must cover the same run.
+
+### Passive command binding candidate • 2026-12-30
+
+Source `105ccb6a56cfdfb0ef60dd11b3421177e67f300c` extends the
+[later observation](../docs/DCA-GROUP-AVAILABILITY.md#passive-command-binding-observation)
+only. The previous eleven records contain no binding observation.
+The new witness recognizes a candidate by type, name and owner. It
+does not read the static value or claim handler identity. Static review
+found that a final callback could replace a command or enable the host
+after a prior check. The revised checks compare command references and
+revalidate attachment before recording. The Windows fixture includes
+22 cases with simulated visibility on unshown WPF controls.
+
+**PASS on macOS, local only.** Repeated the ten PowerShell suites,
+Python discovery, Ruff, Rust, script and scope checks listed above
+for the delayed observation. Set `TASK010_UI_EVIDENCE` to the Task-012
+iteration01 directory, `TASK010_CONVERSION_EVIDENCE` to
+`$G/closed-02-final/cvnext` and `TASK010_DEPENDENCY_LOG` to
+`$G/closed-01-b/edit/original.log`. The first Python pass skipped two
+private cases before these last two variables were set. All 45 then
+passed. The route self-test accepted two synthetic receipts and rejected
+36. The expected Windows receipt has 32 lines and 3,639 bytes with CRLF.
+An initial offline Cargo invocation lacked serde in the selected cache.
+Using the populated private Cargo directory passed formatting, Clippy,
+58 workspace tests and the explicit archived test. All 34 script tests
+passed. The four C# 5 targets compiled in memory against the six pinned
+reference assemblies. No new dependency or launch option was added.
+
+The private preparation used the earlier typecheck command and these
+commands from the private guest evidence directory. The stage matched
+the existing 30-file manifest, eleven reusable files and five sources.
+The comparison checked the previous 52 lines and rejected eight mutations.
+The binding parser accepted six synthetic shapes and rejected twenty.
+
+```sh
+python3 -IB binding12/stage.py --owned-only 1e196caf1d63d2585810dd08ea7bc4d733f5f5972d0615d6fc2f430e1ef604ee e4b391b052532317fbc37f4de5c8473816af5edd1342cf5a709cae778f94d3e0 9bbb273575c12617dcc5a4f3137725601f33659bea781ebb0aacce2ad47c373c
+python3 -IB binding12/compare.py --offline-controls
+python3 -IB binding12/binding_receipt.py
+```
+
+The private stage manifest `013-caseproof12-finalstage.log` has SHA-256
+`db1fc0bb19c27d2a45965cd27391a5b725f07621f69ec7ff74020d4d675c418e`.
+**NOT RUN at this checkpoint** on Windows pending SSH authentication.
+Both original entry guards remain closed. No original DCA request,
+independent traffic observation or physical operation was performed.
