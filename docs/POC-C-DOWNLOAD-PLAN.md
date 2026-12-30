@@ -1447,6 +1447,43 @@ visible. Preserve every entry. Never retry, repair, remove a blocker
 or launch a service on an uncertain outcome. A confirmed archive
 still requires a separately authorized fresh review and placement.
 
+### Prepare a local package for the expired successful review
+
+[Task-215](../tasks/Task-215.md) prepares one additional helper for
+the [checked review archive](#preserve-the-expired-successful-diagnostic-and-unused-selection).
+The package holds only `org.openknxstudio.replacement-checked`, a
+read-only preflight and a fixed preinstall. The preflight accepts only
+`--replacement-checked` and refuses an existing destination. It
+does not start either service or perform the archive.
+
+Build the package under the ordinary macOS account with the pinned
+offline toolchain. Choose a new lowercase candidate name and use a
+previously unused private evidence directory. The preparer exports
+the exact reviewed source revision and tree, verifies the Cargo lock
+and two-command dependency graph, and checks the native arm64 build.
+
+```sh
+proof=experiments/task166-download-review
+python3 -IB "$proof/test_checked_contents.py"
+python3 -IB "$proof/test_checked_package.py"
+python3 -IB "$proof/checked_package.py" --stage-checked "$candidate_name"
+```
+
+Retain the reported inventory SHA-256 separately. Reopen the same
+candidate with that pin before any installation review. Recheck the
+package and its independently verified contents after the negative
+copy tests.
+
+```sh
+python3 -IB "$proof/checked_package.py" --check-checked "$candidate_name" "$inventory_pin"
+python3 -IB "$proof/test_checked_package.py" --with-candidate "$candidate_name" "$inventory_pin"
+```
+
+This task grants no installation or protected store operation. The
+owner handles macOS installation separately, and archive execution
+requires its own recorded decision. Keep the earlier packages and
+protected records unchanged.
+
 ### Prepare the local package for a failed diagnostic
 
 [Task-211](../tasks/Task-211.md) adds one component to the existing
