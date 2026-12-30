@@ -1553,3 +1553,47 @@ eight mutations. The second Windows comparison passed on its first run.
 Interactive host closure, original DCA request, independent traffic
 observation and hardware were NOT RUN. No network or UAC settings
 changed. AC-001 and AC-002 remain open.
+
+### Retained device capability before an availability experiment · 2026-12-30
+
+Source `9bcee996a2de3d00873f0f38200b34cde6502315` adds a separate
+[SDK fixture observation](../docs/DCA-GROUP-AVAILABILITY.md#observe-the-retained-sdk-device-capability).
+The visual traversal stays passive. The new step may call an original
+public SDK getter once and only after a unique binding observation.
+The getter runs outside the log lock. A stale result cannot be
+credited even if the candidate later becomes current again.
+
+**PASS locally.** The initial policy test failed with
+`FIXTURE_ADDRESS_IMPLEMENTATION_REQUIRED`. After correcting a missing
+System.IO import in the isolated test, 18 owned cases passed, including
+false and true results, missing or invalid values, stale lifetime,
+exceptions and duplicate calls. Independent static review found no
+blocking issue. Repeated the four C# 5 in-memory builds from the
+disabled-parent proof and the [integrated commands](Task-010.md#closed-windows-observations--2026-12-30)
+on macOS arm64 27.2.1 with the same toolchain. All ten PowerShell suites,
+45 Python host tests, Rust checks including 58 workspace tests and the
+separate archived control, and 34 script tests passed.
+
+In the private guest evidence root, the local stage verified 30 prior
+files, 11 reusable sources and five selected sources. The synthetic
+Session 0 comparison used 54 historical lines and one new policy line.
+Ten mutations failed. The separate simulated close comparison accepted
+both Boolean values and rejected fourteen invalid records.
+
+```sh
+python3 -IB capability16/stage.py --owned-only 973b58467ade869ff16b6e08ded21ec7104625f8c4db5bb15c909f298c732751 9fac1efbb08c3d80a22a0ba3ffe927c9fba470e898a40bae3244a28bbe4a9efb
+python3 -IB capability16/compare.py --offline-controls
+python3 -IB capability16/synthetic.py --synthetic
+```
+
+| Private artifact | SHA-256 |
+|---|---|
+| Local suite | `1d76650fdb6ce12326e8f3695a8c2795e8a8d4a634729bb1830669be5e67135c` |
+| Stage manifest | `87938f0149f96b94ccddeab8dd4092c796ec45884310360fe9a8c31968d94d48` |
+| Session comparison | `98c3f76979d6a2b1c774a672a67050404212f6a59a9fb557d151021b5234d21e` |
+| Synthetic close comparison | `4a9681a9da62e3e783f415ab457a280c35a85fdd126a3d3ead1cc8f3bbd878e0` |
+
+Windows caseproof16, original getter, availability query, independent
+traffic observation and hardware are NOT RUN. AC-001 and AC-002 remain
+open. An isolated original run needs its own review. Neither a positive
+nor a negative fixture result establishes a bus request.
