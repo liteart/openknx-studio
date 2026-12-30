@@ -1385,3 +1385,70 @@ or KNX hardware. AC-001 and AC-002 remain open.
 | 013-caseproof13.log | `b6258395f34635371bdb92a3d8a8f161c845eac838641c4a79acf2745b45f8c5` |
 | 013-caseproof13-build.json | `02ba6cc1a8946f171f4e9744895d9e12b33744b0a20bd66dbf02642466468f6a` |
 | 013-caseproof13-session.txt | `2d7bb9b7b1c67e49d1bb0f93212c2602c9b3711e84f6510307d2ac1441b70467` |
+
+### Original MDT passive inspection 07 (2026-12-30 UTC)
+
+**PASS for candidate discovery** at `9f04d9689de96a1ddfcdc5c6a81463d1b192a97f`.
+The disabled original UI showed groups 01 through 16. At 19:39:09.7674460
+the first traversal visited 234 nodes and reported a partial candidate.
+At 19:39:14.8157098 the second visited 1,824 nodes and reported
+`1,1,VISIBLE_CANDIDATE` and `6,1,NAME_OWNER_CANDIDATE`. One of six
+instance bindings matched the expected name, exact command type and
+factory owner. Static field identity, worker readiness and handler
+identity remain unknown. No menu selection, availability query, command
+execution, edit, Windows event log query or KNX operation was performed.
+
+The second observation followed the first by 5.0482638 seconds.
+An attempted early window close via Alt+F4 and interaction with the
+host title bar left the window open. The recorded close reason was
+`HOLD_DEADLINE` at 19:49:09.8789894. A shorter future observation
+could close the host after committing the second receipt and retain
+a bounded timeout for missing results. Keep shutdown and cleanup checks.
+
+Repeated the inspection 05 Windows preview and console commands with
+the caseproof13 outputs in a fresh stage. The preview checked 67 files
+and two policy stores. SSH was closed before link disconnection.
+The operator approved the helper. The worker logged 595 link checks,
+20 monitor records, exit 0 and empty stderr. At 19:49:23 it confirmed
+quiet processes and restoration of both Windows rules and three
+logging profiles.
+
+Proxmox showed one disconnected adapter and no observed device
+forwarding. The one-second loop from inspection 05 displayed 24
+identical samples from 19:38:07 through 19:49:39. The disconnected
+check at 19:50:00 agreed. During disconnection the operator separately
+authorized a persistent VM firewall change. The host showed the two
+gateway-specific IPv4 drops before and after link restoration at
+19:50:33. SSH and the RDP TCP port were reachable afterwards.
+This run used full link isolation. Gateway-specific filtering alone
+does not establish multicast isolation or exclude indirect paths.
+The current Windows helper requires a disconnected adapter, an
+unelevated worker and explicit blocks in both directions.
+
+In the private guest evidence directory the local policy suites passed
+77 fixture, 38 startup, 18 admission and 11 budget checks. The synthetic
+comparison accepted two shapes and rejected six. All eleven retrieved
+files matched guest byte counts and hashes. The local audit confirmed
+correspondence with the retained run identifier.
+
+```sh
+python3 -IB owner13/compare.py --caseproof13
+python3 -IB inspect07-prep/prepare.py --verified-report 02ba6cc1a8946f171f4e9744895d9e12b33744b0a20bd66dbf02642466468f6a
+python3 -IB owner13/prepare_audit.py --synthetic
+python3 -IB owner13/prepare_audit.py e5d70cacee362a869c62e1a5bc7c6d62f2e673e95e27a26bae048d39f1821d47 01c8745c38bb894f6e8fe5ceb37a2a90c1494caf6efdcfbb458e9272922f6911 02ba6cc1a8946f171f4e9744895d9e12b33744b0a20bd66dbf02642466468f6a
+cd closed-07 && python3 -IB ../owner13/audit_binding.py inspect "$RUN_ID" --window
+```
+
+| Private evidence | SHA-256 |
+|---|---|
+| Start.ps1 | `bb994e1200951aac89bdd4021b80ba072e14fad616970bbea21fe58f897e7494` |
+| Shield.ps1 | `01c8745c38bb894f6e8fe5ceb37a2a90c1494caf6efdcfbb458e9272922f6911` |
+| Guest hash list | `34ae2fad9bb0dbca7a1b58820819bcaa65c298bce7909216c38dc318ad9692b4` |
+| Original log | `d89ae200043b4d81beecc5d9a600ce06afe8c772db58646809701b01c61d9251` |
+| Helper events | `1421366965d8f8b8da02a94cfaa16b97672e30c6e8cfa2515313e3ecd2052003` |
+| Manual console notes | `0014c656d2e6dd9be9c13c29487924c10c444e28fcb1b075d10ae243db5efe30` |
+| Private comparison | `7f738aa1ca8306d7fd66eed9902d62bc5d30782527a7523662e3198c2c3a2cf3` |
+
+AC-001 and AC-002 still require one attributed original availability
+request with explicit denial and independent traffic observation
+during that same run. Keep command execution disabled.
