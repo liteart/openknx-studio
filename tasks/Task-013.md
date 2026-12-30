@@ -963,3 +963,65 @@ The [retrieved edit files](Task-010.md#retrieved-windows-edit-window-evidence--2
 validate the local record relationships for another mode. They
 contain no supplementary application-event report or original
 connection denial. Task-013 remains Blocked on AC-001 and AC-002.
+
+### Denial with a disabled parent · 2026-12-30
+
+**Local checks PASS. Windows execution of this change NOT RUN.**
+Source `26b8899b08d80f409e7a7cd0d0829836628c78cc` on
+`c789cac5a9551fe1c98db7745ac7c70e67d1f466` adds the
+[disabled outer container](../docs/DCA-GROUP-AVAILABILITY.md#disabled-outer-container)
+case. The previous 19 Windows cases had no disabled host around the
+routed query. The additional fixture requires the exact effective
+state during all four events and the proxy rejection. Two preflight
+negatives require no query or callback. The Windows driver still
+requires the previous cases. No host, original-entry guard or guest
+policy was changed.
+
+The earlier draft increased the output limit. Measuring the complete
+receipt with CRLF gave 3,297 bytes, so the existing 4,096-byte cap is
+retained. The length is checked even when testing the driver on macOS.
+Independent review covered the disabled-state assertions, both negative
+cases and the owned driver. The coordinator checked the final cap,
+repeated the compiler and receipt checks, and matched the staged source
+bytes to the integrated copies. No earlier Windows result is reused as
+a run of this new fixture.
+
+Here `$G` denotes the private guest evidence root, `$P` the local
+PowerShell 7.6.7 directory and `$Refs` the six pinned Task-148 .NET 4.8
+reference assemblies' directory. The first two commands ran at the
+editor root on macOS 27.2.1 arm64. The remainder ran in `$G`.
+
+```sh
+"$P/pwsh" -NoLogo -NoProfile -NonInteractive -File "$G/later-compile-a/typecheck.ps1" -Worktree "$PWD" -ReferenceDirectory "$Refs" -RoslynDirectory "$P"
+"$P/pwsh" -NoLogo -NoProfile -NonInteractive -File experiments/dca-constructor/Test-OwnedAvailabilityRoute.ps1 -SelfTest
+cd "$G"
+python3 -IB disabled-route-11/finalstage.py --owned-only e291790e788137c4c863f285368d670e948998761f13bb19a614459c0a0732b7 1fb3d0f38ea42963ca7ba2f28f355a21f414f60e7b108b9c7a7d3aa17cb8f2dc
+python3 -IB disabled-route-11/compare.py --offline-controls
+```
+
+The host, launcher, owned library and owned route compiled in memory
+with Roslyn C# 5. The PowerShell check accepted two receipts and
+rejected 31, with 37 timing and nine log cases. The private driver
+rechecked the 30-file manifest, eleven reusable sources and five
+selected sources. Eight malformed frames were refused against the
+earlier 47-record baseline. The [integrated checks](Task-010.md#closed-windows-observations--2026-12-30)
+also passed with 45 constructor cases, ten PowerShell suites, 58 Rust
+tests, one archived transcript, 34 script tests, lint, formatting,
+scope and whitespace checks.
+
+| Private record | SHA-256 |
+|---|---|
+| `later-compile-a/typecheck.ps1` | `42812a082075d63c60e2d4b46831ce56659badaa67381c1189450b151a45ddb0` |
+| `disabled-route-11/typecheck-final.log` | `a750bab9ad3a68f8fbd5e8548a18d49b7abf71cec90cf6e8e074ccbfacfe98bc` |
+| `disabled-route-11/self-final.log` | `6fa7f60e9edb790af09bec097c0171fb5768b57e7f67951cd4bd416d5fc2bf38` |
+| `disabled-route-11/finalstage.py` | `de555d5f9e093b793f9f2079771037a2036fbdb245fbf3a7733c8672b859f96d` |
+| `013-caseproof11-finalstage.log` | `7d156e90a5f283b16cf6b3b68f6be8a83f5fc572b5a8a1618f4af6d23f7cb692` |
+| `caseproof11/Run.ps1` | `8be9176375778848fd5c67e83cb5712bcbd086c03e7514f6c7b29ca7247054c6` |
+| `disabled-route-11/compare.py` | `381464123e9e4b444afc97166e09e46d564c2b7d3d76ae6fe681ebfb25fec7ec` |
+| `loader-and-later-02/013-closed-disabled.log` | `f35c480344d364104cf7fa7b9fbf62f4993661acf0e8323b3d576c41b65454b7` |
+
+The separate Task-010 window showed an original offline edit and a
+controlled startup failure. Neither selected an availability request.
+Task-013 remains Blocked on the actual Windows observation, original
+route, isolation and matching traffic evidence. No guest transfer,
+hardware call or new event-store access occurred in this increment.
