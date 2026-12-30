@@ -717,7 +717,15 @@ internal static class OwnedAvailabilityRoute
 
 #if OWNED_PRESENT_TREE_TEST
     sealed class PresentMain : Grid { }
-    sealed class PresentView : Grid { }
+    sealed class PresentView : Grid
+    {
+        // Metadata only: the observer must never read this value or initialize the type.
+        public static readonly OwnedBindingCommand CmdSwitchGroup = null;
+    }
+    sealed class OwnedBindingCommand : RoutedUICommand
+    {
+        internal OwnedBindingCommand(string name, Type owner) : base(String.Empty, name, owner) { }
+    }
     sealed class PresentOther : Grid { }
     sealed class PresentDerivedTree : TreeView { }
 
@@ -797,6 +805,59 @@ internal static class OwnedAvailabilityRoute
     }
 
     static int presentCases;
+    static void RunPresentBinding()
+    {
+        const string candidate = " group-binding=1,1,NAME_OWNER_CANDIDATE field=UNKNOWN";
+        for (int mode = 0; mode < 22; mode++)
+        {
+            var f = new PresentFixture(0);
+            var host = new Border { Child = f.Main, IsEnabled = false };
+            var command = new OwnedBindingCommand("CmdSwitchGroup", typeof(PresentView));
+            f.View.CommandBindings.Add(new CommandBinding(command));
+            string expected = candidate;
+            if (mode == 1) { f.View.CommandBindings.Clear(); expected = " group-binding=0,0,NAME_ABSENT field=UNKNOWN"; }
+            if (mode == 2) { f.View.CommandBindings.Add(new CommandBinding(command)); expected = " group-binding=2,2,AMBIGUOUS field=UNKNOWN"; }
+            if (mode == 3) { f.View.CommandBindings[0].Command = new RoutedUICommand(String.Empty, "CmdSwitchGroup", typeof(PresentView)); expected = " group-binding=1,0,TYPE_MISMATCH field=UNKNOWN"; }
+            if (mode == 4) { f.View.CommandBindings[0].Command = new OwnedBindingCommand("Other", typeof(PresentView)); expected = " group-binding=1,0,NAME_ABSENT field=UNKNOWN"; }
+            if (mode == 5) { f.View.CommandBindings[0].Command = new OwnedBindingCommand("CmdSwitchGroup", typeof(PresentMain)); expected = " group-binding=1,0,OWNER_MISMATCH field=UNKNOWN"; }
+            if (mode == 12) { for (int i = 0; i < 128; i++) f.View.CommandBindings.Add(new CommandBinding(command)); expected = " group-binding=128,0,LIMIT field=UNKNOWN"; }
+            var observer = f.Observer();
+            observer.OwnedBindingIdentity(typeof(OwnedBindingCommand), mode == 15 ? null
+                : typeof(PresentView).GetField("CmdSwitchGroup", BindingFlags.Public | BindingFlags.Static));
+            // The fixture simulates visibility admission; all controls remain unshown.
+            observer.Observe(f.Main, true); observer.Observe(f.View, true); observer.Observe(f.Tree, true);
+            if (mode == 6) host.IsEnabled = true;
+            if (mode == 7) host.Child = null;
+            if (mode == 8) f.Main.Children.Remove(f.View);
+            if (mode == 9) f.View.Children.Remove(f.Tree);
+            if (mode == 11) { var other = new PresentView(); f.Main.Children.Add(other); observer.Observe(other, true); }
+            if (mode == 15) expected = " group-binding=1,1,FIELD_UNQUALIFIED field=UNKNOWN";
+            if (mode == 16) f.View.Visibility = Visibility.Hidden;
+            if (mode == 17) { var other = new PresentView(); f.View.Children.Remove(f.Tree); f.View.Children.Add(other); other.Children.Add(f.Tree); }
+            int checks = 0;
+            Func<bool> continuation = delegate {
+                checks++;
+                if (mode == 21 && checks == 8) host.IsEnabled = true;
+                if ((mode == 18 && checks == 5) || (mode == 19 && checks == 8)) f.View.CommandBindings[0].Command = new OwnedBindingCommand("CmdSwitchGroup", typeof(PresentView));
+                return mode != 13 && (mode != 14 || checks < 3);
+            };
+            if (mode >= 6 && mode <= 11 || mode == 13 || mode == 14 || (mode >= 16 && mode <= 19) || mode == 21) expected = String.Empty;
+            string actual = observer.BindingSuffix(mode == 10, continuation);
+            Require(actual == expected, "PRESENT_BINDING_CASE_" + mode);
+            if (mode == 20)
+            {
+                Require(observer.BindingsCurrent(), "PRESENT_BINDING_INITIAL");
+                f.View.CommandBindings[0].Command = new OwnedBindingCommand("CmdSwitchGroup", typeof(PresentView));
+                Require(!observer.BindingsCurrent(), "PRESENT_BINDING_CHANGED_BEFORE_RECORD");
+            }
+            Require(!f.Main.IsVisible && !f.View.IsVisible && !f.Tree.IsVisible, "PRESENT_BINDING_UNSHOWN");
+            if (mode == 0) Console.WriteLine("OWNED_PRESENT_BINDING_WITNESS" + actual
+                + " visibility=SIMULATED static-field=NOT_READ handler=UNKNOWN route=NOT_QUERIED");
+            GC.KeepAlive(host);
+        }
+        Console.WriteLine("OWNED_PRESENT_BINDING_SUITE PASS cases=22 absent-duplicate-type-name-owner=CHECKED enabled-detached-partial-lifetime=CHECKED wrong-instance=CANDIDATE_ONLY original-runtime=NOT_RUN");
+    }
+
     static void PresentCase(ReferenceDcaPresentTree observer, bool limited, string expected)
     {
         Require(observer.Suffix(limited) == " group-tree=" + expected, "PRESENT_TREE_RESULT");
@@ -912,6 +973,7 @@ internal static class OwnedAvailabilityRoute
             RunDisabledHost();
 #if OWNED_PRESENT_TREE_TEST
             RunPresentTree();
+            RunPresentBinding();
 #endif
             Console.WriteLine("OWNED_AVAILABILITY_SUITE PASS cases=" + cases
                 + " original-runtime=NOT_RUN window=NOT_CREATED execution=NOT_CALLED");

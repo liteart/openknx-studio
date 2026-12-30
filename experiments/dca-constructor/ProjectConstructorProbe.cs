@@ -202,7 +202,7 @@ internal sealed class ReferenceDcaTreeOpportunity
     internal void Cancel(){Interlocked.Exchange(ref state,3);}
 }
 
-// A later bounded visual snapshot only. No text, binding, layout or model access.
+// A later bounded visual snapshot and passive command identity only. No query or model access.
 internal static class ReferenceDcaLaterTree
 {
     internal static bool Scan(FrameworkElement root,ReferenceDcaPresentTree observation,Func<bool> continuation,out int visited,out bool limited)
@@ -238,7 +238,8 @@ internal static class ReferenceDcaLaterTree
             if(!Scan(root,observation,continuation,out count,out limited))return;
             string receipt="DCA_GROUP_TREE_LATER visited="+count.ToString(CultureInfo.InvariantCulture)
                 +observation.Suffix(limited)+" worker=UNKNOWN timing=OPPORTUNITY";
-            if(continuation())record(receipt);
+            receipt+=observation.BindingSuffix(limited,continuation);
+            if(continuation()&&observation.BindingsCurrent())record(receipt);
         }catch{if(continuation())throw;}
     }
 }
@@ -249,16 +250,19 @@ internal sealed class ReferenceDcaPresentTree
     readonly FrameworkElement root;
     readonly Module original;
     readonly Dispatcher dispatcher;
-    DependencyObject observedView;
+    DependencyObject observedView,observedTree;
     bool qualified,hidden,partial;
     int views,trees;
 #if OWNED_PRESENT_TREE_TEST
     Type ownedMain,ownedView;
+    Type ownedCommand;FieldInfo ownedCommandField;bool ownedUnshown;
     internal static ReferenceDcaPresentTree ForOwned(FrameworkElement root,Module module,Type main,Type view)
     {
         var result=new ReferenceDcaPresentTree(root,module);
         result.ownedMain=main;result.ownedView=view;result.qualified=result.QualifiedRoot();return result;
     }
+    internal void OwnedBindingIdentity(Type command,FieldInfo field)
+    {ownedCommand=command;ownedCommandField=field;ownedUnshown=true;}
 #endif
     internal ReferenceDcaPresentTree(FrameworkElement root,Module original)
     {
@@ -298,7 +302,7 @@ internal sealed class ReferenceDcaPresentTree
         if(Known(type,false)&&UnderRoot(node,false)){if(views==0)observedView=node;if(views<2)views++;hidden|=!visible;}
         else if(type==typeof(System.Windows.Controls.TreeView)
             &&String.Equals(((FrameworkElement)node).Name,"treeViewGroups",StringComparison.Ordinal)
-            &&UnderRoot(node,true)){if(trees<2)trees++;hidden|=!visible;}
+            &&UnderRoot(node,true)){if(trees==0)observedTree=node;if(trees<2)trees++;hidden|=!visible;}
     }
     internal bool MatchesRoot(FrameworkElement candidate){return qualified&&Object.ReferenceEquals(root,candidate);}
     internal string Suffix(bool limited)
@@ -306,6 +310,87 @@ internal sealed class ReferenceDcaPresentTree
         string state=!qualified?"UNQUALIFIED":views>1||trees>1?"AMBIGUOUS":views==1&&trees==1
             ?(hidden?"HIDDEN_CANDIDATE":"VISIBLE_CANDIDATE"):"UNOBSERVED";
         return " group-tree="+views.ToString(CultureInfo.InvariantCulture)+","+trees.ToString(CultureInfo.InvariantCulture)+","+state+(limited||partial?"_PARTIAL":String.Empty);
+    }
+    bool BindingVisible(UIElement element)
+    {
+#if OWNED_PRESENT_TREE_TEST
+        if(ownedUnshown)return element.Visibility==Visibility.Visible;
+#endif
+        return element.IsVisible;
+    }
+    bool BindingReady(Func<bool> continuation)
+    {
+        return continuation()&&BindingAttached()&&continuation()&&BindingAttached();
+    }
+    bool BindingAttached()
+    {
+        if(!qualified||partial||views!=1||trees!=1||hidden||!dispatcher.CheckAccess())return false;
+        var view=observedView as FrameworkElement;var tree=observedTree as System.Windows.Controls.TreeView;
+        var host=root.Parent as System.Windows.Controls.Border;
+        return view!=null&&tree!=null&&host!=null&&Object.ReferenceEquals(host.Child,root)
+            &&Object.ReferenceEquals(System.Windows.Media.VisualTreeHelper.GetParent(root),host)
+            &&Object.ReferenceEquals(host.Dispatcher,dispatcher)&&Object.Equals(host.ReadLocalValue(UIElement.IsEnabledProperty),false)
+            &&!host.IsEnabled&&!root.IsEnabled&&!view.IsEnabled&&!tree.IsEnabled
+            &&BindingVisible(root)&&BindingVisible(view)&&BindingVisible(tree)
+            &&Known(view.GetType(),false)&&UnderRoot(view,false)&&UnderRoot(tree,true)&&!partial;
+    }
+    bool KnownCommand(Type type)
+    {
+#if OWNED_PRESENT_TREE_TEST
+        if(ownedCommand!=null)return type==ownedCommand;
+#endif
+        return type!=null&&Object.ReferenceEquals(type.Module,original)&&type.MetadataToken==0x02000030
+            &&String.Equals(type.FullName,"Dali.DcaApp.Command",StringComparison.Ordinal)
+            &&type.BaseType==typeof(System.Windows.Input.RoutedUICommand);
+    }
+    System.Windows.Input.ICommand[] snapshot;
+    internal bool BindingsCurrent()
+    {
+        if(snapshot==null)return true;
+        if(!BindingAttached())return false;
+        var bindings=((UIElement)observedView).CommandBindings;
+        if(bindings.Count!=snapshot.Length)return false;
+        for(int i=0;i<snapshot.Length;i++)
+            if(!Object.ReferenceEquals(bindings[i].Command,snapshot[i]))return false;
+        return true;
+    }
+    internal string BindingSuffix(bool limited,Func<bool> continuation)
+    {
+        snapshot=null;
+        if(limited||!BindingReady(continuation))return String.Empty;
+        var bindings=((UIElement)observedView).CommandBindings;int count=bindings.Count,matches=0;
+        if(count>128)return BindingReady(continuation)?" group-binding=128,0,LIMIT field=UNKNOWN":String.Empty;
+        var commands=new System.Windows.Input.ICommand[count];bool name=false,exact=false,owner=false;
+        FieldInfo field;
+#if OWNED_PRESENT_TREE_TEST
+        if(ownedCommand!=null)field=ownedCommandField;else
+#endif
+        field=original.ResolveField(0x0400015b);
+        bool metadata=field!=null&&field.DeclaringType==observedView.GetType()&&Object.ReferenceEquals(field.Module,original)
+            &&field.Name=="CmdSwitchGroup"&&field.IsPublic&&field.IsStatic&&field.IsInitOnly&&!field.IsLiteral
+            &&KnownCommand(field.FieldType);
+        for(int i=0;i<count;i++){
+            if(!BindingReady(continuation)||bindings.Count!=count)return String.Empty;
+            commands[i]=bindings[i].Command;
+            // These nonvirtual WPF base getters inspect an existing command only. The fixed
+            // name is a lookup candidate, not an assertion about the original field's value.
+            var command=commands[i] as System.Windows.Input.RoutedCommand;
+            if(command==null||!String.Equals(command.Name,"CmdSwitchGroup",StringComparison.Ordinal))continue;
+            name=true;
+            if(!KnownCommand(command.GetType()))continue;
+            exact=true;
+            if(command.OwnerType!=observedView.GetType())continue;
+            owner=true;matches++;
+        }
+        string state=!metadata?"FIELD_UNQUALIFIED":!name?"NAME_ABSENT":!exact?"TYPE_MISMATCH"
+            :!owner?"OWNER_MISMATCH":matches==1?"NAME_OWNER_CANDIDATE":"AMBIGUOUS";
+        if(!BindingReady(continuation)||bindings.Count!=count)return String.Empty;
+        snapshot=commands;
+        if(!BindingReady(continuation)||!BindingsCurrent())return String.Empty;
+        // No static field read: BeforeFieldInit permits an unexecuted class initializer even
+        // after instance construction. Name and owner cannot establish field identity.
+        return " group-binding="+count.ToString(CultureInfo.InvariantCulture)+","+matches.ToString(CultureInfo.InvariantCulture)
+            +","+state+" field=UNKNOWN";
     }
     internal static bool CanAppend(long used,int bytes,int suffix)
     {return used>=0&&used<=65536&&bytes>=0&&bytes<=1536&&suffix>=0&&suffix<=64&&used<=65536-40-bytes-suffix;}
@@ -5662,7 +5747,7 @@ internal static class ProjectConstructorProbe
                             if(!laterTree.Take()||!continuation())return;
                             var observation=new ReferenceDcaPresentTree(view,original);
                             ReferenceDcaLaterTree.Observe(view,observation,continuation,delegate(string receipt){
-                                lock(LogLock){if(continuation()&&ReferenceDcaPresentTree.CanAppend(logBytes,Encoding.UTF8.GetByteCount(receipt),0))Record(receipt);}
+                                lock(LogLock){if(continuation()&&observation.BindingsCurrent()&&ReferenceDcaPresentTree.CanAppend(logBytes,Encoding.UTF8.GetByteCount(receipt),0))Record(receipt);}
                             });
                         }catch{
                             lock(LogLock){if(!continuation())return;Record("DCA_GROUP_TREE_LATER_ERROR outcome=FAILED");}

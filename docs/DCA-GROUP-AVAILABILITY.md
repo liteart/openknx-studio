@@ -363,6 +363,32 @@ A missing record gives no evidence about the presence of a child.
 The owned unshown WPF tests simulate insertion and cancellation.
 They do not exercise the original window or establish isolation.
 
+#### Passive command binding observation
+
+The [original Windows inspection](../tasks/Task-013.md#original-mdt-passive-inspection-05-2026-12-30-utc)
+found a single visible candidate in the later scan. The next version
+can append `group-binding=total,matches,state field=UNKNOWN` to that
+scan only. An incomplete traversal, hidden or ambiguous target, lost
+attachment or open input path provides no binding evidence.
+
+Inspect at most 128 entries in the commissioning view's
+[instance bindings](https://learn.microsoft.com/en-us/dotnet/api/system.windows.uielement.commandbindings?view=windowsdesktop-10.0).
+The count in `128,0,LIMIT` is capped. Require field metadata for
+`0400015B`, including declaring type, flags and command type. Never
+read the static value. The archived view has type attributes 1048577,
+including [BeforeFieldInit](https://learn.microsoft.com/en-us/dotnet/api/system.reflection.typeattributes?view=netframework-4.8.1).
+An existing view does not establish when its static fields were initialized.
+
+Compare each [bound command](https://learn.microsoft.com/en-us/dotnet/api/system.windows.input.commandbinding.command?view=windowsdesktop-10.0)
+against the literal name `CmdSwitchGroup`, exact type from the original
+module and owner equal to the view type. The name and owner are hypotheses.
+A single match yields `NAME_OWNER_CANDIDATE`. A different command instance
+can have the same metadata. The observation does not establish the static
+field value, handler, route or callback. A missing name says nothing about
+other names or class-level bindings. The observer checks the command
+references in order and the disabled visual ancestry again before logging.
+It never opens a menu, requests availability or executes a command.
+
 ## Consequences for an isolated test
 
 The existing diagnostic invokes the SDK directly before original UI

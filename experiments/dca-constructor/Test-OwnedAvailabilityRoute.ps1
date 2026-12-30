@@ -55,6 +55,8 @@ $expectedLines = @(
     'OWNED_LATER_TREE_SUITE PASS cases=5 insertion=OWNED_UNSHOWN once=True cancellation=True bounds=True original-runtime=NOT_RUN'
     'OWNED_LATER_REENTRANCY PASS cases=6 cancellation-detach-hide=SUPPRESSED active-error=RETHROWN original-runtime=NOT_RUN'
     'OWNED_PRESENT_TREE_SUITE PASS cases=17 real-tree=UNSHOWN visibility=HIDDEN navigation=NOT_CALLED original-runtime=NOT_RUN'
+    'OWNED_PRESENT_BINDING_WITNESS group-binding=1,1,NAME_OWNER_CANDIDATE field=UNKNOWN visibility=SIMULATED static-field=NOT_READ handler=UNKNOWN route=NOT_QUERIED'
+    'OWNED_PRESENT_BINDING_SUITE PASS cases=22 absent-duplicate-type-name-owner=CHECKED enabled-detached-partial-lifetime=CHECKED wrong-instance=CANDIDATE_ONLY original-runtime=NOT_RUN'
     'OWNED_AVAILABILITY_SUITE PASS cases=19 original-runtime=NOT_RUN window=NOT_CREATED execution=NOT_CALLED'
 )
 $newline = [Environment]::NewLine
@@ -91,6 +93,11 @@ if ($PSCmdlet.ParameterSetName -ceq 'Policy') {
         @{code=0; text=$expected.Replace('OWNED_PRESENT_TREE_SUITE PASS cases=17', 'OWNED_PRESENT_TREE_SUITE PASS cases=16'); err=''; bad=$false},
         @{code=0; text=$expected.Replace('OWNED_LATER_TREE_SUITE PASS cases=5', 'OWNED_LATER_TREE_SUITE PASS cases=4'); err=''; bad=$false},
         @{code=0; text=$expected.Replace('cancellation-detach-hide=SUPPRESSED', 'cancellation-detach-hide=REPORTED'); err=''; bad=$false},
+        @{code=0; text=$expected.Replace(('OWNED_PRESENT_BINDING_WITNESS group-binding=1,1,NAME_OWNER_CANDIDATE field=UNKNOWN visibility=SIMULATED static-field=NOT_READ handler=UNKNOWN route=NOT_QUERIED'+$newline), ''); err=''; bad=$false},
+        @{code=0; text=$expected.Replace('NAME_OWNER_CANDIDATE field=UNKNOWN', 'MATCH field=EXACT'); err=''; bad=$false},
+        @{code=0; text=$expected.Replace('static-field=NOT_READ', 'static-field=READ'); err=''; bad=$false},
+        @{code=0; text=$expected.Replace('wrong-instance=CANDIDATE_ONLY', 'wrong-instance=MATCH'); err=''; bad=$false},
+        @{code=0; text=$expected.Replace('OWNED_PRESENT_BINDING_SUITE PASS cases=22', 'OWNED_PRESENT_BINDING_SUITE PASS cases=18'); err=''; bad=$false},
         @{code=0; text=$expected+$newline; err=''; bad=$false},
         @{code=0; text=$expected+$expected; err=''; bad=$false},
         @{code=0; text=$expected.TrimEnd(); err=''; bad=$false},
@@ -111,7 +118,7 @@ if ($PSCmdlet.ParameterSetName -ceq 'Policy') {
     $source=[IO.File]::ReadAllText((Join-Path $PSScriptRoot 'ProjectConstructorProbe.cs'))
     if(-not $source.Contains('internal sealed class ReferenceDcaTreeOpportunity')){throw 'DELAYED_TREE_IMPLEMENTATION_REQUIRED'}
     $laterStart=$source.IndexOf('internal sealed class ReferenceDcaTreeOpportunity',[StringComparison]::Ordinal)
-    $laterEnd=$source.IndexOf('// A later bounded visual snapshot only.',$laterStart,[StringComparison]::Ordinal)
+    $laterEnd=$source.IndexOf('// A later bounded visual snapshot and passive command identity only.',$laterStart,[StringComparison]::Ordinal)
     $proof=@'
 public static class LaterTreeProof {
  public static int Run(){
@@ -141,7 +148,7 @@ public static class LaterTreeProof {
                           'ReferenceDcaLaterTree.Observe(view,observation,continuation',
                           'Object.ReferenceEquals(window.Content,inspectionHost)','Object.ReferenceEquals(inspectionHost.Child,view)',
                           'inspectionHost.IsEnabled','worker=UNKNOWN timing=OPPORTUNITY',
-                          'if(!continuation())return false;','if(continuation())record(receipt);',
+                          'if(!continuation())return false;','if(continuation()&&observation.BindingsCurrent())record(receipt);',
                           '}catch{if(continuation())throw;}',
                           'lock(LogLock){if(!continuation())return;Record("DCA_GROUP_TREE_LATER_ERROR outcome=FAILED");}',
                           'finally{laterTree.Cancel();}')){
@@ -154,9 +161,19 @@ public static class LaterTreeProof {
     if($begin -lt 0 -or $end -le $begin){throw 'PRESENT_TREE_SOURCE'}
     $helper=$source.Substring($begin,$end-$begin)
     $production=[regex]::Replace($helper,'(?ms)^#if OWNED_PRESENT_TREE_TEST\r?\n.*?^#endif\r?\n','')
-    foreach($banned in @('ForOwned','ownedMain','ownedView','FindName','GetChildrenCount','GetChild(','.DataContext',
-                        'GetField(','.GetValue(','.Invoke(','.UpdateLayout(','.RaiseEvent(','.Execute(')) {
+    foreach($banned in @('ForOwned','ownedMain','ownedView','ownedCommand','ownedUnshown','FindName','GetChildrenCount','GetChild(','.DataContext',
+                        'GetField(','.GetValue(','.Invoke(','.UpdateLayout(','.RaiseEvent(','.Execute(','.CanExecute(','RunClassConstructor','NonPublic')) {
         if($production.Contains($banned)){throw ('PRESENT_TREE_PASSIVE_PRODUCTION '+$banned)}
+    }
+    foreach($required in @('receipt+=observation.BindingSuffix(limited,continuation);','original.ResolveField(0x0400015b)',
+                          'field.DeclaringType==observedView.GetType()','field.IsPublic&&field.IsStatic&&field.IsInitOnly',
+                          'type.MetadataToken==0x02000030','Dali.DcaApp.Command','type.BaseType==typeof(System.Windows.Input.RoutedUICommand)',
+                          'command.Name,"CmdSwitchGroup",StringComparison.Ordinal','command.OwnerType!=observedView.GetType()',
+                          'NAME_OWNER_CANDIDATE','field=UNKNOWN','count>128','bindings.Count!=count',
+                          'Object.ReferenceEquals(bindings[i].Command,snapshot[i])','if(limited||!BindingReady(continuation))',
+                          '!host.IsEnabled&&!root.IsEnabled&&!view.IsEnabled&&!tree.IsEnabled',
+                          'Object.Equals(host.ReadLocalValue(UIElement.IsEnabledProperty),false)')) {
+        if(-not $source.Contains($required)){throw ('PRESENT_BINDING_REQUIRED '+$required)}
     }
     foreach($required in @('Object.ReferenceEquals(type.Module,original)','0x02000046','0x0200003e',
                           'Dali.DcaApp.MainDialog','Dali.DcaApp.CommissioningView','type==typeof(System.Windows.Controls.TreeView)',
