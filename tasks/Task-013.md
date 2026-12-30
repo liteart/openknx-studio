@@ -742,3 +742,64 @@ original callback. AC-001 and AC-002 remain open.
 | `013-wfp-unit-windows.log` | `a0a7317c69bdddc5cae2d618a1b932dcc78e613ccac53646579c0c71baf34ad9` |
 | `013-wfp-wire-wincompare.log` | `bc146f95b1bf3b939612c5751c720f14974418b3cef8af5816af061d3e6b2731` |
 | `013-wfp-idle-windows.log` | `dcb0eb885fc9450648007e6be413d82894350c13f9dfba3469392483cebde61f` |
+
+### Restore the portable manifest test · 2026-12-30
+
+The manifest test collected every class between two host declarations.
+The original script passed at `95c68b63098837d12ed62a25f1372460a0dc70c8`.
+With the same script, `973bb5964a24a590ce765c238b5b4cfd09910641`
+failed to compile `MethodInfo` and `3ca182f6a6784f471543aebedf9f60b75a2f4515`
+failed on `DependencyObject`. Adjacent probe classes introduced both
+unresolved type references into the test compilation.
+
+Fix `27bcdf91d8936ae91e4f7c2a64fc64c78403b0cf` selects five named
+rule classes using their unique declarations and the source's
+column-one brace convention. The rules, host and existing assertions
+are unchanged. Review found no remaining defect in this extraction.
+Recheck it if the class layout changes. The 33 output lines on
+macOS arm64 with PowerShell 7.6.7 match the earlier passing report
+byte for byte. Six revised combinations included both failed revisions,
+CRLF input and an unpublished later observer. Fifteen copies with a
+missing or duplicated declaration or a moved opening brace were
+rejected. Windows, the original runtime and hardware were NOT RUN.
+
+With the private evidence paths, fixture variables and tool versions
+above, the ten PowerShell checks, 26 constructor tests, 58 Rust
+tests, one archived transcript and 34 script tests passed. Formatting,
+Clippy, lint, scope and whitespace checks passed. The private
+`manifest-013-fix` comparison uses separate copies of the two test
+sources and the existing local revisions. Use a fresh output directory
+when reproducing that comparison.
+
+```sh
+D=experiments/dca-constructor
+for t in GuestObservation GuestWfpObservation StateCandidate StateInspection StateRestore CompilerProfile ManifestSelection
+do
+  "$PWSH" -NoLogo -NoProfile -NonInteractive -File "$D/Test-$t.ps1"
+done
+for t in StableFixtureIdentity OwnedAvailabilityRoute HostBusDenial
+do
+  "$PWSH" -NoLogo -NoProfile -NonInteractive -File "$D/Test-$t.ps1" -SelfTest
+done
+python3 -IB "$G/manifest-013-fix/check_variants.py" --check
+python3 -IB -m unittest discover -s "$D" -p 'test_*.py' -v
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked --offline -- -D warnings
+cargo test --workspace --locked --offline
+cargo test --locked --offline --test task020-guard archived_owner_transcript_matches_the_validated_plan -- --ignored
+python3 -B -m unittest discover -s scripts
+python3 -B scripts/check_project_scope.py
+rustfmt --edition 2024 --check --config skip_children=true "$PROOF"/*.rs
+ruff check "$PROOF"/{verify,verify_connected,foreground_build,test_foreground_build}.py
+rustfmt --edition 2024 --check --config skip_children=true experiments/task153-broker/src/service_upgrade.rs
+git diff --check
+```
+
+| Private comparison input or record | SHA-256 |
+|---|---|
+| `check_variants.py` | `e1b9b6efc5679db213f810a6d4ffc04e40a711e7f047d72b9e9c05e1f6d5cc5e` |
+| `selection-recheck.log` | `32926a63d4d3193da61083fd293bed8dc0821d5936ffc2a306d4e4340aa53995` |
+| `95c68b6.log` and `fixed-a.log` | `00122f2eb568d8949ee15db85128d528cd24b927436e6f9301e5b8a82de4cfc6` |
+| `project-01.log` | `a88f28fa89c3a845e220627dee133b1ab9cec8cc0ba2560cf15b1596b3083b28` |
+
+This check restores offline coverage only. AC-001 and AC-002 remain open.
