@@ -2676,3 +2676,26 @@ The original `--check-observation` still checks only its own input.
 The separate `--observe-switches` command accepts only its original
 input digest. Preserve the same exact selection for any authorized
 observation.
+
+## Prepare the local host update
+
+Task-217 is a local preparation proof for the Task-216 review window.
+The unsigned development package may add only the updater and a second
+copy of the reviewed host under the unused names ending in
+`replacement-update` and `replacement-next`. Its sole preinstall action
+runs the bundled destination checker. Stop on any mismatch, occupied
+destination or installer refusal. Require exclusive administration
+throughout installation and any later exchange.
+
+After a separately approved installation, independently compare both
+installed files and the original host with the retained inventory.
+Activation and restoration are distinct operator decisions. Each operation
+must verify its own installed identity and the exact ordered pair, hold
+the existing enrollment lock, check the retired store and observe no
+running service images. Exchange the two names in one filesystem operation,
+sync the directory and verify the reversed identities. The inactive name
+keeps the other version. No copying over a running image, deletion,
+automatic reversal, service start or device authorization is included.
+Process observations cannot exclude a concurrent privileged launch.
+If the outcome is uncertain or the receipt is missing, preserve both
+names and reconcile the state before deciding on any further action.

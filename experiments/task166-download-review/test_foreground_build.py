@@ -49,7 +49,7 @@ def metadata(base, profile=BUILD.FOREGROUND):
         for name, source in profile.commands.items()
     ]
     resolve = {"root": BUILD.BROKER}
-    if profile in (BUILD.ADMINISTRATION, BUILD.RETIREMENT, BUILD.CHECKED):
+    if profile in (BUILD.ADMINISTRATION, BUILD.RETIREMENT, BUILD.CHECKED, BUILD.UPDATE):
         rev = "287bd5c94644688ac2eb93bf09f10a37bc509e0c"
         packages.append(
             {
@@ -466,6 +466,29 @@ class AdministrationBuildTests(unittest.TestCase):
                     ),
                 ],
             )
+
+
+class UpdateBuildTests(unittest.TestCase):
+    def test_pinned_update_commands(self):
+        self.assertEqual(
+            BUILD.UPDATE.commands,
+            {
+                "task217-update-host": "update_host_main.rs",
+                "task153-install-preflight": "install_preflight.rs",
+            },
+        )
+        self.assertEqual(BUILD.UPDATE.graph, BUILD.ADMINISTRATION.graph)
+        self.assertEqual(BUILD.UPDATE.local, BUILD.ADMINISTRATION.local)
+        for mode in (
+            "connected",
+            "build_checked",
+            "build_retirement",
+            "build_administration",
+            "update_only",
+            "placement_only",
+        ):
+            with self.subTest(mode=mode), self.assertRaises(ValueError):
+                VERIFY.run(build_update=True, **{mode: True})
 
 
 class CheckedBuildTests(unittest.TestCase):

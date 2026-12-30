@@ -200,6 +200,7 @@ pub(crate) fn no_open_service_image(image: &'static str) -> Result<(), Error> {
         image,
         "/Library/PrivilegedHelperTools/org.openknxstudio.operator"
             | "/Library/PrivilegedHelperTools/org.openknxstudio.replacement"
+            | "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-next"
     ) {
         return Err(Error::ProcessInspectionInconclusive);
     }

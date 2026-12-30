@@ -37,6 +37,34 @@ def copy_review_source(name, target):
     shutil.copyfile(path, target)
 
 
+def stage_update(broker):
+    for name in ("update_host.rs", "update_host_tests.rs", "update_host_main.rs"):
+        copy_review_source(name, broker / "src" / name)
+    with (broker / "src/lib.rs").open("a") as source:
+        source.write("\npub mod update_host;\n")
+    with (broker / "Cargo.toml").open("a") as manifest:
+        manifest.write('\n[[bin]]\nname = "task217-update-host"\npath = "src/update_host_main.rs"\n')
+
+
+def check_update_refusals(command, empty):
+    if os.geteuid() == 0 or not command.is_absolute():
+        raise ValueError("Unprivileged local tests required")
+    pins = ["a" * 64, "b" * 40]
+    cases = [([], "arguments"), (["--approve", *pins], "arguments")]
+    for action in ("--activate-reviewed-host", "--restore-reviewed-host"):
+        cases.extend([([action, *pins], "installation"),
+                      ([action, *pins, "extra"], "arguments"),
+                      ([action, "0" * 64, pins[1]], "arguments")])
+    empty.mkdir()
+    for args, reason in cases:
+        result = subprocess.run([command, *args], cwd=empty, stdin=subprocess.DEVNULL,
+                                capture_output=True, timeout=15)
+        if (result.returncode != 1 or result.stdout or any(empty.iterdir()) or
+                not result.stderr.startswith(f"replacement_update.{reason}: ".encode())):
+            raise ValueError("Unexpected host update command result")
+    print(f"HOST_UPDATE refusals={len(cases)}", flush=True)
+
+
 def stage_placement(broker, journal):
     for name in ("placement.rs", "placement_tests.rs", "placement_source.rs",
                  "placement_store.rs", "placement_store_tests.rs", "archive.rs",
@@ -272,10 +300,11 @@ def check_placement_command(base, broker):
 def run(connected=False, *, terminal_only=False, device_only=False, after_reader=None,
         connection_only=False, transfer_only=False, build_foreground=False, placement_only=False, archive_only=False,
         build_administration=False, failed_diagnostic_only=False, failed_archive_only=False,
-        build_retirement=False, expired_pair_only=False, checked_archive_only=False, build_checked=False):
+        build_retirement=False, expired_pair_only=False, checked_archive_only=False, build_checked=False,
+        update_only=False, build_update=False):
     offline_proofs = sum((placement_only, archive_only, failed_diagnostic_only, failed_archive_only,
-                          expired_pair_only, checked_archive_only))
-    offline_builds = sum((build_administration, build_retirement, build_checked))
+                          expired_pair_only, checked_archive_only, update_only))
+    offline_builds = sum((build_administration, build_retirement, build_checked, build_update))
     offline_build = offline_builds != 0
     if offline_build and (connected or terminal_only or device_only or after_reader is not None or
                           connection_only or transfer_only or build_foreground or offline_proofs or
@@ -394,7 +423,9 @@ def run(connected=False, *, terminal_only=False, device_only=False, after_reader
         lock = LOCK
         if not connected:
             stage_placement(broker, journal)
-            if not build_administration:
+            if update_only or build_update:
+                stage_update(broker)
+            if not (build_administration or build_update):
                 stage_failed_diagnostic(broker, journal)
                 stage_failed_archive(broker, journal)
                 if not offline_build or build_checked:
@@ -447,7 +478,17 @@ def run(connected=False, *, terminal_only=False, device_only=False, after_reader
             import foreground_build
             foreground_build.build(base, json.loads(result.stdout), cargo,
                                    administration=build_administration, retirement=build_retirement,
-                                   checked=build_checked)
+                                   checked=build_checked, update=build_update)
+            return
+        if update_only:
+            args = ("--locked", "--offline")
+            cargo("clippy", *args, "--lib", "--tests", "--", "-D", "warnings")
+            cargo("test", *args, "--lib", "update_host::")
+            for name in ("task153-install-preflight", "task217-update-host"):
+                cargo("test", *args, "--bin", name)
+            cargo("build", *args, "--bin", "task217-update-host")
+            debug = Path(json.loads(result.stdout)["target_directory"]) / "debug"
+            check_update_refusals(debug / "task217-update-host", base / "empty")
             return
         if connected:
             metadata = json.loads(result.stdout)
@@ -560,10 +601,11 @@ if __name__ == "__main__":
     options = sys.argv[1:]
     if options not in ([], ["--placement-only"], ["--archive-only"], ["--failed-diagnostic-only"],
                        ["--failed-archive-only"], ["--expired-pair-only"], ["--checked-archive-only"],
-                       ["--build-administration"], ["--build-retirement"], ["--build-checked"]):
+                       ["--build-administration"], ["--build-retirement"], ["--build-checked"],
+                       ["--build-update"], ["--update-only"]):
         raise SystemExit("Expected no argument, --placement-only, --archive-only, "
                          "--failed-diagnostic-only, --failed-archive-only, --expired-pair-only, "
-                         "--checked-archive-only, --build-administration, --build-retirement or --build-checked.")
+                         "--checked-archive-only, --build-administration, --build-retirement, --build-checked, --build-update or --update-only.")
     run(placement_only=options == ["--placement-only"], archive_only=options == ["--archive-only"],
         failed_diagnostic_only=options == ["--failed-diagnostic-only"],
         failed_archive_only=options == ["--failed-archive-only"],
@@ -571,4 +613,5 @@ if __name__ == "__main__":
         checked_archive_only=options == ["--checked-archive-only"],
         build_administration=options == ["--build-administration"],
         build_retirement=options == ["--build-retirement"],
-        build_checked=options == ["--build-checked"])
+        build_checked=options == ["--build-checked"],
+        update_only=options == ["--update-only"], build_update=options == ["--build-update"])
