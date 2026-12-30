@@ -24,6 +24,22 @@ struct Fixture {
 
 impl Fixture {
     fn new(live: bool) -> Self {
+        Self::with_socket(live, SOCKET)
+    }
+
+    fn checked(live: bool) -> (Self, Original) {
+        let fixture = Self::with_socket(live, CHECKED_SOCKET);
+        let archive = fixture.path().join(ARCHIVE);
+        fs::create_dir(&archive).unwrap();
+        fs::set_permissions(&archive, fs::Permissions::from_mode(0o700)).unwrap();
+        Self::write(&archive.join("earlier-evidence"), b"retained failure");
+        // The store must not inspect entries inside the earlier archive.
+        symlink("absent", archive.join("unopened")).unwrap();
+        let original = stamp(&File::open(archive).unwrap(), true).unwrap().original;
+        (fixture, original)
+    }
+
+    fn with_socket(live: bool, socket_name: &str) -> Self {
         let root = tempfile::Builder::new()
             .prefix("t210-")
             .permissions(fs::Permissions::from_mode(0o700))
@@ -60,9 +76,9 @@ impl Fixture {
         let execution = stamp(&File::open(path.join(EXECUTION)).unwrap(), true)
             .unwrap()
             .original;
-        let listener = UnixListener::bind(path.join(SOCKET)).unwrap();
+        let listener = UnixListener::bind(path.join(socket_name)).unwrap();
         {
-            let socket = path.join(SOCKET);
+            let socket = path.join(socket_name);
             fs::set_permissions(&socket, fs::Permissions::from_mode(0o600)).unwrap();
             exacl::setfacl(
                 &[&socket],
@@ -76,13 +92,13 @@ impl Fixture {
             .unwrap();
         }
         let acl = exacl::getfacl(
-            &path.join(SOCKET),
+            &path.join(socket_name),
             Some(AclOption::NATIVE_ID | AclOption::SYMLINK_ACL),
         )
         .unwrap()[0]
             .name
             .clone();
-        let found = socket::socket_stamp(&parent, &path, SOCKET, &acl).unwrap();
+        let found = socket::socket_stamp(&parent, &path, socket_name, &acl).unwrap();
         let socket = Original {
             dev: found.dev,
             ino: found.ino,
@@ -454,4 +470,393 @@ fn failed_store_rechecks_prior_file_identity() {
     );
     assert_eq!(result, Err(Failure::Uncertain));
     assert!(f.path().join(STAGING).exists());
+}
+
+#[test]
+fn checked_store_preserves_exact_set_and_leaves_failed_archive_unopened() {
+    let (f, prior_failed) = Fixture::checked(false);
+    let earlier = File::open(f.path().join(ARCHIVE)).unwrap();
+    let earlier_stamp = stamp(&earlier, true).unwrap();
+    let identities = FILES.map(|name| {
+        let m = fs::metadata(f.path().join(name)).unwrap();
+        (m.dev(), m.ino())
+    });
+    let mut initial_calls = 0;
+    assert_eq!(
+        f.attempt(&f.path()).preserve_checked(
+            prior_failed,
+            || {
+                initial_calls += 1;
+                true
+            },
+            || true,
+            || true,
+        ),
+        Ok(())
+    );
+    assert_eq!(initial_calls, 1);
+    let saved = f.path().join(CHECKED_ARCHIVE);
+    let directory = File::open(&saved).unwrap();
+    let found = stamp(&directory, true).unwrap().original;
+    assert_eq!((found.dev, found.ino), (f.execution.dev, f.execution.ino));
+    for (index, name) in FILES.into_iter().enumerate() {
+        let m = fs::metadata(saved.join(name)).unwrap();
+        assert_eq!((m.dev(), m.ino()), identities[index]);
+        assert_eq!(m.mode() & 0o7777, 0o600);
+        assert_eq!(fs::read(saved.join(name)).unwrap(), f.files()[index]);
+        assert!(!f.path().join(name).exists());
+    }
+    listing(
+        &directory,
+        &[FILES[0], FILES[1], FILES[2], FILES[3], CHECKED_SOCKET],
+    )
+    .unwrap();
+    let socket = socket::socket_stamp(&directory, &saved, CHECKED_SOCKET, &f.acl).unwrap();
+    assert_eq!((socket.dev, socket.ino), (f.socket.dev, f.socket.ino));
+    assert!(!f.path().join(EXECUTION).exists());
+    assert!(!f.path().join(STAGING).exists());
+    assert!(!f.path().join(CHECKED_SOCKET).exists());
+    assert!(stamp(&earlier, true).unwrap() == earlier_stamp);
+    assert!(stamp(&File::open(f.path().join(ARCHIVE)).unwrap(), true).unwrap() == earlier_stamp);
+    assert_eq!(
+        fs::read(f.path().join(ARCHIVE).join("earlier-evidence")).unwrap(),
+        b"retained failure"
+    );
+    assert_eq!(
+        fs::read_link(f.path().join(ARCHIVE).join("unopened")).unwrap(),
+        Path::new("absent")
+    );
+    assert_eq!(
+        f.attempt(&f.path())
+            .preserve_checked(prior_failed, || true, || true, || true),
+        Err(Failure::Conflict)
+    );
+    f.untouched();
+}
+
+#[test]
+fn checked_store_initial_comparison_veto_and_mutations_precede_any_probe() {
+    for case in ["veto", "file", "archive"] {
+        let (f, prior_failed) = Fixture::checked(true);
+        let mut calls = 0;
+        assert_eq!(
+            f.attempt(&f.path()).preserve_checked(
+                prior_failed,
+                || {
+                    calls += 1;
+                    match case {
+                        "file" => fs::write(f.path().join(FILES[1]), b"modified").unwrap(),
+                        "archive" => {
+                            Fixture::write(&f.path().join(ARCHIVE).join("unexpected"), b"retained")
+                        }
+                        _ => {}
+                    }
+                    case != "veto"
+                },
+                || true,
+                || true,
+            ),
+            Err(Failure::Conflict),
+            "{case}"
+        );
+        assert_eq!(calls, 1);
+        let listener = f.listener.as_ref().unwrap();
+        listener.set_nonblocking(true).unwrap();
+        assert_eq!(
+            listener.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+        assert!(f.path().join(EXECUTION).is_dir());
+        assert!(!f.path().join(STAGING).exists());
+        f.untouched();
+    }
+}
+
+#[test]
+fn checked_store_requires_exact_safe_failed_archive_identity_and_change_time() {
+    for case in [
+        "missing", "inode", "ctime", "mode", "acl", "symlink", "file",
+    ] {
+        let (f, mut prior_failed) = Fixture::checked(false);
+        let archive = f.path().join(ARCHIVE);
+        match case {
+            "missing" => fs::rename(&archive, f.root.path().join("earlier")).unwrap(),
+            "inode" => prior_failed.ino += 1,
+            "ctime" => prior_failed.changed.1 += 1,
+            "mode" => fs::set_permissions(&archive, fs::Permissions::from_mode(0o750)).unwrap(),
+            "acl" => exacl::setfacl(
+                &[&archive],
+                &[AclEntry::allow_user(
+                    &geteuid().to_string(),
+                    Perm::READ,
+                    None,
+                )],
+                None,
+            )
+            .unwrap(),
+            "symlink" | "file" => {
+                fs::rename(&archive, f.root.path().join("earlier")).unwrap();
+                if case == "symlink" {
+                    symlink(f.root.path().join("earlier"), &archive).unwrap();
+                } else {
+                    Fixture::write(&archive, b"retained");
+                }
+            }
+            _ => unreachable!(),
+        }
+        let mut initial_called = false;
+        assert_eq!(
+            f.attempt(&f.path()).preserve_checked(
+                prior_failed,
+                || {
+                    initial_called = true;
+                    true
+                },
+                || true,
+                || true
+            ),
+            Err(Failure::Conflict),
+            "{case}"
+        );
+        assert!(!initial_called);
+        assert!(f.path().join(EXECUTION).is_dir());
+        assert!(!f.path().join(STAGING).exists());
+        f.untouched();
+    }
+}
+
+#[test]
+fn checked_store_requires_exact_inventory_and_keeps_failed_mode_distinct() {
+    for case in [
+        "original", "both", "extra", "staging", "checked", "nonempty", "property", "many",
+    ] {
+        let (f, prior_failed) = Fixture::checked(false);
+        match case {
+            "original" => fs::rename(f.path().join(CHECKED_SOCKET), f.path().join(SOCKET)).unwrap(),
+            "both" => {
+                UnixListener::bind(f.path().join(SOCKET)).unwrap();
+            }
+            "extra" => Fixture::write(&f.path().join(".unexpected"), b"retained"),
+            "staging" => fs::create_dir(f.path().join(STAGING)).unwrap(),
+            "checked" => fs::create_dir(f.path().join(CHECKED_ARCHIVE)).unwrap(),
+            "nonempty" => Fixture::write(&f.path().join(EXECUTION).join("retained"), b"evidence"),
+            "property" => {
+                UnixListener::bind(f.path().join("operator.sock")).unwrap();
+            }
+            "many" => {
+                for index in 0..20 {
+                    Fixture::write(&f.path().join(format!("extra-{index}")), b"retained");
+                }
+            }
+            _ => unreachable!(),
+        }
+        assert_eq!(
+            f.attempt(&f.path())
+                .preserve_checked(prior_failed, || true, || true, || true),
+            Err(Failure::Conflict),
+            "{case}"
+        );
+        assert_eq!(f.run(), Err(Failure::Conflict), "{case}");
+        assert!(f.path().join(EXECUTION).is_dir());
+        f.untouched();
+    }
+    let f = Fixture::new(false);
+    assert_eq!(
+        f.attempt(&f.path())
+            .preserve_checked(f.execution, || true, || true, || true),
+        Err(Failure::Conflict)
+    );
+}
+
+#[test]
+fn checked_store_refuses_live_listener_without_sending_bytes() {
+    let (f, prior_failed) = Fixture::checked(true);
+    assert_eq!(
+        f.attempt(&f.path())
+            .preserve_checked(prior_failed, || true, || true, || true),
+        Err(Failure::Conflict)
+    );
+    let listener = f.listener.as_ref().unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let mut accepted = listener.accept().unwrap().0;
+    accepted.set_nonblocking(true).unwrap();
+    assert_eq!(accepted.read(&mut [0]).unwrap(), 0);
+    assert_eq!(
+        listener.accept().unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+    assert!(f.path().join(EXECUTION).is_dir());
+    assert!(!f.path().join(STAGING).exists());
+    f.untouched();
+}
+
+#[test]
+fn checked_store_preflights_long_future_paths_and_bounds_file_pins() {
+    let (f, prior_failed) = Fixture::checked(false);
+    let path = f.path();
+    for bytes in [b"".as_slice(), b"different", &[0; 16_385]] {
+        let mut wrong = f.attempt(&path);
+        wrong.files[1] = bytes;
+        assert_eq!(
+            wrong.preserve_checked(prior_failed, || true, || true, || true),
+            Err(Failure::Conflict)
+        );
+    }
+    let mut wrong = f.attempt(&path);
+    wrong.files[0] = &f.archive[..f.archive.len() - 1];
+    assert_eq!(
+        wrong.preserve_checked(prior_failed, || true, || true, || true),
+        Err(Failure::Conflict)
+    );
+    // The original socket still fits, while the staging socket does not.
+    let long = f.root.path().join("x".repeat(35));
+    fs::rename(&path, &long).unwrap();
+    assert!(socket2::SockAddr::unix(long.join(CHECKED_SOCKET)).is_ok());
+    assert!(socket2::SockAddr::unix(long.join(STAGING).join(CHECKED_SOCKET)).is_err());
+    assert_eq!(
+        f.attempt(&long)
+            .preserve_checked(prior_failed, || true, || true, || true),
+        Err(Failure::Conflict)
+    );
+    assert!(long.join(EXECUTION).is_dir());
+    assert!(!long.join(STAGING).exists());
+}
+
+#[test]
+fn checked_store_retains_every_move_and_sync_failure_without_retry() {
+    let mut points = vec![Point::Probed];
+    for step in 0..=6 {
+        points.extend([Point::Move(step), Point::Moved(step)]);
+        for directory in 0..2 {
+            points.extend([Point::Sync(step, directory), Point::Synced(step, directory)]);
+        }
+    }
+    for point in points {
+        let (f, prior_failed) = Fixture::checked(false);
+        let result = f.attempt(&f.path()).preserve_mode(
+            Preservation::Checked(prior_failed),
+            || true,
+            || true,
+            || true,
+            |current| current != point,
+        );
+        let mutated = !matches!(point, Point::Probed | Point::Move(0));
+        assert_eq!(
+            result,
+            Err(if mutated {
+                Failure::Uncertain
+            } else {
+                Failure::Conflict
+            }),
+            "{point:?}"
+        );
+        assert_eq!(f.path().join(EXECUTION).exists(), !mutated);
+        if mutated {
+            assert!(f.path().join(STAGING).exists() || f.path().join(CHECKED_ARCHIVE).exists());
+            assert_eq!(
+                f.attempt(&f.path())
+                    .preserve_checked(prior_failed, || true, || true, || true),
+                Err(Failure::Conflict)
+            );
+        }
+        for (index, name) in FILES.into_iter().enumerate() {
+            let paths = [
+                f.path().join(name),
+                f.path().join(STAGING).join(name),
+                f.path().join(CHECKED_ARCHIVE).join(name),
+            ];
+            let retained: Vec<_> = paths.iter().filter(|path| path.exists()).collect();
+            assert_eq!(retained.len(), 1, "{point:?}/{name}");
+            assert_eq!(fs::read(retained[0]).unwrap(), f.files()[index]);
+        }
+        assert_eq!(
+            stamp(&File::open(f.path().join(ARCHIVE)).unwrap(), true)
+                .unwrap()
+                .original,
+            prior_failed
+        );
+        assert_eq!(
+            fs::read(f.path().join(ARCHIVE).join("earlier-evidence")).unwrap(),
+            b"retained failure"
+        );
+        f.untouched();
+    }
+}
+
+#[test]
+fn checked_store_detects_archive_changes_and_preserves_publication_conflicts() {
+    for case in [
+        "before",
+        "contents",
+        "replacement",
+        "ctime",
+        "publish",
+        "final",
+    ] {
+        let (f, prior_failed) = Fixture::checked(false);
+        let result = f.attempt(&f.path()).preserve_mode(
+            Preservation::Checked(prior_failed),
+            || true,
+            || true,
+            || true,
+            |point| {
+                match (case, point) {
+                    ("before", Point::Move(0)) | ("contents", Point::Synced(2, 0)) => {
+                        Fixture::write(&f.path().join(ARCHIVE).join("unexpected"), b"retained");
+                    }
+                    ("replacement", Point::Move(3)) => {
+                        fs::rename(f.path().join(ARCHIVE), f.root.path().join("earlier")).unwrap();
+                        fs::create_dir(f.path().join(ARCHIVE)).unwrap();
+                        fs::set_permissions(
+                            f.path().join(ARCHIVE),
+                            fs::Permissions::from_mode(0o700),
+                        )
+                        .unwrap();
+                    }
+                    ("ctime", Point::Synced(4, 1)) => {
+                        fs::set_permissions(
+                            f.path().join(ARCHIVE),
+                            fs::Permissions::from_mode(0o750),
+                        )
+                        .unwrap();
+                        fs::set_permissions(
+                            f.path().join(ARCHIVE),
+                            fs::Permissions::from_mode(0o700),
+                        )
+                        .unwrap();
+                    }
+                    ("publish", Point::Move(6)) => {
+                        fs::create_dir(f.path().join(CHECKED_ARCHIVE)).unwrap();
+                        Fixture::write(
+                            &f.path().join(CHECKED_ARCHIVE).join("retained"),
+                            b"existing",
+                        );
+                    }
+                    ("final", Point::Synced(6, 1)) => return false,
+                    _ => {}
+                }
+                true
+            },
+        );
+        assert_eq!(
+            result,
+            Err(if case == "before" {
+                Failure::Conflict
+            } else {
+                Failure::Uncertain
+            }),
+            "{case}"
+        );
+        if case == "publish" {
+            assert_eq!(
+                fs::read(f.path().join(CHECKED_ARCHIVE).join("retained")).unwrap(),
+                b"existing"
+            );
+            assert!(f.path().join(STAGING).is_dir());
+        }
+        if case == "final" {
+            assert!(f.path().join(CHECKED_ARCHIVE).is_dir());
+        }
+        f.untouched();
+    }
 }

@@ -101,19 +101,26 @@ def stage_failed_archive(broker, journal):
 
 def stage_expired_pair(broker, journal):
     # Proof-only staging: neither packaged helpers nor connected builds change.
-    for name in ("expired_pair.rs", "expired_pair_tests.rs"):
+    for name in ("expired_pair.rs", "expired_pair_tests.rs",
+                 "checked_preservation.rs", "checked_preservation_tests.rs"):
         copy_review_source(name, journal / name)
     with (journal / "archive.rs").open("a") as source:
         source.write('\n#[path = "expired_pair.rs"] pub(crate) mod expired_pair;\n')
     with (broker / "src/root_passkey.rs").open("a") as source:
         source.write("pub use replacement::successor::preparation::placement::archive::expired_pair::{"
                      "run as run_expired_pair, Receipt as ExpiredPairReceipt};\n")
+        source.write("pub use replacement::successor::preparation::placement::archive::expired_pair::"
+                     "preservation::run as run_checked_preservation;\n")
     with (journal.parent / "tests.rs").open("a") as source:
         source.write('include!("replacement/expired_pair_tests.rs");\n')
+        source.write('include!("replacement/checked_preservation_tests.rs");\n')
     copy_review_source("expired_pair_main.rs", broker / "src/expired_pair_main.rs")
+    copy_review_source("checked_preservation_main.rs", broker / "src/checked_preservation_main.rs")
     with (broker / "Cargo.toml").open("a") as manifest:
         manifest.write('\n[[bin]]\nname = "task213-check-expired-pair"\n'
                        'path = "src/expired_pair_main.rs"\n')
+        manifest.write('\n[[bin]]\nname = "task214-preserve-expired-pair"\n'
+                       'path = "src/checked_preservation_main.rs"\n')
 
 
 def check_expired_pair_command(base, broker):
@@ -145,6 +152,31 @@ def check_expired_pair_command(base, broker):
                 result.stderr != f"{message} ({reason})\n".encode()):
             raise ValueError("Unexpected expired pair command result")
     print(f"EXPIRED_PAIR refusals={len(cases)}", flush=True)
+    command = target / "debug/task214-preserve-expired-pair"
+    files = "a3b0807db4343555923855f4a5d138995a38211a0587eb5edece7103534d91ba"
+    recorded = "79d31f1a0f4ce2d1fa40f329828d45cffbb1aeabadbca533ed24b25bbe56d534"
+    preserve = ["--preserve-expired-pair", files, original, recorded, "3" * 64, "4" * 40]
+    cases = [([], "Arguments"), (valid, "Arguments"), (preserve[:-1], "Arguments"),
+             (preserve + ["extra"], "Arguments"), (preserve, "RootRequired")]
+    for index, bad_values in enumerate((
+        ("--approve", "--check-expired-pair", "--preserve-failed-diagnostic",
+         "--serve-connection-check", "--serve-reviewed-replacement"),
+        (recorded, "1" * 64, files.upper()), (original[:-1], "+" + original, "0" * 19),
+        (files, "1" * 64, recorded.upper()), (files, recorded, "A" * 64, "0" * 64),
+        ("A" * 40, "0" * 40, "1" * 39),
+    )):
+        for bad in bad_values:
+            args = preserve.copy()
+            args[index] = bad
+            cases.append((args, "Arguments"))
+    message = "checked_archive.refused: The expired review could not be preserved."
+    for args, reason in cases:
+        result = subprocess.run([command, *args], cwd=empty, stdin=subprocess.DEVNULL,
+                                capture_output=True, timeout=15)
+        if (result.returncode != 1 or result.stdout or any(empty.iterdir()) or
+                result.stderr != f"{message} ({reason})\n".encode()):
+            raise ValueError("Unexpected checked archive command result")
+    print(f"CHECKED_ARCHIVE refusals={len(cases)}", flush=True)
 
 
 def check_placement_command(base, broker):
@@ -240,8 +272,9 @@ def check_placement_command(base, broker):
 def run(connected=False, *, terminal_only=False, device_only=False, after_reader=None,
         connection_only=False, transfer_only=False, build_foreground=False, placement_only=False, archive_only=False,
         build_administration=False, failed_diagnostic_only=False, failed_archive_only=False,
-        build_retirement=False, expired_pair_only=False):
-    offline_proofs = sum((placement_only, archive_only, failed_diagnostic_only, failed_archive_only, expired_pair_only))
+        build_retirement=False, expired_pair_only=False, checked_archive_only=False):
+    offline_proofs = sum((placement_only, archive_only, failed_diagnostic_only, failed_archive_only,
+                          expired_pair_only, checked_archive_only))
     offline_build = build_administration or build_retirement
     if offline_build and (connected or terminal_only or device_only or after_reader is not None or
                           connection_only or transfer_only or build_foreground or offline_proofs or
@@ -435,12 +468,17 @@ def run(connected=False, *, terminal_only=False, device_only=False, after_reader
         else:
             clients.extend(["--bin", "task198-place-review", "--bin", "task199-preserve-diagnostic",
                             "--bin", "task209-check-failed-diagnostic", "--bin", "task210-preserve-failed-diagnostic",
-                            "--bin", "task213-check-expired-pair"])
+                            "--bin", "task213-check-expired-pair", "--bin", "task214-preserve-expired-pair"])
         cargo("build", "--locked", "--offline", "--lib", *clients)
         cargo("clippy", "--locked", "--offline", "--lib", "--tests", *clients, "--", "-D", "warnings")
         if not connected:
             check_placement_command(base, broker)
             check_expired_pair_command(base, broker)
+            if checked_archive_only:
+                cargo("test", "--locked", "--offline", "--lib", "--", "--show-output",
+                      "root_passkey::tests::checked_preservation_",
+                      "root_passkey::replacement::successor::preparation::placement::archive::failed_store::")
+                return
             if expired_pair_only:
                 cargo("test", "--locked", "--offline", "--lib", "--", "--show-output",
                       "root_passkey::tests::expired_pair_")
@@ -498,10 +536,17 @@ def run(connected=False, *, terminal_only=False, device_only=False, after_reader
         if connected:
             verify_connected.run_full_test_groups(cargo, full_filters)
         else:
+            # Keep the existing per-invocation timeout and partition the
+            # additional archive fixtures away from the original group.
+            checked_store = "root_passkey::replacement::successor::preparation::placement::archive::failed_store::tests::checked_store_"
+            checked_review = "root_passkey::tests::checked_preservation_"
             cargo("test", "--locked", "--offline", "--lib", "--", "--show-output",
-                  "--skip", "root_passkey::tests::expired_pair_", *full_filters)
+                  "--skip", "root_passkey::tests::expired_pair_",
+                  "--skip", checked_review, "--skip", checked_store, *full_filters)
             cargo("test", "--locked", "--offline", "--lib", "--", "--show-output",
                   "root_passkey::tests::expired_pair_")
+            cargo("test", "--locked", "--offline", "--lib", "--", "--show-output",
+                  checked_review, checked_store)
         cargo("test", "--locked", "--offline", "--lib", "operator_browser::review_browser::", "--", "--show-output")
         if connected:
             cargo("test", "--locked", "--offline", "--lib", verify_connected.INPUT_TESTS)
@@ -510,13 +555,15 @@ def run(connected=False, *, terminal_only=False, device_only=False, after_reader
 if __name__ == "__main__":
     options = sys.argv[1:]
     if options not in ([], ["--placement-only"], ["--archive-only"], ["--failed-diagnostic-only"],
-                       ["--failed-archive-only"], ["--expired-pair-only"], ["--build-administration"], ["--build-retirement"]):
+                       ["--failed-archive-only"], ["--expired-pair-only"], ["--checked-archive-only"],
+                       ["--build-administration"], ["--build-retirement"]):
         raise SystemExit("Expected no argument, --placement-only, --archive-only, "
                          "--failed-diagnostic-only, --failed-archive-only, --expired-pair-only, "
-                         "--build-administration or --build-retirement.")
+                         "--checked-archive-only, --build-administration or --build-retirement.")
     run(placement_only=options == ["--placement-only"], archive_only=options == ["--archive-only"],
         failed_diagnostic_only=options == ["--failed-diagnostic-only"],
         failed_archive_only=options == ["--failed-archive-only"],
         expired_pair_only=options == ["--expired-pair-only"],
+        checked_archive_only=options == ["--checked-archive-only"],
         build_administration=options == ["--build-administration"],
         build_retirement=options == ["--build-retirement"])

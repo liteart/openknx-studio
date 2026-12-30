@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Preserve one exact failed set. No unlink, rollback, repair or service action.
+//! Preserve one exact incident set. No unlink, rollback, repair or service action.
 #![forbid(unsafe_code)]
 use super::super::Failure;
 use super::socket;
@@ -32,6 +32,8 @@ const EXECUTION: &str = "replacement-execution";
 const STAGING: &str = "replacement-execution.staging";
 const ARCHIVE: &str = "replacement-failed";
 const SOCKET: &str = "replacement.sock";
+const CHECKED_ARCHIVE: &str = "replacement-checked";
+const CHECKED_SOCKET: &str = "replacement-diagnostic.sock";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(in super::super) struct Original {
@@ -94,7 +96,7 @@ fn open(parent: &File, name: &str, directory: bool) -> Result<File, ()> {
 fn listing(parent: &File, expected: &[&str]) -> Result<(), ()> {
     let mut entries = rustix::fs::Dir::read_from(parent).map_err(|_| ())?;
     let mut names = std::collections::BTreeSet::new();
-    // At most twelve names plus dot entries. Hidden and non-UTF8 names count.
+    // At most thirteen names plus dot entries. Hidden and non-UTF8 names count.
     for _ in 0..16 {
         match entries.read() {
             None => {
@@ -133,6 +135,28 @@ struct Leaf {
     stamp: Stamp,
 }
 
+#[derive(Clone, Copy)]
+enum Preservation {
+    Failed,
+    Checked(Original),
+}
+
+impl Preservation {
+    fn socket(self) -> &'static str {
+        match self {
+            Self::Failed => SOCKET,
+            Self::Checked(_) => CHECKED_SOCKET,
+        }
+    }
+
+    fn archive(self) -> &'static str {
+        match self {
+            Self::Failed => ARCHIVE,
+            Self::Checked(_) => CHECKED_ARCHIVE,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum Location {
     Original,
@@ -140,11 +164,11 @@ enum Location {
     Archive,
 }
 impl Location {
-    fn name(self) -> &'static str {
+    fn name(self, preservation: Preservation) -> &'static str {
         match self {
             Self::Original => EXECUTION,
             Self::Staging => STAGING,
-            Self::Archive => ARCHIVE,
+            Self::Archive => preservation.archive(),
         }
     }
 }
@@ -157,6 +181,8 @@ struct State<'a, 'b> {
     leaves: Vec<Leaf>,
     prior: Vec<Leaf>,
     journal: Leaf,
+    prior_failed: Option<Leaf>,
+    preservation: Preservation,
     socket: socket::Stamp,
     location: Location,
     moved: usize,
@@ -174,14 +200,26 @@ impl State<'_, '_> {
         }
         let mut root = PRIOR.to_vec();
         root.push(JOURNAL);
-        root.push(self.location.name());
+        root.push(self.location.name(self.preservation));
+        if self.prior_failed.is_some() {
+            root.push(ARCHIVE);
+        }
         root.extend_from_slice(&FILES[self.moved..]);
         if !self.socket_moved {
-            root.push(SOCKET);
+            root.push(self.preservation.socket());
         }
         // There was no property endpoint in this incident. Any other
         // name, including a new operator.sock, stops the transition.
         listing(a.parent, &root)?;
+        // Pin only the earlier archive's metadata. Its contents stay unopened.
+        if let Some(prior_failed) = &self.prior_failed {
+            let named = open(a.parent, ARCHIVE, true)?;
+            if stamp(&prior_failed.file, true)? != prior_failed.stamp
+                || stamp(&named, true)? != prior_failed.stamp
+            {
+                return Err(());
+            }
+        }
         // history() validates the six restored records on each pass.
         // Also pin their original directory across every move and sync.
         let journal = open(a.parent, JOURNAL, true)?;
@@ -190,7 +228,7 @@ impl State<'_, '_> {
         {
             return Err(());
         }
-        let named = open(a.parent, self.location.name(), true)?;
+        let named = open(a.parent, self.location.name(self.preservation), true)?;
         if stamp(&self.directory, true)? != self.directory_stamp
             || stamp(&named, true)? != self.directory_stamp
         {
@@ -198,7 +236,7 @@ impl State<'_, '_> {
         }
         let mut contents = FILES[..self.moved].to_vec();
         if self.socket_moved {
-            contents.push(SOCKET);
+            contents.push(self.preservation.socket());
         }
         listing(&self.directory, &contents)?;
         for (index, leaf) in self.leaves.iter().enumerate() {
@@ -223,11 +261,14 @@ impl State<'_, '_> {
             }
         }
         let (parent, path) = if self.socket_moved {
-            (&self.directory, a.directory.join(self.location.name()))
+            (
+                &self.directory,
+                a.directory.join(self.location.name(self.preservation)),
+            )
         } else {
             (a.parent, a.directory.to_path_buf())
         };
-        if socket::socket_stamp(parent, &path, SOCKET, a.acl)? != self.socket
+        if socket::socket_stamp(parent, &path, self.preservation.socket(), a.acl)? != self.socket
             || socket::parent_identity(a.parent, a.directory)? != self.parent
         {
             return Err(());
@@ -288,13 +329,42 @@ impl Attempt<'_> {
         self.preserve_with(recheck, |_| true)
     }
 
+    pub(in super::super) fn preserve_checked(
+        &self,
+        prior_failed: Original,
+        initial: impl FnOnce() -> bool,
+        recheck: impl FnMut() -> bool,
+        confirm: impl FnOnce() -> bool,
+    ) -> Result<(), Failure> {
+        self.preserve_mode(
+            Preservation::Checked(prior_failed),
+            initial,
+            recheck,
+            confirm,
+            |_| true,
+        )
+    }
+
     fn preserve_with(
         &self,
+        recheck: impl FnMut() -> bool,
+        fault: impl FnMut(Point) -> bool,
+    ) -> Result<(), Failure> {
+        self.preserve_mode(Preservation::Failed, || true, recheck, || true, fault)
+    }
+
+    fn preserve_mode(
+        &self,
+        preservation: Preservation,
+        initial: impl FnOnce() -> bool,
         mut recheck: impl FnMut() -> bool,
+        confirm: impl FnOnce() -> bool,
         mut fault: impl FnMut(Point) -> bool,
     ) -> Result<(), Failure> {
         let mut phase = Failure::Conflict;
         let result = (|| -> Result<(), ()> {
+            let socket_name = preservation.socket();
+            let archive_name = preservation.archive();
             if self.files[0].len() != 601_604
                 || self.files[1..]
                     .iter()
@@ -304,9 +374,9 @@ impl Attempt<'_> {
             }
             // Qualify every future Unix socket pathname before the first move.
             for path in [
-                self.directory.join(SOCKET),
-                self.directory.join(STAGING).join(SOCKET),
-                self.directory.join(ARCHIVE).join(SOCKET),
+                self.directory.join(socket_name),
+                self.directory.join(STAGING).join(socket_name),
+                self.directory.join(archive_name).join(socket_name),
             ] {
                 socket2::SockAddr::unix(path).map_err(|_| ())?;
             }
@@ -314,6 +384,17 @@ impl Attempt<'_> {
                 return Err(());
             }
             let parent = socket::parent_identity(self.parent, self.directory)?;
+            let prior_failed = match preservation {
+                Preservation::Failed => None,
+                Preservation::Checked(original) => {
+                    let file = open(self.parent, ARCHIVE, true)?;
+                    let stamp = stamp(&file, true)?;
+                    if stamp.original != original || original.dev != parent.0 {
+                        return Err(());
+                    }
+                    Some(Leaf { file, stamp })
+                }
+            };
             let directory = open(self.parent, EXECUTION, true)?;
             let directory_stamp = stamp(&directory, true)?;
             if directory_stamp.original != self.execution || self.execution.dev != parent.0 {
@@ -355,7 +436,7 @@ impl Attempt<'_> {
                 file,
                 stamp: journal_stamp,
             };
-            let socket = socket::socket_stamp(self.parent, self.directory, SOCKET, self.acl)?;
+            let socket = socket::socket_stamp(self.parent, self.directory, socket_name, self.acl)?;
             if (Original {
                 dev: socket.dev,
                 ino: socket.ino,
@@ -373,13 +454,19 @@ impl Attempt<'_> {
                 leaves,
                 prior,
                 journal,
+                prior_failed,
+                preservation,
                 socket,
                 location: Location::Original,
                 moved: 0,
                 socket_moved: false,
             };
             state.check(&mut recheck)?;
-            socket::inactive(&self.directory.join(SOCKET))?;
+            if !initial() {
+                return Err(());
+            }
+            state.check(&mut recheck)?;
+            socket::inactive(&self.directory.join(socket_name))?;
             if !fault(Point::Probed) {
                 return Err(());
             }
@@ -446,9 +533,9 @@ impl Attempt<'_> {
             state.check(&mut recheck)?;
             rustix::fs::renameat_with(
                 self.parent,
-                SOCKET,
+                socket_name,
                 &state.directory,
-                SOCKET,
+                socket_name,
                 rustix::fs::RenameFlags::NOREPLACE,
             )
             .map_err(|_| ())?;
@@ -456,7 +543,7 @@ impl Attempt<'_> {
             let moved = socket::socket_stamp(
                 &state.directory,
                 &self.directory.join(STAGING),
-                SOCKET,
+                socket_name,
                 self.acl,
             )?;
             if (moved.dev, moved.ino) != (state.socket.dev, state.socket.ino)
@@ -480,7 +567,7 @@ impl Attempt<'_> {
                 self.parent,
                 STAGING,
                 self.parent,
-                ARCHIVE,
+                archive_name,
                 rustix::fs::RenameFlags::NOREPLACE,
             )
             .map_err(|_| ())?;
@@ -491,7 +578,12 @@ impl Attempt<'_> {
             }
             state.check(&mut recheck)?;
             state.sync(6, &mut recheck, &mut fault)?;
-            socket::inactive(&self.directory.join(ARCHIVE).join(SOCKET))?;
+            socket::inactive(&self.directory.join(archive_name).join(socket_name))?;
+            // Keep the original descriptors across the final process
+            // observation. A substitution during it invalidates success.
+            if !confirm() {
+                return Err(());
+            }
             state.check(&mut recheck)?;
             Ok(())
         })();

@@ -1202,6 +1202,83 @@ This output binds historical observations. It cannot establish
 command authenticity, protected contents, an empty journal, absence
 of a previous operation or permission to move anything.
 
+### Preserve the expired successful diagnostic and unused selection
+
+[Task-214](../tasks/Task-214.md) applies only to the second placement
+identified by the [ordinary comparison](#check-the-expired-review-after-successful-diagnostic-preservation).
+Its diagnostic connection completed before the placement expired.
+The protected selection and the empty execution directory still
+occupy the working names. The first attempt remains in
+`replacement-failed`. Keep both sets of original operator records.
+
+The following proof runs under an ordinary macOS account. It uses
+private temporary stores, native local sockets, synthetic process and
+installed image observations and the Task-198 offline build inputs.
+
+```sh
+RUST_TEST_THREADS=4 python3 -B "$PROOF/verify.py" --checked-archive-only
+```
+
+The [administrator command](../experiments/task166-download-review/checked_preservation.rs)
+has a distinct fixed path under `/Library/PrivilegedHelperTools` with
+the leaf `org.openknxstudio.replacement-checked`. It has one mode
+`--preserve-expired-pair`. The five arguments in order are the
+operator file set SHA-256, original socket change time in decimal
+Unix nanoseconds, recorded pair SHA-256, installed helper SHA-256
+and CDHash. The command fixes both review digests independently.
+The recorded digest covers the original change time. The other
+identities must come from a separately reviewed installation.
+The proof provides no package or permission to install or run it.
+
+Before any future handoff, reconcile all three Task-199 receipts with
+the two original successful exits and repeat the ordinary comparison.
+Require real expiry and the owner's permission for this specific
+preservation. Exclude other administrators and stop if either service
+is active or its state is unclear. Keep the original working directory
+and all eight input files stable. Direct output elsewhere.
+
+The command checks the installed helper and acquires the existing
+enrollment lock. The locked prior manifest identifies the ordinary
+operator. The command repeats the Task-213 comparison and verifies
+the installed images, account, selected route, restored property
+history, original records, four protected files and socket ACL.
+It checks the earlier archive directory's identity and metadata
+without enumerating or reading its contents. A changed directory
+blocks the transition. This check cannot attest the contents of
+that earlier archive.
+
+The [store](../experiments/task166-download-review/failed_store.rs)
+checks the exact inventory, then checks the original observations
+with all file descriptors held. A local connection attempt to
+`replacement-diagnostic.sock` must return `ECONNREFUSED`. The
+command moves the empty `replacement-execution` directory to
+`replacement-execution.staging`, moves the four files and archived
+socket into it and publishes it as `replacement-checked`. Each move
+requires an unused destination, identity checks and synchronization
+of both directories. A second probe at the final socket path must
+also return `ECONNREFUSED`. Each probe has a one-second limit and
+sends no request bytes. Retain the lock and descriptors through the
+last service observation and store comparison.
+
+Require zero exit, empty stderr and these seven lines with the four
+digests from the ordinary comparison.
+
+```text
+archived=true
+diagnostic=checked
+authorization=false
+files_sha256=<digest>
+proposal_sha256=<digest>
+diagnostic_sha256=<digest>
+recorded_pair_sha256=<digest>
+```
+
+An interrupted operation, failed move or missing final confirmation
+requires manual reconciliation. Keep every entry including staging.
+Do not repair, retry or start a service. A confirmed archive retires
+the expired selection. Another placement requires fresh inputs and
+separate authorization.
+
 ### Check an expired failed connection attempt offline
 
 [Task-209](../tasks/Task-209.md) checks one observed failure in which

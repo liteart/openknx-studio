@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-//! One incident's expired paired records and named metadata, without opening
-//! the protected store, reading protected contents, connecting or authorizing.
+//! The ordinary comparison reads only operator files and named metadata.
+//! A distinct installed command repeats it under the existing store lock.
 #![forbid(unsafe_code)]
+#[path = "checked_preservation.rs"]
+pub(crate) mod preservation;
 use super::{Failure, Pair, checked_hex, clock, socket, source, source_error, store_path};
 use nix::unistd::geteuid;
 use sha2::{Digest, Sha256};
@@ -168,12 +170,16 @@ fn receipt_text(pair: &Pair, archived: bool) -> String {
     )
 }
 
-// Kept private to the archive component so a future, separately reviewed
-// administrator transition can recheck the same evidence under its own lock.
-// This type grants no capability and the present CLI always rejects root.
+// Only the administrator path takes its operator from the locked manifest.
+// The comparison command still rejects root before inspecting any inputs.
+struct Accounts {
+    operator: u32,
+    store: (u32, u32),
+}
+
 pub(super) struct Evidence {
     pair: Pair,
-    reader: u32,
+    invoker: u32,
     account: (u32, u32),
     observed: [Observation; 8],
     recorded: String,
@@ -183,13 +189,17 @@ impl Evidence {
     fn load(
         operator: &File,
         directory: &Path,
-        account: (u32, u32),
+        accounts: Accounts,
         files: &str,
         original: Time,
         expected: &str,
         now: u64,
     ) -> Result<Self, Failure> {
-        let reader = geteuid().as_raw();
+        let invoker = geteuid().as_raw();
+        let Accounts {
+            operator: reader,
+            store: account,
+        } = accounts;
         if reader == 0 || !sane(original, now) {
             return Err(REFUSE);
         }
@@ -261,7 +271,7 @@ impl Evidence {
         }
         let evidence = Self {
             pair,
-            reader,
+            invoker,
             account,
             observed,
             recorded,
@@ -276,8 +286,7 @@ impl Evidence {
         directory: &Path,
         now: u64,
     ) -> Result<(), Failure> {
-        if geteuid().as_raw() != self.reader
-            || self.reader == 0
+        if geteuid().as_raw() != self.invoker
             || now < self.pair.review.input.expires_at_utc_seconds
             || observations(directory, self.account, now)? != self.observed
         {
@@ -310,8 +319,12 @@ fn inspect(
     mut time: impl FnMut() -> Result<u64, Failure>,
 ) -> Result<Receipt, Failure> {
     let first = time()?;
+    let accounts = Accounts {
+        operator: geteuid().as_raw(),
+        store: account,
+    };
     let evidence = Evidence::load(
-        operator, directory, account, files, original, expected, first,
+        operator, directory, accounts, files, original, expected, first,
     )?;
     let checked = time()?;
     if checked < first {
