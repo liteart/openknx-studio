@@ -128,9 +128,13 @@ by the backend or dispatched.
 1. Qualify the [foreground host](Task-196.md) and the operator tools
    identified by [Task-197](Task-197.md). The [Task-177](Task-177.md)
    helper remains diagnostic. The [owner installation and static checks](#owner-installation-and-static-checks--2026-12-29)
-   passed. Protected input placement, cross-account verification and
-   reconciliation of the retained endpoint are still required.
-   The property service and spent assertion cannot be reused.
+   passed. The first placement and protected host check succeeded.
+   The client used the wrong executable and the connection failed.
+   The owner must install the [recovery helper](Task-211.md) before
+   [preserving the expired selection and endpoint](Task-210.md).
+   Confirm preservation before a fresh placement and another check
+   across accounts. The property service and spent assertion cannot
+   be reused.
 2. Confirm actual device access and acceptable session timing. Refresh
    the direct route, identity and differing starting image under one
    lease. Check the recovery plan and obtain a new human passkey
@@ -1507,3 +1511,46 @@ python3 -IB draft_pair_c.py --self-test
 | `role-check.log` | `246e14e823a859dd0cdb2d614b29ba0d0ed945558f44eee17ff689c14debe5f9` |
 | `draft_pair_c.py` | `8540db089d56ba60342103f60bd1401af66a6afeb5975648219cbf4dd8950ddd` |
 | `draft-check.log` | `f7debc1e7879b35291f07c0a94db399a3c87b8c3b9dba819910fd5822f7e07f2` |
+
+### Compare the two diagnostic results before archiving · 2026-12-30
+
+A private check of the [Task-199](Task-199.md) result format ran on the
+same Mac at editor `413fb5c390072e726d53c53f0e359e271ba4f64e`. The
+two digest calculations agreed on synthetic inputs. Three substitutions
+changed the digest. The comparison refused 38 invalid combinations and
+the actual retained failure. Either participant may finish first.
+Both legitimate orders passed, and 21 invalid sequences were refused.
+The archive helper image and package inventory matched twice without
+starting the helper.
+
+Review identified malformed inputs that stopped the comparison without
+the intended inconclusive result. The revised private scripts reject
+duplicate keys and bound JSON structure and each 32-byte array before
+conversion. The draft check rejected 23 invalid inputs and repeated
+the earlier 16 refusals and nine clock tests. Eight malformed cases
+returned the expected error through the comparison path. The actual
+missing fresh directory returned exit 2, empty stdout and the instruction
+to preserve the records. No fresh review, service, socket connection,
+protected change, passkey or bus access was involved.
+
+From the private `diagnostic-draft-027` directory, while there is no
+fresh result directory, the commands were
+
+```sh
+python3 -IB draft_pair_d.py --self-test
+python3 -IB reconcile_pair_e.py --self-test
+python3 -IB reconcile_pair_e.py --compare-completed-records
+```
+
+| Private input or result | SHA-256 |
+|---|---|
+| `draft_pair_d.py` | `37e9f6eb978d17606222817e5660ba59b333be1e1d3eb8abc8152ccb7cfd6d8d` |
+| `draft-check-d.log` | `6af631bcddb5883bb5ba906000eb0a2d400d6399fc4530bee62a04fb251cb009` |
+| `reconcile_pair_e.py` | `351159f5c0a5f7d37d57e01ee337524e3c21e8013519225fc8dcaf7400dd4336` |
+| `reconcile-e.log` | `1f10416aa009a47e17af13342afd4c9291890bbf37724f558d6e3593141843bc` |
+| `not-ready-e.error` | `03af7408eb38c1837c6cf6709ed6523a9ddad2f274976ea921f4076ab4a8f6d5` |
+
+A real comparison still requires a new pair, independent observation of
+both command exits and the installed `--check-diagnostic` result.
+Test data never create a successful receipt or qualify a socket for
+preservation. The recovery package and both hardware tests remain pending.
