@@ -99,6 +99,54 @@ def stage_failed_archive(broker, journal):
                        'path = "src/failed_preservation_main.rs"\n')
 
 
+def stage_expired_pair(broker, journal):
+    # Proof-only staging: neither packaged helpers nor connected builds change.
+    for name in ("expired_pair.rs", "expired_pair_tests.rs"):
+        copy_review_source(name, journal / name)
+    with (journal / "archive.rs").open("a") as source:
+        source.write('\n#[path = "expired_pair.rs"] pub(crate) mod expired_pair;\n')
+    with (broker / "src/root_passkey.rs").open("a") as source:
+        source.write("pub use replacement::successor::preparation::placement::archive::expired_pair::{"
+                     "run as run_expired_pair, Receipt as ExpiredPairReceipt};\n")
+    with (journal.parent / "tests.rs").open("a") as source:
+        source.write('include!("replacement/expired_pair_tests.rs");\n')
+    copy_review_source("expired_pair_main.rs", broker / "src/expired_pair_main.rs")
+    with (broker / "Cargo.toml").open("a") as manifest:
+        manifest.write('\n[[bin]]\nname = "task213-check-expired-pair"\n'
+                       'path = "src/expired_pair_main.rs"\n')
+
+
+def check_expired_pair_command(base, broker):
+    target = Path(os.environ.get("CARGO_TARGET_DIR", broker / "target"))
+    if not target.is_absolute():
+        target = broker / target
+    command = target / "debug/task213-check-expired-pair"
+    empty = base / "expired-pair-empty"
+    empty.mkdir(mode=0o700)
+    action, pin, original = "--check-expired-pair", "1" * 64, "1700000000123456789"
+    valid = [action, pin, original]
+    cases = [([], "Arguments"), (["--help"], "Arguments"),
+             (valid[:-1], "Arguments"), (valid + ["extra"], "Arguments"),
+             (["--check-diagnostic", pin, original], "Arguments"),
+             (["--preserve-diagnostic", pin, original], "Arguments"),
+             (["--serve-connection-check", pin, original], "Arguments"),
+             (["--approve", pin, original], "Arguments"),
+             ([action, "0" * 64, original], "Arguments"),
+             ([action, "A" * 64, original], "Arguments"),
+             (valid, "Source")]
+    cases.extend(([action, pin, bad], "Arguments") for bad in
+                 ("", "0" * 19, "0" + original[1:], original[:-1], original + "0",
+                  "+" + original, "-" + original, original + "\n", "1.700000000123456789", "a" * 19))
+    message = "expired_pair.refused: The expired diagnostic pair could not be verified."
+    for args, reason in cases:
+        result = subprocess.run([command, *args], cwd=empty, stdin=subprocess.DEVNULL,
+                                capture_output=True, timeout=15)
+        if (result.returncode != 1 or result.stdout or any(empty.iterdir()) or
+                result.stderr != f"{message} ({reason})\n".encode()):
+            raise ValueError("Unexpected expired pair command result")
+    print(f"EXPIRED_PAIR refusals={len(cases)}", flush=True)
+
+
 def check_placement_command(base, broker):
     target = Path(os.environ.get("CARGO_TARGET_DIR", broker / "target"))
     if not target.is_absolute():
@@ -192,8 +240,8 @@ def check_placement_command(base, broker):
 def run(connected=False, *, terminal_only=False, device_only=False, after_reader=None,
         connection_only=False, transfer_only=False, build_foreground=False, placement_only=False, archive_only=False,
         build_administration=False, failed_diagnostic_only=False, failed_archive_only=False,
-        build_retirement=False):
-    offline_proofs = sum((placement_only, archive_only, failed_diagnostic_only, failed_archive_only))
+        build_retirement=False, expired_pair_only=False):
+    offline_proofs = sum((placement_only, archive_only, failed_diagnostic_only, failed_archive_only, expired_pair_only))
     offline_build = build_administration or build_retirement
     if offline_build and (connected or terminal_only or device_only or after_reader is not None or
                           connection_only or transfer_only or build_foreground or offline_proofs or
@@ -315,6 +363,8 @@ def run(connected=False, *, terminal_only=False, device_only=False, after_reader
             if not build_administration:
                 stage_failed_diagnostic(broker, journal)
                 stage_failed_archive(broker, journal)
+                if not offline_build:
+                    stage_expired_pair(broker, journal)
         if connected:
             import verify_connected
             allowed |= pinned_packages(verify_connected.configure(
@@ -384,11 +434,17 @@ def run(connected=False, *, terminal_only=False, device_only=False, after_reader
                             "--bin", "task196-replacement-session"])
         else:
             clients.extend(["--bin", "task198-place-review", "--bin", "task199-preserve-diagnostic",
-                            "--bin", "task209-check-failed-diagnostic", "--bin", "task210-preserve-failed-diagnostic"])
+                            "--bin", "task209-check-failed-diagnostic", "--bin", "task210-preserve-failed-diagnostic",
+                            "--bin", "task213-check-expired-pair"])
         cargo("build", "--locked", "--offline", "--lib", *clients)
         cargo("clippy", "--locked", "--offline", "--lib", "--tests", *clients, "--", "-D", "warnings")
         if not connected:
             check_placement_command(base, broker)
+            check_expired_pair_command(base, broker)
+            if expired_pair_only:
+                cargo("test", "--locked", "--offline", "--lib", "--", "--show-output",
+                      "root_passkey::tests::expired_pair_")
+                return
             if failed_archive_only:
                 cargo("test", "--locked", "--offline", "--lib", "--", "--show-output",
                       "root_passkey::tests::failed_preservation_",
@@ -442,7 +498,10 @@ def run(connected=False, *, terminal_only=False, device_only=False, after_reader
         if connected:
             verify_connected.run_full_test_groups(cargo, full_filters)
         else:
-            cargo("test", "--locked", "--offline", "--lib", "--", "--show-output", *full_filters)
+            cargo("test", "--locked", "--offline", "--lib", "--", "--show-output",
+                  "--skip", "root_passkey::tests::expired_pair_", *full_filters)
+            cargo("test", "--locked", "--offline", "--lib", "--", "--show-output",
+                  "root_passkey::tests::expired_pair_")
         cargo("test", "--locked", "--offline", "--lib", "operator_browser::review_browser::", "--", "--show-output")
         if connected:
             cargo("test", "--locked", "--offline", "--lib", verify_connected.INPUT_TESTS)
@@ -451,11 +510,13 @@ def run(connected=False, *, terminal_only=False, device_only=False, after_reader
 if __name__ == "__main__":
     options = sys.argv[1:]
     if options not in ([], ["--placement-only"], ["--archive-only"], ["--failed-diagnostic-only"],
-                       ["--failed-archive-only"], ["--build-administration"], ["--build-retirement"]):
+                       ["--failed-archive-only"], ["--expired-pair-only"], ["--build-administration"], ["--build-retirement"]):
         raise SystemExit("Expected no argument, --placement-only, --archive-only, "
-                         "--failed-diagnostic-only, --failed-archive-only, --build-administration or --build-retirement.")
+                         "--failed-diagnostic-only, --failed-archive-only, --expired-pair-only, "
+                         "--build-administration or --build-retirement.")
     run(placement_only=options == ["--placement-only"], archive_only=options == ["--archive-only"],
         failed_diagnostic_only=options == ["--failed-diagnostic-only"],
         failed_archive_only=options == ["--failed-archive-only"],
+        expired_pair_only=options == ["--expired-pair-only"],
         build_administration=options == ["--build-administration"],
         build_retirement=options == ["--build-retirement"])

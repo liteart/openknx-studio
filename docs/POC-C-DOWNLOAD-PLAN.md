@@ -1101,6 +1101,107 @@ uses temporary local sockets and same-account fixtures. Installed
 access and the administrator's actual process observation require
 separate evidence.
 
+### Check the expired review after successful diagnostic preservation
+
+[Task-213](../tasks/Task-213.md) compares the [second, expired
+review](../tasks/Task-027.md#recovery-and-corrected-connection--2026-12-30).
+The first failure must already be preserved. The original Task-199
+inspection used the socket change time before rename. The new check
+binds that time to the same socket inode and separately verifies its
+current metadata under the archived name.
+
+Use the ordinary account. The original review directory must still
+contain the six operator files and the two retained command results.
+Keep the three original Task-199 receipts separately. Confirm that
+the inspection and preservation reported the same diagnostic and
+proposal hashes, empty stderr and zero exit. Check the historical
+`before.log` record and the original archive interval separately.
+Do not reconstruct evidence from the current socket time or copy
+a successful result between roles. The file set digest comes from
+the original placement. The original change time comes from the
+independently retained pre-rename record in decimal Unix nanoseconds,
+with exactly 19 digits.
+
+The [offline build](../experiments/task166-download-review/verify.py)
+accepts `--expired-pair-only`. It requires the same private offline
+environment as Task-210. The following commands show the argument
+order. Select the reviewed comparison executable and its verified
+digest before reading private inputs. Set `REVIEW` to the original
+directory, `FILES_SHA256` to the file set digest and
+`ORIGINAL_CTIME_NS` to the pre-rename time. Do not use a working
+directory returned by a guest, a browser or a log.
+
+```sh
+python3 -B "$PROOF/verify.py" --expired-pair-only
+(cd "$REVIEW" && "$CARGO_TARGET_DIR/debug/task213-check-expired-pair" --check-expired-pair "$FILES_SHA256" "$ORIGINAL_CTIME_NS")
+```
+
+The command rejects a privileged caller. It verifies the file set
+digest before interpreting the inputs, reproduces the selection,
+host binding and preview at the original observation time, and
+requires expiry against the current clock. A backwards clock is
+inconclusive. The original file contents and modification times
+must predate or match the original socket change. A later change time on
+the preview is allowed only before expiry, as observed after viewing it.
+The check cannot identify the reason for a metadata change.
+The command rechecks the held identities and both successful
+results. It uses the [original diagnostic calculation](#preserve-a-closed-diagnostic-endpoint)
+with the pre-rename time and the archived inode. Both results must
+fall within the observed times.
+
+The command examines only fixed names with metadata queries under
+the protected directory. The active replacement socket, the property
+socket, the activation marker and replacement staging directory must
+all be absent. An error other than a missing entry is inconclusive.
+A dangling link is present. The command cannot read the protected
+files, examine entries in either protected child directory, check
+the socket ACL, establish inactivity or acquire a lease.
+
+**Independent comparison.** Calculate SHA-256 over these five ASCII
+lines in order, followed by the eight metadata lines below. Each
+line ends with LF, including the last one. Each hash uses 64 lowercase
+hexadecimal characters.
+
+```text
+openknx-studio.expired-pair.v1
+files_sha256=<original file set digest>
+inspection_sha256=<SHA-256 of inspect.stdout>
+before_sha256=<SHA-256 of before.log>
+preservation_sha256=<SHA-256 of preserve.stdout>
+```
+
+The private pre-rename observation is one LF-terminated ASCII line
+`closed-pair.v1 <original change time in ns> <diagnostic digest>`.
+The inspection and preservation outputs each use these three lines
+with LF endings. The first reports `false`, the second `true`.
+
+```text
+archived=<boolean>
+diagnostic_sha256=<diagnostic digest>
+proposal_sha256=<proposal digest>
+```
+
+For the directory itself use the name `.`. Continue with
+`replacement-failed`, `replacement-execution`,
+`replacement-diagnostic.sock`, `replacement.knxprod`,
+`replacement-material.json`, `replacement-selection.json` and
+`replacement-host.json` in that order. Separate fields with one
+ASCII space. Write each integer as unsigned decimal with no padding.
+Use the complete mode including file type, byte length as reported
+by the filesystem, and Unix timestamps in nanoseconds.
+
+```text
+<name> <dev> <ino> <mode> <uid> <gid> <nlink> <size> <mtime_ns> <ctime_ns>
+```
+
+The production comparison fixes one independently recorded digest.
+Its result includes the file set, proposal, diagnostic and recorded
+pair hashes and `authorization=false`. Do not change the expected
+digest after a refusal or use the time argument to revive a review.
+This output binds historical observations. It cannot establish
+command authenticity, protected contents, an empty journal, absence
+of a previous operation or permission to move anything.
+
 ### Check an expired failed connection attempt offline
 
 [Task-209](../tasks/Task-209.md) checks one observed failure in which
