@@ -47,6 +47,9 @@ fn destinations(arguments: &[std::ffi::OsString]) -> Result<&'static [&'static s
         [argument] if argument == "--replacement-retire" => {
             Ok(&["/Library/PrivilegedHelperTools/org.openknxstudio.replacement-retire"])
         }
+        [argument] if argument == "--replacement-checked" => {
+            Ok(&["/Library/PrivilegedHelperTools/org.openknxstudio.replacement-checked"])
+        }
         _ => Err(Refusal {
             code: "arguments_rejected",
             path: "",
@@ -199,6 +202,64 @@ mod tests {
     }
 
     #[test]
+    fn replacement_checked_component_checks_only_its_fixed_new_helper() {
+        let checked = "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-checked";
+        assert_eq!(
+            destinations(&["--replacement-checked".into()]),
+            Ok(&[checked][..])
+        );
+        for previous in [
+            "--helpers",
+            "--daemon",
+            "--provisioner",
+            "--recovery",
+            "--service-upgrade",
+            "--replacement",
+            "--replacement-retire",
+        ] {
+            assert!(!destinations(&[previous.into()]).unwrap().contains(&checked));
+            for arguments in [
+                vec![previous.into(), "--replacement-checked".into()],
+                vec!["--replacement-checked".into(), previous.into()],
+            ] {
+                assert_eq!(
+                    destinations(&arguments),
+                    Err(Refusal {
+                        code: "arguments_rejected",
+                        path: ""
+                    })
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn replacement_checked_component_rejects_malformed_or_extended_selections() {
+        for arguments in [
+            vec![],
+            vec!["--replacement-checked", ""],
+            vec!["--replacement-checked", "--replacement-checked"],
+            vec!["--replacement-checked", "/arbitrary/path"],
+            vec!["--Replacement-checked"],
+            vec!["--replacement-checked="],
+            vec!["--replacement-checked "],
+            vec![" --replacement-checked"],
+        ] {
+            let arguments: Vec<_> = arguments
+                .into_iter()
+                .map(std::ffi::OsString::from)
+                .collect();
+            assert_eq!(
+                destinations(&arguments),
+                Err(Refusal {
+                    code: "arguments_rejected",
+                    path: ""
+                })
+            );
+        }
+    }
+
+    #[test]
     fn replacement_component_rejects_malformed_or_multiple_selections() {
         for arguments in [
             vec![],
@@ -237,7 +298,8 @@ mod tests {
         let selected = destinations(&["--replacement".into()])
             .unwrap()
             .iter()
-            .chain(destinations(&["--replacement-retire".into()]).unwrap());
+            .chain(destinations(&["--replacement-retire".into()]).unwrap())
+            .chain(destinations(&["--replacement-checked".into()]).unwrap());
         for fixed in selected {
             for kind in ["file", "directory", "symlink", "dangling"] {
                 let directory = tempfile::tempdir().unwrap();

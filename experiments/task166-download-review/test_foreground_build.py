@@ -49,7 +49,7 @@ def metadata(base, profile=BUILD.FOREGROUND):
         for name, source in profile.commands.items()
     ]
     resolve = {"root": BUILD.BROKER}
-    if profile is BUILD.ADMINISTRATION or profile is BUILD.RETIREMENT:
+    if profile in (BUILD.ADMINISTRATION, BUILD.RETIREMENT, BUILD.CHECKED):
         rev = "287bd5c94644688ac2eb93bf09f10a37bc509e0c"
         packages.append(
             {
@@ -448,6 +448,168 @@ class AdministrationBuildTests(unittest.TestCase):
                 "task198-place-review",
                 "--bin",
                 "task199-preserve-diagnostic",
+                "--bin",
+                "task153-install-preflight",
+            ]
+            self.assertEqual(
+                cargo.call_args_list,
+                [
+                    mock.call("build", "--locked", "--offline", *targets),
+                    mock.call(
+                        "clippy",
+                        "--locked",
+                        "--offline",
+                        *targets,
+                        "--",
+                        "-D",
+                        "warnings",
+                    ),
+                ],
+            )
+
+
+class CheckedBuildTests(unittest.TestCase):
+    def test_checked_profile_selects_only_the_new_helper_and_preflight(self):
+        profile = BUILD.CHECKED
+        self.assertEqual(profile.name, "checked")
+        self.assertEqual(profile.local, BUILD.ADMINISTRATION.local)
+        self.assertEqual(profile.graph, BUILD.ADMINISTRATION.graph)
+        self.assertEqual(
+            profile.commands,
+            {
+                "task214-preserve-expired-pair": "checked_preservation_main.rs",
+                "task153-install-preflight": "install_preflight.rs",
+            },
+        )
+
+    def test_checked_build_excludes_every_proof_and_other_build(self):
+        for mode in (
+            "connected",
+            "terminal_only",
+            "device_only",
+            "after_reader",
+            "connection_only",
+            "transfer_only",
+            "build_foreground",
+            "placement_only",
+            "archive_only",
+            "failed_diagnostic_only",
+            "failed_archive_only",
+            "expired_pair_only",
+            "checked_archive_only",
+            "build_administration",
+            "build_retirement",
+        ):
+            with (
+                self.subTest(mode=mode),
+                self.assertRaisesRegex(ValueError, "cannot run a proof"),
+            ):
+                VERIFY.run(build_checked=True, **{mode: True})
+        for mode in ("build_administration", "build_retirement"):
+            for proof in ("expired_pair_only", "checked_archive_only"):
+                with (
+                    self.subTest(mode=mode, proof=proof),
+                    self.assertRaisesRegex(ValueError, "cannot run a proof"),
+                ):
+                    VERIFY.run(**{mode: True, proof: True})
+        for extra in (
+            "--build-checked",
+            "--build-retirement",
+            "--build-administration",
+            "--checked-archive-only",
+            "--expired-pair-only",
+            "--placement-only",
+            "--archive-only",
+            "--failed-archive-only",
+            "--failed-diagnostic-only",
+            "--build-foreground",
+            "path",
+            "--build-checked=",
+            "--Build-checked",
+            "--build-checked ",
+        ):
+            for arguments in (("--build-checked", extra), (extra, "--build-checked")):
+                with self.subTest(arguments=arguments):
+                    result = subprocess.run(
+                        [
+                            sys.executable,
+                            "-EsB",
+                            str(VERIFY.HERE / "verify.py"),
+                            *arguments,
+                        ],
+                        capture_output=True,
+                        stdin=subprocess.DEVNULL,
+                        timeout=5,
+                        check=False,
+                    )
+                    self.assertEqual((result.returncode, result.stdout), (1, b""))
+                    self.assertIn(b"Expected no argument", result.stderr)
+
+    def test_checked_build_rejects_changed_origins_features_and_graph(self):
+        base, profile = Path("/example"), BUILD.CHECKED
+        BUILD.check_commands(base, metadata(base, profile), profile)
+        for field in (
+            "helper",
+            "preflight",
+            "dependency",
+            "feature",
+            "command",
+            "duplicate",
+            "root",
+            "local",
+        ):
+            doc = metadata(base, profile)
+            targets = doc["packages"][0]["targets"]
+            match field:
+                case "helper":
+                    targets[0]["src_path"] = targets[1]["src_path"]
+                case "preflight":
+                    targets[1]["kind"] = ["test"]
+                case "dependency":
+                    doc["packages"][-1]["source"] += "1"
+                case "feature":
+                    doc["resolve"]["nodes"][0]["features"].append("secure")
+                case "command":
+                    targets[0]["name"] = "task210-preserve-failed-diagnostic"
+                case "duplicate":
+                    targets.append(targets[0].copy())
+                case "root":
+                    doc["resolve"]["root"] = "knust"
+                case "local":
+                    doc["packages"][0]["manifest_path"] += "/alternate"
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                BUILD.check_commands(base, doc, profile)
+
+        def wrong_graph(*args, stdout, **kwargs):
+            stdout.write(tree(base))
+
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory).resolve()
+            doc, cargo = metadata(base, profile), mock.Mock()
+            for other in ("administration", "retirement"):
+                with (
+                    self.subTest(other=other),
+                    self.assertRaisesRegex(ValueError, "one offline build"),
+                ):
+                    BUILD.build(base, doc, cargo, checked=True, **{other: True})
+            with (
+                mock.patch.object(BUILD.subprocess, "run", wrong_graph),
+                self.assertRaisesRegex(ValueError, "Unrecognized checked"),
+            ):
+                BUILD.build(base, doc, cargo, checked=True)
+            cargo.assert_not_called()
+            with (
+                mock.patch.object(BUILD, "check_graph") as graph,
+                mock.patch("builtins.print") as printed,
+            ):
+                BUILD.build(base, doc, cargo, checked=True)
+                graph.assert_called_once_with(base, profile)
+                printed.assert_called_once_with(
+                    "checked_graph_sha256=" + profile.graph, flush=True
+                )
+            targets = [
+                "--bin",
+                "task214-preserve-expired-pair",
                 "--bin",
                 "task153-install-preflight",
             ]

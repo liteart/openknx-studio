@@ -53,6 +53,15 @@ RETIREMENT = Profile(
     ADMINISTRATION.local,
     ADMINISTRATION.graph,
 )
+CHECKED = Profile(
+    "checked",
+    {
+        "task214-preserve-expired-pair": "checked_preservation_main.rs",
+        "task153-install-preflight": "install_preflight.rs",
+    },
+    ADMINISTRATION.local,
+    ADMINISTRATION.graph,
+)
 
 
 def check_commands(base, metadata, profile=FOREGROUND):
@@ -68,7 +77,7 @@ def check_commands(base, metadata, profile=FOREGROUND):
             != base / profile.local[package["name"]] / "Cargo.toml"
         ):
             raise ValueError("Unexpected local manifest")
-    if profile is ADMINISTRATION or profile is RETIREMENT:
+    if profile in (ADMINISTRATION, RETIREMENT, CHECKED):
         (knust,) = [p for p in metadata["packages"] if p["name"] == "knust"]
         (node,) = [n for n in metadata["resolve"]["nodes"] if n["id"] == knust["id"]]
         if (
@@ -139,13 +148,15 @@ def check_graph(base, profile=FOREGROUND):
         raise ValueError(f"Unrecognized {profile.name} dependency graph")
 
 
-def build(base, metadata, cargo, *, administration=False, retirement=False):
+def build(base, metadata, cargo, *, administration=False, retirement=False, checked=False):
     base = base.resolve(strict=True)
-    if administration and retirement:
+    if sum((administration, retirement, checked)) > 1:
         raise ValueError("Select only one offline build")
     profile = ADMINISTRATION if administration else FOREGROUND
     if retirement:
         profile = RETIREMENT
+    if checked:
+        profile = CHECKED
     if os.uname().machine != "arm64" or "CARGO_BUILD_TARGET" in os.environ:
         raise ValueError("Expected a native arm64 build")
     check_commands(base, metadata, profile)
