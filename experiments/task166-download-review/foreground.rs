@@ -132,7 +132,7 @@ fn require_terminal() -> Result<(), Failure> {
 #[cfg(not(test))]
 fn serve() -> Result<Outcome, Failure> {
     use crate::operator_connection::review_channel::Operator;
-    let deadline = Operator::session_deadline().map_err(|_| Failure::Admission)?;
+    let deadline = Operator::device_session_deadline().map_err(|_| Failure::Admission)?;
     require_terminal()?;
     let cancellation = Cancellation::default();
     let signal = cancellation.clone();

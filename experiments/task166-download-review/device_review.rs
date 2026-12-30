@@ -111,12 +111,17 @@ impl Window {
 
     // The review and input must fit before the reserved execution work.
     // Keep the original full window for the journal and future device steps.
-    fn submission_window(&mut self, required: Duration) -> Result<Self, HandlerFailure> {
+    fn submission_window(
+        &mut self,
+        required: Duration,
+        authentication: (Instant, u64),
+    ) -> Result<Self, HandlerFailure> {
         self.check()?;
         let deadline = self
             .deadline
             .checked_sub(required)
-            .ok_or(HandlerFailure::Deadline)?;
+            .ok_or(HandlerFailure::Deadline)?
+            .min(authentication.0);
         let remaining = deadline
             .checked_duration_since(Instant::now())
             .ok_or(HandlerFailure::Deadline)?;
@@ -125,7 +130,8 @@ impl Window {
             .checked_add(remaining)
             .ok_or(HandlerFailure::Deadline)?
             .as_secs()
-            .min(self.expires);
+            .min(self.expires)
+            .min(authentication.1);
         let mut review = Self {
             cancellation: self.cancellation.clone(),
             deadline,
@@ -288,7 +294,7 @@ impl DeviceReview {
         let mut clock = Window {
             cancellation,
             deadline: operator.deadline,
-            expires: scope.expires_at_utc_seconds,
+            expires: scope.expires_at_utc_seconds.min(operator.expires),
             wall: last_wall,
         };
         lease
@@ -314,7 +320,10 @@ impl DeviceReview {
                 .check_device_page(clock.check()?, operator.account, material)
                 .map_err(HandlerFailure::Material)?;
             operator.require_waiting()?;
-            let mut submission = clock.submission_window(required)?;
+            let authentication = pending
+                .authentication_limits()
+                .map_err(HandlerFailure::Material)?;
+            let mut submission = clock.submission_window(required, authentication)?;
             let ready = submission.review_body(&ready)?;
             submission.send(&mut operator.stream, &ready)?;
             let body = submission.submission(&mut operator.stream)?;
@@ -388,8 +397,15 @@ mod tests {
         let mut original = window();
         let initial_deadline = original.deadline;
         let initial_expiry = original.expires;
-        assert!(original.submission_window(Duration::from_secs(5)).is_err());
-        let review = original.submission_window(Duration::from_secs(1)).unwrap();
+        let authentication = (initial_deadline, initial_expiry);
+        assert!(
+            original
+                .submission_window(Duration::from_secs(5), authentication)
+                .is_err()
+        );
+        let review = original
+            .submission_window(Duration::from_secs(1), authentication)
+            .unwrap();
         assert!(review.deadline <= original.deadline - Duration::from_secs(1));
         assert!(review.expires < initial_expiry);
         assert_eq!(original.expires, initial_expiry);
@@ -432,6 +448,32 @@ mod tests {
             gate.observe(initial, Duration::from_secs(gate.expires)),
             Err(HandlerFailure::Deadline)
         );
+    }
+
+    #[test]
+    fn device_review_keeps_authentication_and_operational_reserves_independent() {
+        for (reserve, auth_seconds, upper) in [(96, 120, 104), (10, 120, 120), (96, 60, 60)] {
+            let mut original = window();
+            original.deadline = Instant::now() + Duration::from_secs(200);
+            original.expires = original.wall.as_secs() + 200;
+            let operational = original.deadline;
+            let expires = original.expires;
+            let authentication = (
+                Instant::now() + Duration::from_secs(auth_seconds),
+                original.wall.as_secs() + auth_seconds,
+            );
+            let before = Instant::now();
+            let submission = original
+                .submission_window(Duration::from_secs(reserve), authentication)
+                .unwrap();
+            assert!(submission.deadline <= operational - Duration::from_secs(reserve));
+            assert!(submission.deadline <= authentication.0);
+            assert!(submission.deadline <= before + Duration::from_secs(upper));
+            assert!(submission.expires <= authentication.1);
+            assert!(submission.expires <= expires - reserve);
+            assert_eq!(original.expires, expires);
+            assert!(original.deadline <= operational);
+        }
     }
 
     #[test]

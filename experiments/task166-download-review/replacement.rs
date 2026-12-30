@@ -84,15 +84,13 @@ impl RootPasskeyVerifier {
 
     fn replacement_limits(&self) -> Result<(Instant, u64), Error> {
         let pending = self.pending.as_ref().ok_or(Error::ChallengeUnavailable)?;
-        let seconds = pending
-            .expires
-            .checked_sub(pending.issued)
-            .ok_or(Error::Expired)?;
+        let expires = pending.operational_expiry();
+        let seconds = expires.checked_sub(pending.issued).ok_or(Error::Expired)?;
         let deadline = pending
             .started
             .checked_add(Duration::from_secs(seconds))
             .ok_or(Error::Expired)?;
-        Ok((deadline, pending.expires))
+        Ok((deadline, expires))
     }
 
     fn store_replacement<'a, F>(
@@ -130,6 +128,11 @@ impl RootPasskeyVerifier {
 }
 
 impl PersistedReplacement<'_> {
+    #[cfg(test)]
+    pub(super) fn limits_for_fixture(&self) -> (Instant, u64) {
+        (self.deadline, self.expires)
+    }
+
     // Private recheck only: the sole continuation is the consuming journal
     // constructor in the child module. No caller-selected callback or effect.
     fn recheck(

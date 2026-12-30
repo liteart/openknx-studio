@@ -33,6 +33,7 @@ pub(crate) struct Operator {
     account: (u32, u32),
     stream: UnixStream,
     deadline: Instant,
+    pub(crate) expires: u64,
     #[cfg(test)]
     pub(crate) interrupt_receipt: bool,
 }
@@ -86,6 +87,14 @@ impl Operator {
     pub(crate) fn session_deadline() -> Result<Instant, Error> {
         Instant::now()
             .checked_add(SESSION_TIMEOUT)
+            .ok_or(Error::Timeout)
+    }
+
+    pub(crate) fn device_session_deadline() -> Result<Instant, Error> {
+        Instant::now()
+            .checked_add(Duration::from_secs(
+                crate::root_passkey::DEVICE_REPLACEMENT_LIFETIME,
+            ))
             .ok_or(Error::Timeout)
     }
 
@@ -164,6 +173,7 @@ impl Operator {
             account: (peer.uid(), peer.gid()),
             stream,
             deadline,
+            expires: u64::MAX,
             #[cfg(test)]
             interrupt_receipt: false,
         };

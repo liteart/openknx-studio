@@ -367,6 +367,102 @@ fn replacement_rejects_monotonic_expiry_or_cancel_before_reservation() {
 }
 
 #[test]
+fn replacement_device_journal_has_its_own_fixed_expiry_and_v1_stays_short() {
+    let plan = replacement_plan(3);
+    let reviewed = plan.review(plan.digest()).unwrap();
+    let before = replacement_start();
+    for (device, proposal_expiry, expiry) in [(true, 500, 300), (true, 150, 150), (false, 500, 220)]
+    {
+        for at_expiry in [false, true] {
+            let scope = ProposalScope {
+                expires_at_utc_seconds: proposal_expiry,
+                gateway: "10.18.3.9:3671".parse().unwrap(),
+                ..replacement_scope()
+            };
+            let proposal = if device {
+                reviewed.propose_device_replacement(scope, &before, 100)
+            } else {
+                reviewed.propose_replacement(scope, &before, 100)
+            }
+            .unwrap();
+            let (mut verifier, mut authenticator) = verifier_fixture();
+            let options = verifier.begin_replacement(&proposal, 100).unwrap();
+            let pending = verifier.pending.as_ref().unwrap();
+            let started = pending.started;
+            assert_eq!(pending.expires, proposal_expiry.min(220));
+            assert_eq!(pending.operational_expiry(), expiry);
+            let (authentication, _) = pending.authentication_limits().unwrap();
+            assert!(authentication <= pending.started + Duration::from_secs(120));
+            let response = sign(&mut authenticator, options);
+            let directory = private_journal_directory();
+            let parent = std::fs::File::open(directory.path()).unwrap();
+            let witness = verifier
+                .synthetic_replacement(&proposal, &response, 101, &parent, false)
+                .unwrap();
+            assert_eq!(
+                witness.limits_for_fixture(),
+                (started + Duration::from_secs(expiry - 100), expiry)
+            );
+            let record: serde_json::Value = serde_json::from_slice(
+                &std::fs::read(directory.path().join("verified-assertion.json")).unwrap(),
+            )
+            .unwrap();
+            assert_eq!(record["expires_at_utc_seconds"], expiry);
+            let now = if at_expiry { expiry } else { expiry - 1 };
+            let journal = witness.synthetic_journal(&reviewed, scope, &before, now, &parent, None);
+            if at_expiry {
+                assert!(matches!(
+                    journal,
+                    Err(super::replacement::step_journal::JournalError::Review(
+                        Error::Expired
+                    ))
+                ));
+                assert!(!directory.path().join("download-steps.jsonl").exists());
+            } else {
+                drop(journal.unwrap());
+                assert_eq!(
+                    journal_records(directory.path())[0]["expires_at_utc_seconds"],
+                    expiry
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn replacement_device_authentication_expires_at_120_on_either_clock_before_filing() {
+    let plan = replacement_plan(3);
+    let reviewed = plan.review(plan.digest()).unwrap();
+    let before = replacement_start();
+    let scope = ProposalScope {
+        expires_at_utc_seconds: 500,
+        gateway: "10.18.3.9:3671".parse().unwrap(),
+        ..replacement_scope()
+    };
+    let proposal = reviewed
+        .propose_device_replacement(scope, &before, 100)
+        .unwrap();
+    for (wall, elapsed, valid) in [(219, 0, true), (220, 0, false), (101, 120, false)] {
+        let (mut verifier, mut authenticator) = verifier_fixture();
+        let options = verifier.begin_replacement(&proposal, 100).unwrap();
+        let response = sign(&mut authenticator, options);
+        verifier.pending.as_mut().unwrap().started -= Duration::from_secs(elapsed);
+        let directory = private_journal_directory();
+        let parent = std::fs::File::open(directory.path()).unwrap();
+        let result = verifier.synthetic_replacement(&proposal, &response, wall, &parent, false);
+        assert_eq!(result.is_ok(), valid);
+        if !valid {
+            assert!(matches!(result, Err(Error::Expired)));
+        }
+        assert!(verifier.pending.is_none());
+        assert_eq!(
+            directory.path().join("verified-assertion.json").exists(),
+            valid
+        );
+    }
+}
+
+#[test]
 fn device_review_kind_must_match_both_challenge_and_saved_proposal() {
     let plan = replacement_plan(3);
     let reviewed = plan.review(plan.digest()).unwrap();

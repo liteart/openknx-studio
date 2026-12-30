@@ -392,7 +392,7 @@ fn journal_capture_http_wait(wait: Duration, limit: Instant) -> Duration {
     started.elapsed()
 }
 
-fn exercise_journal_capture_http(expired: bool) {
+fn exercise_journal_capture_http(expired: bool, device_window: bool) {
     use crate::{
         macos_service::{foreground, review_endpoint::Endpoint},
         operator_browser::{CaptureHttp, Error, review_client::capture},
@@ -416,14 +416,17 @@ fn exercise_journal_capture_http(expired: bool) {
         http_deadline: Instant,
         cutoff: Duration,
     }
-    const SESSION: Duration = Duration::from_secs(120);
+    let session = Duration::from_secs(if device_window { 200 } else { 120 });
     const BEFORE: Duration = Duration::from_millis(12_533);
     const DELIVERY: Duration = Duration::from_secs(2);
     const DISPATCH: Duration = Duration::from_secs(96);
     const PRE_CLIENT_WAIT: Duration = Duration::from_millis(250);
     const BROWSER_WAIT: Duration = Duration::from_millis(350);
-    let budget = SESSION - BEFORE - DELIVERY - DISPATCH;
-    assert_eq!(budget, Duration::from_millis(9467));
+    let budget = session - BEFORE - DELIVERY - DISPATCH;
+    assert_eq!(
+        budget,
+        Duration::from_millis(if device_window { 89_467 } else { 9467 })
+    );
     let (_peer, gateway) = selected_device_peer(None, true);
     assert_eq!(*gateway.ip(), std::net::Ipv4Addr::LOCALHOST);
     let (mut fixture, lease, material, policy, proposal) =
@@ -439,9 +442,14 @@ fn exercise_journal_capture_http(expired: bool) {
     let wall = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
     let start = Instant::now();
     let wall_after = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
-    let deadline = start + (SESSION - BEFORE);
+    let deadline = start + (session - BEFORE);
     let latest_input = start + budget;
-    let endpoint = Endpoint::fixture(
+    let make_endpoint = if device_window {
+        Endpoint::device_fixture
+    } else {
+        Endpoint::fixture
+    };
+    let endpoint = make_endpoint(
         directory,
         lease,
         material,
@@ -534,6 +542,7 @@ fn exercise_journal_capture_http(expired: bool) {
                 // The server can prompt before HTTP delivers its receipt. Wait
                 // for the simulated page only in this test and charge that time.
                 let entered = Instant::now();
+                assert!(input_limit <= entered + Duration::from_secs(30));
                 callback_at = Some(entered.duration_since(start));
                 let remaining = input_limit
                     .min(latest_input)
@@ -557,6 +566,9 @@ fn exercise_journal_capture_http(expired: bool) {
                 refusal_at = Some(declined.duration_since(start));
                 input_allowance = input_limit.duration_since(declined);
                 assert!(input_allowance <= budget - timing.pre_client_wait - timing.browser_wait);
+                if device_window {
+                    assert!(input_allowance > Duration::from_secs(20));
+                }
                 None
             },
         );
@@ -626,10 +638,15 @@ fn exercise_journal_capture_http(expired: bool) {
 
 #[test]
 fn journal_transfer_http_waits_share_the_foreground_budget_and_declined_input_stops() {
-    exercise_journal_capture_http(false);
+    exercise_journal_capture_http(false, false);
 }
 
 #[test]
 fn journal_transfer_http_expiry_never_submits_records_approval_or_requests_input() {
-    exercise_journal_capture_http(true);
+    exercise_journal_capture_http(true, false);
+}
+
+#[test]
+fn journal_transfer_http_device_budget_preserves_reserves_and_terminal_cap() {
+    exercise_journal_capture_http(false, true);
 }

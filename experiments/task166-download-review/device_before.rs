@@ -141,7 +141,14 @@ impl Handler {
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_err(|_| HandlerFailure::Deadline)?;
-        if now < *observed || now.as_secs() >= self.material.scope().expires_at_utc_seconds {
+        if now < *observed
+            || now.as_secs()
+                >= self
+                    .material
+                    .scope()
+                    .expires_at_utc_seconds
+                    .min(self.operator.expires)
+        {
             return Err(HandlerFailure::Deadline);
         }
         *observed = now;
@@ -249,7 +256,7 @@ impl Handler {
             target,
             reviewed: self.material.reviewed().map_err(HandlerFailure::Material)?,
             cancel: &self.cancellation.0,
-            expires: scope.expires_at_utc_seconds,
+            expires: scope.expires_at_utc_seconds.min(self.operator.expires),
             deadline: self.operator.deadline.min(start + Duration::from_secs(90)),
         };
         let pending = self

@@ -185,7 +185,7 @@ pub fn run(args: Vec<OsString>) -> Result<String, Error> {
         return Err(Error::Arguments);
     }
     let proposal = pin.to_str().filter(|p| valid(p)).ok_or(Error::Arguments)?;
-    let deadline = crate::operator_connection::review_channel::Operator::session_deadline()
+    let deadline = crate::operator_connection::review_channel::Operator::device_session_deadline()
         .map_err(|_| Error::Timeout)?;
     let (client, ready, receiver) = connect(
         Path::new(REPLACEMENT_SOCKET),

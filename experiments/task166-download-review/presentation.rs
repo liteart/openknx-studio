@@ -83,6 +83,15 @@ impl PendingPage<'_> {
         self.0.verifier.replacement_limits()
     }
 
+    pub(crate) fn authentication_limits(&self) -> Result<(std::time::Instant, u64), Error> {
+        self.0
+            .verifier
+            .pending
+            .as_ref()
+            .ok_or(Error::ChallengeUnavailable)?
+            .authentication_limits()
+    }
+
     pub(crate) fn check_device_page(
         &self,
         now: u64,

@@ -85,6 +85,9 @@ impl RecordedDevice<'_> {
         #[cfg(test)] input: impl FnOnce(Instant, &AtomicBool) -> Option<AuthorizeRequest>,
     ) -> (Report, Option<ClosedJournal>) {
         let mut operation = self.into_dispatch_parts();
+        // Preserve the original issuance/proposal cap for delivery only.
+        // Device work narrows the journal further before first contact.
+        let issued_expiry = operation.journal.expires;
         let mut report = Report {
             result: Err(Failure::Route),
             sessions: Default::default(),
@@ -124,7 +127,7 @@ impl RecordedDevice<'_> {
         }) {
             report.quarantine = true;
         }
-        let closed = match operation.file(&mut report) {
+        let closed = match operation.file(&mut report, issued_expiry) {
             Ok(closed) => closed,
             Err(error) => {
                 report.result = Err(error);
@@ -213,7 +216,11 @@ impl DispatchParts<'_> {
     // Use the existing checked journal so the same held descriptors,
     // file digests and two-entry directory remain authoritative through
     // the final sync. There is no separately writable success receipt.
-    fn snapshot_closed(&mut self, report: &Report) -> Result<ClosedJournal, Failure> {
+    fn snapshot_closed(
+        &mut self,
+        report: &Report,
+        issued_expiry: u64,
+    ) -> Result<ClosedJournal, Failure> {
         self.check_comparison(report)?;
         let digest: [u8; 32] = self.journal.journal_hash.clone().finalize().into();
         let bytes = self
@@ -228,11 +235,15 @@ impl DispatchParts<'_> {
             bytes,
             digest: hex(&digest),
             last_wall: self.wall,
-            expires: self.journal.expires,
+            expires: issued_expiry,
         })
     }
 
-    fn file(&mut self, report: &mut Report) -> Result<Option<ClosedJournal>, Failure> {
+    fn file(
+        &mut self,
+        report: &mut Report,
+        issued_expiry: u64,
+    ) -> Result<Option<ClosedJournal>, Failure> {
         if report.result.is_ok()
             && let Err(error) = self.check_comparison(report)
         {
@@ -270,7 +281,7 @@ impl DispatchParts<'_> {
             if self.journal.expire_after_terminal {
                 self.journal.deadline = Instant::now();
             }
-            let error = match self.snapshot_closed(report) {
+            let error = match self.snapshot_closed(report, issued_expiry) {
                 Ok(closed) => return Ok(Some(closed)),
                 Err(error) => error,
             };
@@ -327,6 +338,10 @@ mod tests {
         assert_eq!(
             input_limit(start, start + Duration::from_secs(120), schedule),
             Ok(start + Duration::from_secs(24))
+        );
+        assert_eq!(
+            input_limit(start, start + Duration::from_secs(200), schedule),
+            Ok(start + Duration::from_secs(30))
         );
         assert_eq!(
             input_limit(start, start + Duration::from_secs(300), schedule),

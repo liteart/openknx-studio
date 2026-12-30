@@ -903,8 +903,10 @@ The fixed store must be the same directory held by the lease, with
 mode 0711 and no granting ACL. The named socket must be new, mode 0600
 and have exactly the pinned user's native write grant. A stale name
 blocks admission. The host retains the original absolute deadline,
-the two-minute session cap and the earlier of the selected wall and
-monotonic deadlines, including time spent checking the installation.
+the two-minute cap for this admission and the earlier of the selected
+wall and monotonic deadlines, including time spent checking the
+installation. The [device journal capture](#review-time-for-a-new-device-replacement)
+has a separate limit.
 The listener closes on the first accepted socket. Both before and
 after receiving the first command, the handler checks the protected
 records, lock, prepared material, directory, socket identity and ACL.
@@ -2153,6 +2155,39 @@ The HTTP reply and the terminal prompt can then proceed independently.
 The test records both times and waits for its simulated page to accept
 the receipt before declining terminal input. A separate run leaves the
 displayed challenge unanswered through expiry.
+
+#### Review time for a new device replacement
+
+[Task-216](../tasks/Task-216.md) separates the time for authentication
+from the time reserved for the device work. In the updated source the
+dedicated foreground host and journal capture client each start a
+200-second timer. The host starts before checking its terminal. Connecting
+the client later cannot restart the host timer. The diagnostic, property
+and proposal-only paths retain their previous limits. Installed copies
+retain their original policies until separately qualified and replaced.
+
+At issuance the device operation gets at most 200 seconds, subject to
+the original proposal expiry. The host still enforces the earlier
+session limit and reserves two seconds for delivery. Record the device
+operation expiry with the assertion and journal. Each subsequent check
+must honor the shorter remaining interval on the wall and monotonic
+clocks. A successful assertion cannot restart either clock.
+
+Authentication still expires within 120 seconds of issuance. The
+submission deadline is the earlier of that limit and the remaining
+operational deadline less the full dispatch reserve. Round down for the
+displayed exclusive UTC cutoff. Browser work remains limited to 110
+seconds from client setup and terminal input to 30 seconds within the
+remaining excess. The terminal allowance is part of the combined budget.
+
+| Before | Dispatch reserve | Maximum combined review and input |
+|---|---|---|
+| 12.533 s | 96 s | 89.467 s |
+| 13.001 s | 99 s | 85.999 s |
+| 16 s | 105 s | 77 s |
+
+These upper bounds assume immediate setup and sufficient proposal
+lifetime. They do not establish a minimum time available to a person.
 
 For an actual review, time starts before the foreground terminal checks
 and waiting for the client. Review the [inert preview](#preview-the-prepared-device-review)

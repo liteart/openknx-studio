@@ -527,6 +527,8 @@ def run(connected=False, *, terminal_only=False, device_only=False, after_reader
                   "--test-threads=1", "device_before", "device_review", "device_dispatch")
             return
         full_filters = ("root_passkey::tests::", "assertion_store::tests::",
+              "macos_service::review_endpoint::timing_tests::",
+              "macos_service::review_endpoint::delivery::tests::",
               "operator_browser::review_client::capture::",
               "macos_service::connection_check::tests::", "operator_browser::review_client::connection_probe::tests::",
               "root_passkey::replacement::successor::preparation::preview::tests::",

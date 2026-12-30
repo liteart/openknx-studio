@@ -13,6 +13,7 @@ use webauthn_rs::prelude::*;
 
 pub const OPERATOR_ORIGIN: &str = "http://localhost:15300";
 const LIFETIME: u64 = 120;
+pub(crate) const DEVICE_REPLACEMENT_LIFETIME: u64 = 200;
 const MAX_ASSERTION_BYTES: usize = 32_768;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -69,6 +70,28 @@ struct Pending {
     issued: u64,
     expires: u64,
     started: Instant,
+}
+
+impl Pending {
+    fn authentication_limits(&self) -> Result<(Instant, u64), Error> {
+        let expires = self.expires.min(self.issued.saturating_add(LIFETIME));
+        let seconds = expires.checked_sub(self.issued).ok_or(Error::Expired)?;
+        let deadline = self
+            .started
+            .checked_add(Duration::from_secs(seconds))
+            .ok_or(Error::Expired)?;
+        Ok((deadline, expires))
+    }
+
+    fn operational_expiry(&self) -> u64 {
+        if self.subject.kind == "glass_lite_replacement.v2" {
+            self.issued
+                .saturating_add(DEVICE_REPLACEMENT_LIFETIME)
+                .min(self.subject.expires)
+        } else {
+            self.expires
+        }
+    }
 }
 
 /// Signature observation only. No device capability or persisted grant exists.
@@ -247,7 +270,8 @@ impl RootPasskeyVerifier {
         if now < pending.issued {
             return Err(Error::InvalidTime);
         }
-        if now >= pending.expires || pending.started.elapsed() >= Duration::from_secs(LIFETIME) {
+        let (deadline, expires) = pending.authentication_limits()?;
+        if now >= expires || Instant::now() >= deadline {
             return Err(Error::Expired);
         }
         if pending.subject != subject {
@@ -356,7 +380,7 @@ impl RootPasskeyVerifier {
         let expires = self
             .pending
             .as_ref()
-            .map(|pending| pending.expires)
+            .map(Pending::operational_expiry)
             .ok_or(Error::ChallengeUnavailable)?;
         let mut observed = self.finish_subject(subject, response, now)?;
         let replacement = match (subject.kind, proposal) {
