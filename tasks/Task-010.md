@@ -1220,3 +1220,58 @@ workspace tests, the separately selected archived transcript and 34
 script tests. The Windows host and staged binaries are unchanged. Fresh
 Windows execution and hardware were NOT RUN for this correction.
 AC-002 and TEST-003 still need the actual guest evidence.
+
+### Partial verification of the displayed edit records · 2026-12-30
+
+Between 09:11 and 09:18 UTC the non-elevated console displayed the
+complete SHA-256 values of ten edit files. In the edit directory the
+additional checks were
+
+```powershell
+Get-FileHash -LiteralPath before.json,original.log,launcher.log,after.json
+Get-FileHash -LiteralPath launcher.stderr
+Get-FileHash -LiteralPath active.json,process.json,end.json,selection.json,status.json
+Get-Content -LiteralPath active.json,process.json,end.json,selection.json,status.json
+Select-String -LiteralPath original.log -Pattern cvnext,8714bd0ce0bb698c2e99de9b6b78b70b05a2ee8affdbad0f5ae01c8a4f8fac3f
+Select-String -LiteralPath original.log -Pattern project.start,product.import.temp.root,dca.ui.begin,project.result,sdk.ui.final.revalidation
+```
+
+The search showed the pin on line 46, the positive after-load audit
+on line 166 and the converter resolution on line 167. The
+selected lines alone cannot exclude another request. The host digest
+on screen matched the one in the closing inventory. The standard user
+could not list the restricted helper records. No permissions changed.
+
+I kept the visual transcriptions under separate names. Two initial
+transcription mismatches were checked against the displayed values
+and frozen helper. All nine retained transcriptions, including empty
+standard error, match the file sizes and displayed hashes. On macOS
+arm64 with Python 3.14.6, from the private `console-104-readback`
+directory, the checks were
+
+```sh
+python3 -IB verify.py
+shasum -a 256 -c SHA256SUMS
+```
+
+With comparator `025df5a1aa3d929ba627e970931a4f2db748bcdd`, both
+inventories passed their local checks. They counted 135 and 136
+processes, one previously identified cleanup artifact each and no
+active adapter. The launcher's confirmed exit and process record
+agreed. The latter reported 597 link checks. The selected records
+were in time order. The base, window and optional event comparisons
+each refused the incomplete set with `missing`. Independent review
+repeated the comparison and verified the private manifest.
+
+| Private record | SHA-256 |
+|---|---|
+| `READBACK.md` | `cb60ed80a2b196b2ef2bc83db0a0bb9517471720288ee5324908a6b4850a4e9d` |
+| `verify.py` | `da0afecc51157cff6af9c344776b2d91abbf07c77ea469034ea2de1b4c48914b` |
+| `checked.txt` | `5e5dec08fe71edcaad2e47da03efa5173d486b183504d4e2e608b3c97378f165` |
+| `SHA256SUMS` | `5efd6257a23f26b36f5ea9f57c3bfe61bcb00f6ba8bb2639be5495cea1eca730` |
+
+The full comparison still needs original guest files, including the
+59,876-byte host log and the policy helper's `events.jsonl`. Nothing
+here establishes external isolation or traffic. No guest application
+or network event query was repeated. TEST-002, TEST-003 and AC-002
+remain open.
