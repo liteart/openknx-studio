@@ -1161,3 +1161,62 @@ also records the row counts and partial hash readings from the case
 directories. The display truncated paths. Only complete original files
 can support the pending comparison. The check made no changes to the
 firewall and did not repeat the event query or run the DCA.
+
+### Distinguishing the CvNext load routes · 2026-12-30
+
+Source `025df5a1aa3d929ba627e970931a4f2db748bcdd` corrects the
+[offline comparison](../experiments/dca-constructor/TASK010-RUNTIME-DEPENDENCY-NEGATIVE.md#distinguish-the-explicit-call-from-a-resolution-callback).
+In the frozen Windows source `81fdd4da412eacfccf5d773d88a5381d88be6dba`,
+the explicit loader and the resolution callback share the denial site.
+The previous comparator on `e189cd73e24c4c5ccf69a06c4fe157dbb50a572e`
+accepted competing converter requests. The focused regression failed
+26 of 28 conflict cases before the change. All 28 now reject, and all
+four unrelated requests remain admissible.
+
+On macOS 27.2.1 arm64 with Python 3.14.6, PowerShell 7.6.7 and Ruff 0.15.0,
+the following commands passed with `TASK010_UI_EVIDENCE` selecting the
+retained local iteration01 records and `route` selecting the private
+`cvnext-route` directory.
+
+```sh
+D=experiments/dca-constructor
+python3 -IB -m unittest discover -s "$D" -p 'test_guest_run.py' -k test_converter_evidence_excludes_second_loading_routes
+python3 -IB -m unittest discover -s "$D" -p 'test_*.py' -v
+python3 -IB "$route/replay.py"
+ruff check "$D/audit_guest_run.py" "$D/test_guest_run.py"
+ruff format --check --line-length 100 "$D/audit_guest_run.py" "$D/test_guest_run.py"
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked --offline -- -D warnings
+cargo test --workspace --locked --offline
+cargo test --locked --offline --test task020-guard archived_owner_transcript_matches_the_validated_plan -- --ignored
+python3 -B -m unittest discover -s scripts
+python3 -B scripts/check_project_scope.py
+git diff --check
+```
+
+The replay used the two request bodies from lines 237 and 238 of
+Source39, first separately and then together. Its import failed in
+`IMPORT`. The controlled negative requires `CONVERSION`. In memory only,
+the replay inserted these requests immediately before the first runtime
+converter event, inheriting its timestamp. Both the archived edit host
+(three variations) and rehashed synthetic edit and denial captures (six
+variations) passed the old comparison and failed the new one. Both
+versions accepted the unchanged historical edit host and rejected its
+uncontained launcher. No archived input changed.
+
+| Record | SHA-256 |
+|---|---|
+| Source39 original | `9bf863ec2cd1527a8a72b328882323b1978f125c30cdd4c695e33d362bacf2dd` |
+| Source39 launcher | `79e0795a370a6010c68313e394c3a7ad8c142d74e80ae15e515ff0daad53ee5c` |
+| Task-012 edit host | `ea1cdf8b1d0624c7348c48c40edb17d604c26c3a611c5218cf2cf5075350e71c` |
+| Task-012 edit launcher | `b446083b516709c55ce66be44b2adbfc4f263126b5842ac9f95098a988d5753e` |
+| Initial failure log | `eda5239fbcc16c70ec250cce7a82ca4dda93fa44902db810e7265a52e1fae767` |
+| Private replay | `ea7b90764ee4f48f38f3464de760b6d87f63b7136f0aae831bf95fa3fc7b1780` |
+| Replay result | `262ca38ae80e11c18922c265941b6813d42586784725e88859fcab9fa731d7ef` |
+| Project checks | `2c71c950c43f8d6f107ce43e74f60ff6290c3e8d94dc34baeac7cdf37336ec74` |
+
+PASS for 27 constructor tests, ten local PowerShell test scripts, 58
+workspace tests, the separately selected archived transcript and 34
+script tests. The Windows host and staged binaries are unchanged. Fresh
+Windows execution and hardware were NOT RUN for this correction.
+AC-002 and TEST-003 still need the actual guest evidence.
