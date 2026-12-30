@@ -1766,3 +1766,30 @@ software assertion. No human timing was qualified. The passive
 preview was viewed without starting the live review. No device
 session, passkey or terminal input was attempted. TEST-001 and
 TEST-002 remain NOT RUN.
+
+### Additive checked archive helper installed · 2026-12-30
+
+The owner opened the reviewed Task-215 installer in macOS Installer and
+completed the administrative prompt. A first attempt had opened the older
+Task-211 package; its preinstall refused the already occupied destination
+without changing that helper. The selected second attempt used
+`OpenKNX-Studio-Checked-Review.pkg`, SHA-256
+`c97810c592663099944801e7ee2de2ca9634ad926ecc3cd28888bf85b95d3510`.
+The package receipt identifies
+`org.openknxstudio.operator.development.replacement-checked` at
+`/Library/PrivilegedHelperTools`, with install time 2026-12-30
+12:56:28 UTC. The installed
+`org.openknxstudio.replacement-checked` is root/wheel mode 0755,
+SHA-256 `d148be5185c980e985f9be745fe66c5326c5166f14ff42f266c46e078d2c5136`
+and CDHash `567c5e0be1a22f269d2a001887002186b68c0ec5`, matching the
+independently reopened inventory. `codesign --verify --strict` passed.
+The filtered local Installer record is private at
+`private/evidence/task027-download-20261229/checked-preservation-027/install-events.log`,
+SHA-256 `35afc411cb13dd59418cb4c5c45a01431dc7151e051f98fc24f0125a69380cc5`.
+
+The ordinary Task-213 command and an independent metadata reconstruction
+were repeated after installation. Both reported recorded pair SHA-256
+`79d31f1a0f4ce2d1fa40f329828d45cffbb1aeabadbca533ed24b25bbe56d534`
+and no authorization. The protected archive command is prepared but has
+not run. No passkey, device operation or KNX contact followed installation.
+TEST-001 and TEST-002 remain NOT RUN.
