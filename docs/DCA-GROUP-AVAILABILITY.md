@@ -333,6 +333,36 @@ appending. If only the suffix cannot fit, the original end record
 still goes through the normal 65,536-byte limit. A missing suffix
 gives no new evidence. Preserve any later logging failure.
 
+#### One later observation of the same window
+
+Only `--ui-state-editors 600` schedules a second look after the
+initial inspection returns. A background-priority
+[DispatcherTimer](https://learn.microsoft.com/en-us/dotnet/api/system.windows.threading.dispatchertimer?view=windowsdesktop-10.0)
+requests one opportunity after five seconds. Work on the dispatcher
+can delay or prevent it. The original hold timer is unchanged.
+
+The second scan starts with empty counters. It requires the original
+visible view under the same disabled host, a live context and
+[access on its dispatcher](https://learn.microsoft.com/en-us/dotnet/api/system.windows.threading.dispatcher.checkaccess?view=windowsdesktop-10.0).
+It visits at most 8,192 nodes to depth 64 and keeps at most 8,192
+pending entries. Reading the existing
+[visual children](https://learn.microsoft.com/en-us/dotnet/api/system.windows.media.visualtreehelper.getchildrencount?view=windowsdesktop-10.0)
+can run control overrides. The scan checks its lifetime around each
+enumeration call and again before recording a result. Closing,
+detaching or hiding the root during enumeration can therefore end
+the observation without a result. A live traversal error fails the
+inspection. The probe never requests layout, navigation, a binding
+update or a command query in this scan.
+
+The optional `DCA_GROUP_TREE_LATER` record gives the visited count
+and the same bounded `group-tree` fields, followed by
+`worker=UNKNOWN timing=OPPORTUNITY`. Compare records from the same
+run only. A difference shows what the scans observed at different
+times. It cannot date the worker's completion or identify its cause.
+A missing record gives no evidence about the presence of a child.
+The owned unshown WPF tests simulate insertion and cancellation.
+They do not exercise the original window or establish isolation.
+
 ## Consequences for an isolated test
 
 The existing diagnostic invokes the SDK directly before original UI

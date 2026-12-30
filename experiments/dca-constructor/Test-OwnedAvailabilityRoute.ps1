@@ -47,6 +47,8 @@ $expectedLines = @(
     'OWNED_AVAILABILITY_WITNESS route=parent-preview,child-preview,child-can-execute,parent-can-execute denial=availability handlers=1 records=1 value-returned=False executed=0 entries=1 lifetime=2 in-flight=0 faulted=True broken=False wrapper-hops=1 model-conversions=1 typed-member=True exception-identity=True caller-sequence=True command-kind=OwnedInheritedCommand match-limit=96'
     'OWNED_AVAILABILITY_CASE PASS name=inherited-command-routed-denial'
     'OWNED_AVAILABILITY_CASE PASS name=deep-stack-rejected'
+    'OWNED_LATER_TREE_SUITE PASS cases=5 insertion=OWNED_UNSHOWN once=True cancellation=True bounds=True original-runtime=NOT_RUN'
+    'OWNED_LATER_REENTRANCY PASS cases=6 cancellation-detach-hide=SUPPRESSED active-error=RETHROWN original-runtime=NOT_RUN'
     'OWNED_PRESENT_TREE_SUITE PASS cases=17 real-tree=UNSHOWN visibility=HIDDEN navigation=NOT_CALLED original-runtime=NOT_RUN'
     'OWNED_AVAILABILITY_SUITE PASS cases=19 original-runtime=NOT_RUN window=NOT_CREATED execution=NOT_CALLED'
 )
@@ -67,6 +69,8 @@ if ($PSCmdlet.ParameterSetName -ceq 'Policy') {
         @{code=0; text=$expected.Replace('command-kind=OwnedInheritedCommand match-limit=96', 'command-kind=RoutedCommand match-limit=96'); err=''; bad=$false},
         @{code=0; text=$expected.Replace(('OWNED_AVAILABILITY_CASE PASS name=substituted-denial-rejected'+$newline), ''); err=''; bad=$false},
         @{code=0; text=$expected.Replace('OWNED_PRESENT_TREE_SUITE PASS cases=17', 'OWNED_PRESENT_TREE_SUITE PASS cases=16'); err=''; bad=$false},
+        @{code=0; text=$expected.Replace('OWNED_LATER_TREE_SUITE PASS cases=5', 'OWNED_LATER_TREE_SUITE PASS cases=4'); err=''; bad=$false},
+        @{code=0; text=$expected.Replace('cancellation-detach-hide=SUPPRESSED', 'cancellation-detach-hide=REPORTED'); err=''; bad=$false},
         @{code=0; text=$expected+$newline; err=''; bad=$false},
         @{code=0; text=$expected+$expected; err=''; bad=$false},
         @{code=0; text=$expected.TrimEnd(); err=''; bad=$false},
@@ -85,6 +89,46 @@ if ($PSCmdlet.ParameterSetName -ceq 'Policy') {
         if (-not $rejected) {throw 'OWNED_ROUTE_UNEXPECTED_ACCEPTANCE'}
     }
     $source=[IO.File]::ReadAllText((Join-Path $PSScriptRoot 'ProjectConstructorProbe.cs'))
+    if(-not $source.Contains('internal sealed class ReferenceDcaTreeOpportunity')){throw 'DELAYED_TREE_IMPLEMENTATION_REQUIRED'}
+    $laterStart=$source.IndexOf('internal sealed class ReferenceDcaTreeOpportunity',[StringComparison]::Ordinal)
+    $laterEnd=$source.IndexOf('// A later bounded visual snapshot only.',$laterStart,[StringComparison]::Ordinal)
+    $proof=@'
+public static class LaterTreeProof {
+ public static int Run(){
+  int count=0;
+  foreach(bool editors in new[]{false,true})foreach(bool edit in new[]{false,true})
+  foreach(bool capture in new[]{false,true})foreach(bool reload in new[]{false,true})foreach(int seconds in new[]{599,600}){
+   if(ReferenceDcaTreeOpportunity.Profile(editors,edit,capture,reload,seconds)!=(editors&&!edit&&!capture&&!reload&&seconds==600))throw new Exception("LATER_PROFILE");count++;
+  }
+  var first=new ReferenceDcaTreeOpportunity();if(first.Take())throw new Exception("LATER_EARLY");count++;
+  first.Arm();if(first.Current()||!first.Take()||!first.Current()||first.Take())throw new Exception("LATER_ONCE");count++;
+  bool denied=false;try{first.Arm();}catch(InvalidOperationException){denied=true;}if(!denied)throw new Exception("LATER_REARM");count++;
+  var cancelled=new ReferenceDcaTreeOpportunity();cancelled.Arm();cancelled.Cancel();if(cancelled.Current()||cancelled.Take())throw new Exception("LATER_CANCEL");count++;
+  var foreign=new ReferenceDcaTreeOpportunity();foreign.Arm();bool result=true;
+  var thread=new Thread(delegate(){result=foreign.Take();});thread.Start();thread.Join();
+  if(result||foreign.Take())throw new Exception("LATER_FOREIGN");count++;
+  return count;
+ }
+}
+'@
+    Add-Type -TypeDefinition ('using System;using System.Threading;'+$source.Substring($laterStart,$laterEnd-$laterStart)+$proof) -Language CSharp
+    $laterCases=[LaterTreeProof]::Run()
+    foreach($required in @('TimeSpan.FromSeconds(5)','DispatcherPriority.Background,view.Dispatcher',
+                          'laterTreeTimer.Stop();laterTreeTimer.Tick-=laterTreeTick;',
+                          'if(!laterTree.Take()||!continuation())return;','if(laterTree!=null)laterTree.Cancel();',
+                          'if(!expired&&!closed&&!sdkUiWindowClosed&&ReferenceDcaTreeOpportunity.Profile(',
+                          'laterTree.Current()&&!expired&&!closed&&!sdkUiWindowClosed',
+                          'ReferenceDcaLaterTree.Observe(view,observation,continuation',
+                          'Object.ReferenceEquals(window.Content,inspectionHost)','Object.ReferenceEquals(inspectionHost.Child,view)',
+                          'inspectionHost.IsEnabled','worker=UNKNOWN timing=OPPORTUNITY',
+                          'if(!continuation())return false;','if(continuation())record(receipt);',
+                          '}catch{if(continuation())throw;}',
+                          'lock(LogLock){if(!continuation())return;Record("DCA_GROUP_TREE_LATER_ERROR outcome=FAILED");}',
+                          'finally{laterTree.Cancel();}')){
+        if(-not $source.Contains($required)){throw ('LATER_TREE_WIRING '+$required)}
+    }
+    Write-Output ('OWNED_LATER_TREE_POLICY PASS cases='+$laterCases+' WPF=NOT_RUN')
+
     $begin=$source.IndexOf('internal sealed class ReferenceDcaPresentTree',[StringComparison]::Ordinal)
     $end=$source.IndexOf('// A required original parameter-reference',$begin,[StringComparison]::Ordinal)
     if($begin -lt 0 -or $end -le $begin){throw 'PRESENT_TREE_SOURCE'}

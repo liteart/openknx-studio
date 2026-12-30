@@ -181,6 +181,68 @@ internal static class ReferenceDcaRequiredDevice
     }
 }
 
+// A single owner-thread observation opportunity. It conveys no worker-completion evidence.
+internal sealed class ReferenceDcaTreeOpportunity
+{
+    readonly int owner=Thread.CurrentThread.ManagedThreadId;
+    int state;
+    internal static bool Profile(bool editors,bool edit,bool capture,bool reload,int seconds)
+    {return editors&&!edit&&!capture&&!reload&&seconds==600;}
+    internal void Arm()
+    {
+        if(Thread.CurrentThread.ManagedThreadId!=owner||Interlocked.CompareExchange(ref state,1,0)!=0)
+            throw new InvalidOperationException("DELAYED_TREE_ARM");
+    }
+    internal bool Take()
+    {
+        if(Thread.CurrentThread.ManagedThreadId!=owner){Cancel();return false;}
+        return Interlocked.CompareExchange(ref state,2,1)==1;
+    }
+    internal bool Current(){return Thread.CurrentThread.ManagedThreadId==owner&&Interlocked.CompareExchange(ref state,0,0)==2;}
+    internal void Cancel(){Interlocked.Exchange(ref state,3);}
+}
+
+// A later bounded visual snapshot only. No text, binding, layout or model access.
+internal static class ReferenceDcaLaterTree
+{
+    internal static bool Scan(FrameworkElement root,ReferenceDcaPresentTree observation,Func<bool> continuation,out int visited,out bool limited)
+    {
+        visited=0;limited=false;
+        if(!continuation())return false;
+        if(root==null||!root.Dispatcher.CheckAccess()||!observation.MatchesRoot(root))
+            throw new InvalidOperationException("DELAYED_TREE_ROOT");
+        var pending=new Queue<Tuple<DependencyObject,int>>();pending.Enqueue(Tuple.Create((DependencyObject)root,0));
+        while(pending.Count!=0){
+            if(!continuation())return false;
+            var next=pending.Dequeue();
+            if(!ReferenceDcaStateInspection.VisitEditors(visited,next.Item2)){limited=true;break;}
+            visited++;var element=next.Item1 as UIElement;
+            observation.Observe(next.Item1,element!=null&&element.IsVisible);
+            if(!continuation())return false;
+            int children=System.Windows.Media.VisualTreeHelper.GetChildrenCount(next.Item1);
+            if(!continuation())return false;
+            if(!ReferenceDcaStateInspection.Pending(pending.Count,children,8192)){limited=true;break;}
+            for(int i=0;i<children;i++){
+                if(!continuation())return false;
+                var child=System.Windows.Media.VisualTreeHelper.GetChild(next.Item1,i);
+                if(!continuation())return false;
+                pending.Enqueue(Tuple.Create(child,next.Item2+1));
+            }
+        }
+        return continuation();
+    }
+    internal static void Observe(FrameworkElement root,ReferenceDcaPresentTree observation,Func<bool> continuation,Action<string> record)
+    {
+        try{
+            int count;bool limited;
+            if(!Scan(root,observation,continuation,out count,out limited))return;
+            string receipt="DCA_GROUP_TREE_LATER visited="+count.ToString(CultureInfo.InvariantCulture)
+                +observation.Suffix(limited)+" worker=UNKNOWN timing=OPPORTUNITY";
+            if(continuation())record(receipt);
+        }catch{if(continuation())throw;}
+    }
+}
+
 // Passive candidates from the existing rendered visual scan. No navigation or vendor property access.
 internal sealed class ReferenceDcaPresentTree
 {
@@ -238,6 +300,7 @@ internal sealed class ReferenceDcaPresentTree
             &&String.Equals(((FrameworkElement)node).Name,"treeViewGroups",StringComparison.Ordinal)
             &&UnderRoot(node,true)){if(trees<2)trees++;hidden|=!visible;}
     }
+    internal bool MatchesRoot(FrameworkElement candidate){return qualified&&Object.ReferenceEquals(root,candidate);}
     internal string Suffix(bool limited)
     {
         string state=!qualified?"UNQUALIFIED":views>1||trees>1?"AMBIGUOUS":views==1&&trees==1
@@ -5555,7 +5618,8 @@ internal static class ProjectConstructorProbe
         ProbeFiles.Require(method!=null&&method.DeclaringType==sdkDcaInstance.GetType()&&method.Module.Assembly.FullName==Identities[0]&&method.Name=="GetDcaUi"&&method.IsPublic&&!method.IsStatic&&!method.IsGenericMethod&&method.ReturnType==typeof(FrameworkElement)&&method.GetParameters().Length==1&&method.GetParameters()[0].ParameterType==sequence,"DCA_UI_ORIGINAL_TYPED_ABI");
         Array devices=Array.CreateInstance(deviceType,1);devices.SetValue(device,0);
         int owner=Thread.CurrentThread.ManagedThreadId,firstChance=0;bool recording=false,diagnosticFault=false,visible=false,expired=false,closed=false;Window window=null;FrameworkElement view=null;
-        DispatcherTimer timer=null;System.Windows.Controls.Border inspectionHost=null;
+        DispatcherTimer timer=null,laterTreeTimer=null;System.Windows.Controls.Border inspectionHost=null;
+        ReferenceDcaTreeOpportunity laterTree=null;EventHandler laterTreeTick=null;
         EventHandler<System.Runtime.ExceptionServices.FirstChanceExceptionEventArgs> observe=delegate(object sender,System.Runtime.ExceptionServices.FirstChanceExceptionEventArgs args){
             if(Thread.CurrentThread.ManagedThreadId!=owner||recording)return;recording=true;
             try{if(firstChance<9)firstChance++;if(firstChance<=8){Exception error=args.Exception;MethodBase site=error.TargetSite;Record("DCA_UI_FIRST_CHANCE number="+firstChance+" type="+Text(error.GetType().FullName)+" message="+Text(error.Message)+" owner="+Text(site==null||site.DeclaringType==null?"UNKNOWN":site.DeclaringType.FullName)+" token="+(site==null?"UNKNOWN":site.MetadataToken.ToString("X8"))+" method="+Text(site==null?"UNKNOWN":site.Name));}}
@@ -5577,12 +5641,45 @@ internal static class ProjectConstructorProbe
             if(sdkStateEdit){window.IsHitTestVisible=false;window.PreviewKeyDown+=delegate(object sender,System.Windows.Input.KeyEventArgs e){if(!ReferenceDcaStateEdit.OwnedInput(sdkStateEnterEvent,e,e.Key==System.Windows.Input.Key.Enter||e.Key==System.Windows.Input.Key.Tab))e.Handled=true;};window.PreviewKeyUp+=delegate(object sender,System.Windows.Input.KeyEventArgs e){if(!ReferenceDcaStateEdit.OwnedInput(sdkStateEnterEvent,e,e.Key==System.Windows.Input.Key.Enter||e.Key==System.Windows.Input.Key.Tab))e.Handled=true;};window.PreviewTextInput+=delegate(object sender,System.Windows.Input.TextCompositionEventArgs e){e.Handled=true;};}
             timer=new DispatcherTimer(DispatcherPriority.Normal,Dispatcher.CurrentDispatcher);timer.Interval=TimeSpan.FromSeconds(sdkUiSeconds);
             timer.Tick+=delegate{timer.Stop();expired=true;Record("DCA_UI_HOLD_EXPIRED seconds="+sdkUiSeconds+" action=CLOSE_OWNED_WINDOW");window.Close();};
-            window.ContentRendered+=delegate{if(visible)return;ProbeFiles.Require(window.IsVisible&&view.IsVisible&&window.Dispatcher.CheckAccess(),"DCA_UI_VISIBLE_RENDERED_REQUIRED");visible=true;sdkUiRendered=true;Record("DCA_UI_VISIBLE original-control=True rendered=True hold-seconds="+sdkUiSeconds+" close=USER_OR_DEADLINE hardware=NOT_RUN application-match=NOT_QUALIFIED");if(sdkStateInspection){try{InspectOriginalStateBindings(view,device,inspectionHost);}catch(Exception error){sdkStateInspectionFault=true;Errors(error);window.Close();return;}}timer.Start();};
-            window.Closed+=delegate{closed=true;sdkUiWindowClosed=true;timer.Stop();};
+            window.ContentRendered+=delegate{if(visible)return;ProbeFiles.Require(window.IsVisible&&view.IsVisible&&window.Dispatcher.CheckAccess(),"DCA_UI_VISIBLE_RENDERED_REQUIRED");visible=true;sdkUiRendered=true;Record("DCA_UI_VISIBLE original-control=True rendered=True hold-seconds="+sdkUiSeconds+" close=USER_OR_DEADLINE hardware=NOT_RUN application-match=NOT_QUALIFIED");if(sdkStateInspection){try{InspectOriginalStateBindings(view,device,inspectionHost);
+                if(!expired&&!closed&&!sdkUiWindowClosed&&ReferenceDcaTreeOpportunity.Profile(sdkStateEditors,sdkStateEdit,sdkStateCapture,sdkStateReload,sdkUiSeconds)){
+                    Module original=sdkDcaInstance.GetType().Module;
+                    laterTree=new ReferenceDcaTreeOpportunity();
+                    laterTreeTimer=new DispatcherTimer(DispatcherPriority.Background,view.Dispatcher);
+                    laterTreeTimer.Interval=TimeSpan.FromSeconds(5);
+                    laterTreeTick=delegate{
+                        laterTreeTimer.Stop();laterTreeTimer.Tick-=laterTreeTick;
+                        Func<bool> continuation=delegate{
+                            return laterTree.Current()&&!expired&&!closed&&!sdkUiWindowClosed&&sdkProductUiActive&&contextLifetime&&SdkWrapperEligible()
+                                &&!sdkStateInspectionFault&&!diagnosticFault&&!unexpected&&!rejected&&sdkUiRendered
+                                &&ReferenceDcaTreeOpportunity.Profile(sdkStateEditors,sdkStateEdit,sdkStateCapture,sdkStateReload,sdkUiSeconds)
+                                &&window.Dispatcher.CheckAccess()&&!window.Dispatcher.HasShutdownStarted&&!window.Dispatcher.HasShutdownFinished
+                                &&window.IsVisible&&view.IsVisible
+                                &&Object.ReferenceEquals(window.Content,inspectionHost)&&Object.ReferenceEquals(inspectionHost.Child,view)
+                                &&!inspectionHost.IsEnabled&&Object.ReferenceEquals(window.Dispatcher,view.Dispatcher);
+                        };
+                        try{
+                            if(!laterTree.Take()||!continuation())return;
+                            var observation=new ReferenceDcaPresentTree(view,original);
+                            ReferenceDcaLaterTree.Observe(view,observation,continuation,delegate(string receipt){
+                                lock(LogLock){if(continuation()&&ReferenceDcaPresentTree.CanAppend(logBytes,Encoding.UTF8.GetByteCount(receipt),0))Record(receipt);}
+                            });
+                        }catch{
+                            lock(LogLock){if(!continuation())return;Record("DCA_GROUP_TREE_LATER_ERROR outcome=FAILED");}
+                            laterTree.Cancel();sdkStateInspectionFault=true;window.Close();
+                        }finally{laterTree.Cancel();}
+                    };
+                    laterTreeTimer.Tick+=laterTreeTick;laterTree.Arm();laterTreeTimer.Start();
+                }
+            }catch(Exception error){if(laterTree!=null)laterTree.Cancel();sdkStateInspectionFault=true;Errors(error);window.Close();return;}}timer.Start();};
+            window.Closed+=delegate{closed=true;sdkUiWindowClosed=true;timer.Stop();
+                if(laterTree!=null)laterTree.Cancel();if(laterTreeTimer!=null){laterTreeTimer.Stop();laterTreeTimer.Tick-=laterTreeTick;}};
             window.ShowDialog();
             ProbeFiles.Require(visible&&closed&&!diagnosticFault&&!sdkStateInspectionFault,"DCA_UI_VISIBLE_CLOSED_DIAGNOSTICS");TraceDependencyGuard(unexpected,rejected,"DCA_UI_CLOSED");
             Record("DCA_UI_CLOSED visible=True reason="+(expired?"HOLD_DEADLINE":"USER_OR_ORIGINAL_CLOSE")+" original-ui=True configuration-acceptance=NOT_ESTABLISHED");
         }finally{
+            if(laterTree!=null)laterTree.Cancel();
+            if(laterTreeTimer!=null){laterTreeTimer.Stop();laterTreeTimer.Tick-=laterTreeTick;}
             sdkProductUiActive=false;
             AppDomain.CurrentDomain.FirstChanceException-=observe;
             if(timer!=null)timer.Stop();if(window!=null){try{if(window.IsVisible)window.Close();}finally{window.Content=null;}}if(inspectionHost!=null)inspectionHost.Child=null;

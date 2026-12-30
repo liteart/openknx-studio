@@ -656,6 +656,51 @@ internal static class OwnedAvailabilityRoute
         }
     }
 
+    sealed class PresentReentrantVisual : FrameworkElement
+    {
+        readonly DrawingVisual child = new DrawingVisual();
+        internal Action OnCount, OnChild;
+        internal PresentReentrantVisual() { AddVisualChild(child); }
+        protected override int VisualChildrenCount
+        {
+            get { var action = OnCount; OnCount = null; if (action != null) action(); return 1; }
+        }
+        protected override Visual GetVisualChild(int index)
+        {
+            Require(index == 0, "LATER_CHILD_INDEX");
+            var action = OnChild; OnChild = null; if (action != null) action(); return child;
+        }
+    }
+
+    static void RunLaterReentrancy()
+    {
+        for (int mode = 0; mode < 6; mode++)
+        {
+            var fixture = new PresentFixture(0);
+            var host = new Border { Child = fixture.Main, IsEnabled = false };
+            var hook = new PresentReentrantVisual(); fixture.Main.Children.Add(hook);
+            var opportunity = new ReferenceDcaTreeOpportunity(); opportunity.Arm();
+            Require(opportunity.Take(), "LATER_REENTRY_TAKE");
+            Func<bool> continuation = delegate { return opportunity.Current()
+                && Object.ReferenceEquals(host.Child, fixture.Main) && fixture.Main.Visibility == Visibility.Visible; };
+            int records = 0;
+            Action action = delegate {
+                if (mode == 0 || mode == 1 || mode == 4) opportunity.Cancel();
+                if (mode == 2) host.Child = null;
+                if (mode == 3) fixture.Main.Visibility = Visibility.Collapsed;
+                if (mode == 4 || mode == 5) throw new InvalidOperationException("OWNED_ENUMERATION");
+            };
+            if (mode == 1 || mode == 3) hook.OnChild = action; else hook.OnCount = action;
+            bool threw = false;
+            try { ReferenceDcaLaterTree.Observe(fixture.Main, fixture.Observer(), continuation,
+                delegate(string receipt) { records++; }); }
+            catch (InvalidOperationException error) { Require(error.Message == "OWNED_ENUMERATION", "LATER_REENTRY_ERROR"); threw = true; }
+            Require(records == 0 && threw == (mode == 5), "LATER_REENTRY_SUPPRESSION");
+            opportunity.Cancel(); host.Child = null;
+        }
+        Console.WriteLine("OWNED_LATER_REENTRANCY PASS cases=6 cancellation-detach-hide=SUPPRESSED active-error=RETHROWN original-runtime=NOT_RUN");
+    }
+
     static int presentCases;
     static void PresentCase(ReferenceDcaPresentTree observer, bool limited, string expected)
     {
@@ -729,6 +774,30 @@ internal static class OwnedAvailabilityRoute
         observer = f.Observer(); observer.Observe(f.View, f.View.IsVisible);
         observer.Observe(unobservedTree, unobservedTree.IsVisible);
         PresentCase(observer, false, "1,0,UNOBSERVED");
+        var delayed = new PresentFixture(0); delayed.Main.Children.Remove(delayed.View);
+        int nodes; bool truncated;
+        var before = delayed.Observer();
+        ReferenceDcaLaterTree.Scan(delayed.Main, before, delegate { return true; }, out nodes, out truncated);
+        Require(nodes == 1 && !truncated && before.Suffix(false) == " group-tree=0,0,UNOBSERVED", "LATER_TREE_BEFORE");
+        var opportunity = new ReferenceDcaTreeOpportunity(); opportunity.Arm();
+        delayed.Main.Children.Add(delayed.View);
+        Require(opportunity.Take(), "LATER_TREE_OPPORTUNITY");
+        var after = delayed.Observer();
+        ReferenceDcaLaterTree.Scan(delayed.Main, after, delegate { return true; }, out nodes, out truncated);
+        Require(nodes == 3 && !truncated && after.Suffix(false) == " group-tree=1,1,HIDDEN_CANDIDATE"
+            && !opportunity.Take(), "LATER_TREE_INSERTION_ONCE");
+        opportunity = new ReferenceDcaTreeOpportunity(); opportunity.Arm(); opportunity.Cancel();
+        Require(!opportunity.Take(), "LATER_TREE_CANCELLED");
+        delayed = new PresentFixture(63); after = delayed.Observer();
+        ReferenceDcaLaterTree.Scan(delayed.Main, after, delegate { return true; }, out nodes, out truncated);
+        Require(truncated && nodes <= 8192 && after.Suffix(truncated).EndsWith("_PARTIAL", StringComparison.Ordinal),
+            "LATER_TREE_DEPTH");
+        delayed = new PresentFixture(0);
+        for (int i = 0; i < 8193; i++) delayed.Main.Children.Add(new Grid());
+        after = delayed.Observer(); ReferenceDcaLaterTree.Scan(delayed.Main, after, delegate { return true; }, out nodes, out truncated);
+        Require(truncated && nodes == 1, "LATER_TREE_PENDING");
+        Console.WriteLine("OWNED_LATER_TREE_SUITE PASS cases=5 insertion=OWNED_UNSHOWN once=True cancellation=True bounds=True original-runtime=NOT_RUN");
+        RunLaterReentrancy();
         Require(presentCases == 17, "PRESENT_TREE_CASE_COUNT");
         Console.WriteLine("OWNED_PRESENT_TREE_SUITE PASS cases=" + presentCases
             + " real-tree=UNSHOWN visibility=HIDDEN navigation=NOT_CALLED original-runtime=NOT_RUN");
