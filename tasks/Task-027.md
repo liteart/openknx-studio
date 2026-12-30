@@ -1467,3 +1467,43 @@ The [owner installation and preservation steps](../docs/POC-C-DOWNLOAD-PLAN.md#p
 remain separate. No service start, socket access, passkey, new
 selection or device action followed this comparison. TEST-001
 and TEST-002 remain open.
+
+### Rechecking the diagnostic roles offline · 2026-12-30
+
+On the same Mac, two independent reads of the pinned Task-197 inventory,
+private Task-192 operator export and installed Task-196 service matched
+their separate digests, code directory hashes, owners and permissions.
+The private draft uses the operator export only for
+`--check-operator-connection` and the installed service for
+`--serve-connection-check`. An early draft expected the project group on
+temporary files. The original temporary directory instead inherited
+the system temporary directory's group. The revised check retains the
+owner and mode requirements and distinguishes those two locations.
+
+Review also identified a 215-second waiting limit that could expire
+during administrator authentication. The revised draft waits no longer
+than the selection's original expiry, with a separate monotonic cap.
+The service and client limits are unchanged. The review found no
+further issue with this change. A process interruption still requires
+independent reconciliation.
+
+The following private commands ran on editor base
+`ef5d753fd750256060993c89c8bbb8baad4fd21d` in the private
+`diagnostic-draft-027` directory.
+The test compared the six expired originals against the inspection
+receipt, parsed the proposed commands in memory, rejected 16 invalid
+variants and checked nine simulated clock cases. It created no new
+review or executable wrapper. Neither endpoint was started. The
+cross-account result and both hardware tests remain open.
+
+```sh
+python3 -IB check_roles.py --roles-only
+python3 -IB draft_pair_c.py --self-test
+```
+
+| Private file | SHA-256 |
+|---|---|
+| `check_roles.py` | `bdccd9c48aa5d9ba64a71eedef47e3e9f8773e4ba6b6f6b01e2f0431b4460db2` |
+| `role-check.log` | `246e14e823a859dd0cdb2d614b29ba0d0ed945558f44eee17ff689c14debe5f9` |
+| `draft_pair_c.py` | `8540db089d56ba60342103f60bd1401af66a6afeb5975648219cbf4dd8950ddd` |
+| `draft-check.log` | `f7debc1e7879b35291f07c0a94db399a3c87b8c3b9dba819910fd5822f7e07f2` |

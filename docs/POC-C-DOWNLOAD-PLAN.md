@@ -958,6 +958,15 @@ property service and any other commissioning work must stay closed
 during the test. Do not supply a passkey, a device key or a path.
 No live test is run by the build instructions below.
 
+The 30-second service clock starts inside the diagnostic process.
+A pending administrator prompt can outlast a separately timed
+operator wait. If preparing the operator side in advance, keep its
+wait within the original selection lifetime and connect only after
+the service has created the new endpoint. The five-second client
+limit applies to the actual probe. A recent marker file cannot prove
+that a waiting process is still alive. Preserve all available records
+and reconcile any missed or one-sided exchange before further work.
+
 The server keeps the same lease, store, account and native socket
 ACL as [installed admission](#installed-operator-admission). Both
 directions require a single length-prefixed JSON object, at most
