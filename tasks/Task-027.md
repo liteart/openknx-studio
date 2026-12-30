@@ -1932,3 +1932,14 @@ cannot be used again. A new placement needs separate authorization.
 | Independent reconstruction | `4ad022ef26e9c886024a8efa151f0e122808a382158e8c7e9ff1220c5e206bf4` |
 | Ordinary comparison | `638dd180a67b1b8077fe1af6cc70ff7e81821ddd65b9bcb38b59211dbd4b9981` |
 | Preservation receipt | `cd6e233f4ce5efaf355760bd43187aa7ef6f983555f0bcf41ee12a379f6256d3` |
+
+### Local host update prepared
+
+[Task-217](Task-217.md#local-candidate-and-decision) passed the
+unprivileged preparation checks for the Task-216 candidate. Source
+`715ae8cc1c52028333bd0300d7f9f01bf8072657` adds a separate updater.
+The installed host remains unchanged. The next operator decision is
+whether to install the two additional files. Verify the resulting
+identities before requesting activation. Do not reuse the archived
+selection. A fresh placement and device operation still require their
+own review and authorization. Hardware remains NOT RUN for this step.
