@@ -81,6 +81,9 @@ Prove the end-to-end KNXPROD-to-device chain on the approved reference device, w
 - [Task-198](Task-198.md) provides a dedicated offline helper for the protected review inputs.
 - [Task-199](Task-199.md) requires the operator to reconcile the retained diagnostic socket before the next start.
 - [Task-200](Task-200.md) provides a separate local installation candidate with no automatic service start.
+- [Task-209](Task-209.md) checks the expired failure evidence under the operator account.
+- [Task-210](Task-210.md) preserves this exact failed attempt after independent admission.
+- [Task-211](Task-211.md) provides the local package for that separate recovery command.
 
 **Required phase gate:** None; execute only satisfied prerequisites and approved lab actions.
 
@@ -1412,3 +1415,55 @@ raw outputs stay in the private diagnostic evidence directory.
 | Closed process evidence | `e86795b0cf9ea0ce87909f3eddb998dffbb93f6d2a1ea2ef8c021df1b6a6c139` |
 | `python3 -IB "$RUN/retain-failed-verified.py"` | `d80027297243aba0e88f73e2afad52be98a87cf98cf2fcac199d09193ecfb8cb` |
 | Retained failure inventory for eight private copies | `bd2780c66d3fe182c8c77eb46a6bc13b06f2e38992d241c7c727b98137109da0` |
+
+### Expired connection and independent comparison · 2026-12-30
+
+The review expired at 07:02:38 UTC. On the original Mac the
+[offline comparison](Task-209.md#technical-acceptance--2026-12-30)
+at `ff66a90539110614692bc39866696cb9b463cfee` matched all eight
+copies, ten command records and two directory identities again.
+Two positive comparisons passed. The three invalid digest forms
+were refused. Four command results and the unchanged metadata for
+the directory and socket reproduced all 1,096 bytes of the closure
+record. The ordinary account observed no property socket and no entry under
+either the staging or final archive name. It could not verify protected
+contents, inactivity or the absence of other store entries.
+
+The [archive helper](Task-210.md#technical-acceptance--2026-12-30)
+at `34835b01ae5b366270a117f2998e7b667393df09` has a separate
+[local package](Task-211.md#technical-acceptance--2026-12-30).
+At 07:57:09 UTC the three previous installed helper hashes, code
+identities, permissions and system-library checks passed again.
+The new helper was absent. A private, non-executable review draft
+was checked for the fixed argument order, independent digests and
+exact receipt contract. The expected receipt is a comparison input
+only. No preservation command was run.
+
+Use the private directories from Tasks 209 through 211 and a fresh
+sibling for new results. Leave the incident and its retained child
+unchanged, including directory timestamps. Set `ARCH` to the fresh
+private sibling, use it as the working directory for the draft and
+keep `RUN`, `REV` and `PH` as in the retained check. The commands
+below use those directory variables.
+
+```sh
+python3 -IB "$D209/compare_originals.py" compare
+python3 -IB "$D210/observed_names.py"
+python3 -IB "$D210/observed_prior.py"
+python3 -IB "$D210/compare_closed.py"
+python3 -IB "$D211/verify_prior_three.py"
+python3 -IB "$ARCH/prepare_archive.py"
+/bin/zsh -n "$ARCH/preserve.review"
+```
+
+| Private comparison record | SHA-256 |
+|---|---|
+| `209-retained-e.log` | `c4e23370ca9ebc6abd889a6f4c998206215bacd40e5cf9c0be3568bd5d76c25d` |
+| `initial-metadata.log` | `ab503bee06ac7a0de75f058e6ee877f11264198706ef6594412103e15130fdd0` |
+| `211-prior-three.log` | `0ef29313b51af594700f0490bd1af43b28dbc61a87ad74c169d655674d081e0e` |
+| `prepare-private.log` | `62836b516e7ef7de8eb399f3c8c54c8f6f742c184dc619d27490fd00205fd41c` |
+
+The [owner installation and preservation steps](../docs/POC-C-DOWNLOAD-PLAN.md#prepare-the-local-package-for-a-failed-diagnostic)
+remain separate. No service start, socket access, passkey, new
+selection or device action followed this comparison. TEST-001
+and TEST-002 remain open.
