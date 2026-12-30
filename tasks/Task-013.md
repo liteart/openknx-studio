@@ -1452,3 +1452,37 @@ cd closed-07 && python3 -IB ../owner13/audit_binding.py inspect "$RUN_ID" --wind
 AC-001 and AC-002 still require one attributed original availability
 request with explicit denial and independent traffic observation
 during that same run. Keep command execution disabled.
+
+### Close after the recorded passive observation (2026-12-30)
+
+Source `b1309d5787c0b3f04b578f35b3b67f7e3bbde8df` follows the
+ten-minute hold in run 07. In passive editor inspection the host
+can now close after the delayed record is flushed. The original
+deadline remains a fallback. Only a successful close can produce
+`reason=INSPECTION_RECORDED`. A close exception faults the inspection.
+The original query guards are unchanged.
+
+**PASS locally on macOS.** The new policy checks failed before the
+change. The route self-test passed 43 policy checks, nine log checks
+and the receipt controls (two accepted, 36 rejected). Repeated the
+four C# 5 in-memory builds and the delayed observation commands for
+ten PowerShell suites, Python discovery with private inputs, Ruff,
+formatting, Clippy, offline Cargo tests and script checks. All 45
+Python host tests, 58 Rust tests, the separate archived test and 34
+script tests passed. In the private guest evidence directory run
+
+```sh
+python3 -IB close14/stage.py --owned-only 44f6b9465760687a6e22da486a1db0cf7ff0d71f92e4767db7798c52e46af002 b0f8025c7a29848974f77d0c970c51ec1111183ca759f751e3da842db2421941
+python3 -IB close14/compare.py --offline-controls
+python3 -IB close14/prepare_audit.py --synthetic
+```
+
+The stage checked 30 prior files, 11 reused sources and five current
+sources. The comparison checked 54 historical lines and rejected
+eight mutations. The synthetic close audit accepted one record and
+rejected eight. Actual interactive window closure remains untested.
+
+| Private record | SHA-256 |
+|---|---|
+| Local suite log | `eb80455edbe11898d7e023623f30af03e48f30b0f7058ae4979b04002ecc64f7` |
+| Stage manifest | `bc395d1b66b21e4c11c9ddf64c1e0e6ef40a1b4d525689746590b36d13379ae2` |
