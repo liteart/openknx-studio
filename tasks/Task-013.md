@@ -1508,3 +1508,48 @@ Private suite log SHA-256
 runtime and hardware. The earlier caseproof14 inputs contain 23
 binding cases. They cannot establish either new Windows result.
 AC-001 and AC-002 remain open.
+
+### Owned Windows comparison for both revisions (2026-12-30)
+
+**PASS on VM 104.** The operator approved both private transfers and
+owned tests. Used the same Session 0 commands as the disabled parent
+run, with process-local RemoteSigned and Windows PowerShell 5.1.26100.10248.
+The parent remained Restricted. Both builds exited zero with empty
+stderr and both guarded entry points refused with exit 2 in each run.
+
+| Private stage | Source | UTC interval | Binding cases |
+|---|---|---|---:|
+| caseproof14 | `b1309d5787c0b3f04b578f35b3b67f7e3bbde8df` | 20:44:10–20:44:41 | 23 |
+| caseproof15 | `b0f71f773d676ee146df4fb4e5a6a54bc9ae5ad1` | 20:45:07–20:45:40 | 25 |
+
+Checked the six staged files before each run. The two additional
+binding cases rejected a different binding around the same command
+during final validation and before recording. Both runs passed 19
+route and three disabled parent cases. The 54-line comparisons checked
+217 unchanged Session 0 cases, ten source digests and 18 output entries.
+Each guest report matched the transferred SHA-256 and size (32,978
+session bytes and 7,869 build bytes). Compare against the corresponding
+frozen sources in the private guest evidence directory.
+
+```sh
+python3 -IB close14/frozen.py --caseproof14
+python3 -IB binding15/compare.py --caseproof15
+```
+
+The first caseproof14 comparison stopped on the file stability check
+for the build report. After checking sizes and digests, two unchanged
+runs passed. The cause remains unknown. Both offline controls rejected
+eight mutations. The second Windows comparison passed on its first run.
+
+| Private record | SHA-256 |
+|---|---|
+| 013-caseproof14.log | `292f20c02f2bd0af64c224cb25dfb870a4f5917eaac8fdd531b20456e8bb591b` |
+| 013-caseproof14-build.json | `9aa1a8dfaf5d96c2f69c9525d3f3dac3493c95969b2495417801ba9775b34e33` |
+| 013-caseproof15-finalstage.log | `764adeea6e704538d31b31ed3ece2c598cf7ab87563168d0e6009f473caeda86` |
+| 013-caseproof15.log | `dbcbe495143b746037f476fd0371680526a4185ed2b0aac6259cb244cfc141eb` |
+| 013-caseproof15-build.json | `2e5f38f0141bb2b40c21c4084d4955ddc7c8686dbbe0592750a8d4b2d826b46e` |
+| Both session reports | `2d7bb9b7b1c67e49d1bb0f93212c2602c9b3711e84f6510307d2ac1441b70467` |
+
+Interactive host closure, original DCA request, independent traffic
+observation and hardware were NOT RUN. No network or UAC settings
+changed. AC-001 and AC-002 remain open.
