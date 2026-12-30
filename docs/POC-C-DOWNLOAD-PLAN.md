@@ -1832,6 +1832,13 @@ controls as [the independent reader](#independent-command-and-inputs).
 Keep credentials, executable material and assertions out of the reader
 directory. The read-only build still enables only `dpt` in the fork.
 
+Check the reader's build identity before preparing the selection.
+The [earlier exports](../tasks/Task-027.md#offline-qualification-of-the-after-reader-and-observer--2026-12-30)
+have the same executable name. Only a reader with the device journal
+checks can accept this selection. Preserve the original measurement
+tool with its evidence. Do not change the schema or fall back to an
+earlier mode if this check fails.
+
 Obtain the immutable, complete `download-steps.jsonl` through an
 authorized handoff. Independently record the full journal SHA-256
 released by the [qualified foreground writer](#terminal-records-and-release).

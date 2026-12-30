@@ -114,7 +114,7 @@ Requires actual hardware, exact product input, protocol evidence and explicit wr
 
 See [RISKS-AND-INPUTS.md](../docs/RISKS-AND-INPUTS.md). Do not guess missing application IDs, protocol layouts, device properties, credentials, SDK rights or hardware outcomes.
 
-### Current decision · 2026-12-29
+### Current decision · 2026-12-30
 
 TEST-003 passed in simulation. TEST-001 and TEST-002 remain NOT RUN
 on hardware. A [single continuous hardware read](#continuous-before-on-hardware--2026-12-29)
@@ -134,7 +134,8 @@ by the backend or dispatched.
    assertion bound to the exact replacement. A blank ETS key field
    and the loopback timing limits cannot establish device admission.
 3. After an authorized download and confirmed writer retirement,
-   perform the [independent image readback](../docs/POC-C-DOWNLOAD-PLAN.md#independent-image-readback).
+   use the [qualified offline builds](#offline-qualification-of-the-after-reader-and-observer--2026-12-30) for
+   [independent image readback](../docs/POC-C-DOWNLOAD-PLAN.md#independent-image-readback) and passive observation.
    Verify the current command and feedback sources, record both
    physical transitions with the [passive observer](Task-179.md)
    and document recovery and final device state separately.
@@ -1268,3 +1269,75 @@ Rust target and `ha-negative.log` respectively are
 `c1054e43333a73c63bac6ca4d6b377bb8dbd87a73284ec4bb54d49c6df913676`,
 `06e01777b1df0e2ed74f3e291a2d671a9d2562e0435c17f40464e7e401dea3d0`
 and `6211f24dc20d11d0f955314b2147fdb5a556437519cbfbc3f7242f5797a63bd2`.
+
+### Offline qualification of the After reader and observer · 2026-12-30
+
+At editor `5ed651fabe5289aab1633e0537c445e43cc4c6f7`, the two saved
+`task180-image-readback` executables matched the [Task-180](Task-180.md)
+and [Task-182](Task-182.md) builds. Both precede the [device journal
+check](Task-193.md). Their pinned command sources lack the physical
+After mode. Keep the historical readers with their original evidence.
+The binary name alone cannot identify the required reader.
+
+The current reader source matches `9cbbec4`. On macOS 27.2.1
+(26B131) arm64 with Python 3.14.6 and Rust 1.99.1, both private
+exports passed formatting, locked offline Clippy, 13 offline tests
+each and strict local code signature verification. Git and the
+toolchain warned about temporary directory and SDK lookup in the
+sandbox. Both builds completed. Neither executable was installed.
+Only `dpt` was active in each fork. Verify these identities separately.
+
+| Role | Fork revision | Combined lock SHA-256 | Export SHA-256 |
+|---|---|---|---|
+| Independent image reader | `a494c9e1d3c4fcf6ca27aa04cdf2f898380061f0` | `6c2dd526f961373f59a941e577bc1aecc7f844036d788fb5e246c2d7f4010297` | `97ea3c8e067e252e4b6fe06df5ad247c298f69f6162c13166affbd26fbe55f49` |
+| Passive switch observer | `7c444cb48a1960e967adb744180db5b35d0ea2ee` | `11b89d1b57eace8609456c1ef4fc6ce8156be8ca4e7ed2a649b500c50dfc81e4` | `c5fe7fc1a6bdedf753aa629801028357a8f00768c55f22076aef91e406b50880` |
+
+The private harness used the registered product SHA-256
+`c8feaa000ca891df90b455a4ae27de9e1c0e3d3e5cf53e63cf944807f755c7e9`
+and a synthetic target, route and journal. Its temporary copy of
+`postcheck_peer.rs` selected the exact uninstalled reader, checked
+the executable hash before each call, required the offline command
+and reported each case. That test copy had SHA-256
+`39e6f8f16476647d4a014a16d247634efcbb87da81b97dfcaa0529eb86a49b0c`.
+Only `device_format_reader_checks_exact_transcript_and_separate_pin_offline_only`
+ran in that target. `--check-device-readback` accepted the complete
+simulated transcript and refused all 15 changes, including a lost
+close, wrong route and absent or stale release reference. No readback
+record was created.
+
+The unchanged [Task-179](Task-179.md) private check used historical
+mapping with a synthetic endpoint and readback digest. Both possible
+starting states passed and all 14 invalid cases failed. A separate
+identity check rejected the two historical readers, two swapped
+digests and two swapped build logs. No peer, writer, authorization,
+physical readback, observation or switching was involved. This does
+not show that an observer selection belongs to a specific completed
+physical readback. TEST-001 and TEST-002 remain open.
+
+Use the Task-193 and Task-179 environments with the two clean fork
+checkouts. Set `OBS_BINARY` and `OBS_HASH` to the exact path and digest
+from the observer build. Paths and digests in the two new private
+checks refer to these retained exports. A rebuild requires its own
+record and qualification.
+
+```sh
+proof=poc/product-download/function-proof
+P=private/evidence/task027-download-20261229
+A="$P/after-qualification"
+python3 -IB "$proof/postcheck_check.py" --build-readback
+python3 -IB "$proof/observer_check.py" --build-observer
+python3 -IB "$A/check_export.py"
+python3 -IB "$P/check_observer.py" "$OBS_BINARY" "$OBS_HASH"
+python3 -IB "$A/check_pair.py"
+```
+
+| Private file | SHA-256 |
+|---|---|
+| `check_export.py` | `2a1ae1ebbf698612c2054804fa0ce36586d0ec7a6203205bb47c62cd914729bc` |
+| `check_pair.py` | `140d04c4daa0c5445f93d38473ba8b3e8fd8abebff75c182c6166aed7656a79f` |
+| `stored.log` | `1aa35154c2c0a80bde18d2b2509122efdc6bac34880ac9b48993f19dbce32cc1` |
+| `build-readback.log` | `6ea2547e48895592824f73b0f40a8011a4fa89e504d3ee240d3c88d9dc1f5d85` |
+| `build-observer.log` | `441b07a2ec1ef09998c08109e64dcdc8e3852411f863c9b8edf079080a85cc4b` |
+| `exact-export.log` | `5a32805257d13ffd11ffdc323d6dd0594fdba90d916441af12309233ccd6ceb4` |
+| `exact-observer.log` | `dfc8bc97f45a1f5f05190611423dbfa9ed69dbbca6d9541e3d0ce7098e1f4d73` |
+| `pair.log` | `745f79aaacce8eceaef55344b7409b534d754aa11c8426ceac3fc5d08259cd9d` |
