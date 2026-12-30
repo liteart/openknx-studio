@@ -2075,3 +2075,68 @@ in a complete window with confirmed closure. Record the actual presses
 and physical load changes separately. All records retain
 `physical_success: false`. This command cannot turn a historical trace,
 a synthetic peer or a matching telegram sequence into a hardware PASS.
+
+### Compare the switch selection with the released After report
+
+[Task-208](../tasks/Task-208.md) adds a separate offline comparison
+to the passive observer. Use it after a successful
+[device After](#independent-device-after-selection). Keep the digest
+released by that exact reader process. Exit status, the original
+writer reference and reader retirement still need independent
+confirmation. A hash calculated from files supplied together cannot
+establish the source of either file.
+
+In the private observation directory keep these three files under the
+same ownership, mode and ACL rules as the observation input.
+
+| File | Contents |
+|---|---|
+| `switch-observation.json` | The fresh proposed observation, including both the current route reference and the separately released `readback_sha256` |
+| `switch-readback.json` | The exact schema 4 selection bytes used by the successful reader |
+| `switch-readback.jsonl` | Both synced reader lines in order, including the final LF |
+
+Use byte-for-byte copies for the two reader files. Preserve the
+originals and exclude the product archive, assertion, key, writer
+journal and execution material from this handoff. Supply the SHA-256
+of the selected observation input first. Supply the independently
+retained readback digest second. Use the linked observer build in
+[the experiment record](../tasks/Task-208.md#completion-record) or
+qualify a fresh build. Earlier exports have the same file name.
+
+```sh
+task179-switch-observer --check-observation-link "$OBSERVATION_SHA256" "$RELEASED_READBACK_SHA256"
+```
+
+The observer first checks its own selection. It binds the released
+reference to the entire reader file and the observation's
+`readback_sha256`. Both lines must share a scope matching the exact
+reader selection, its plan and its journal reference. The two JSON
+inputs are limited to 4,096 bytes each. Each compact report line is
+limited to 16,384 bytes including LF. All 13 sections must match the
+selected layout and confirm closure of both device and gateway
+connections. The image read from the device must match both the plan
+and the writer's result. It must differ from the initial image.
+
+The check compares the recorded start and finish of the completed
+read with its original deadline. That deadline may already have
+passed when the operator runs this comparison. The proposed observation
+must still have its own full window plus the setup and close allowances.
+Neither clock is extended. All three files are checked again before
+reporting agreement.
+
+`switch_observation.linked` means that the gateway, target address
+and command group agree across the selected records. The command
+source is compared with the intended button's address. Confirm the
+current routing, feedback device and group, DPTs and initial load
+state separately. The reader cannot attest to those facts. The
+comparison cannot establish that a source is authentic or that a
+user pressed the button. It cannot validate the origin of the
+released digest, authenticate a journal or establish the current
+physical state.
+
+This mode opens no tunnel, writes no receipt and starts no observation.
+Investigate any discrepancy before proceeding.
+The original `--check-observation` still checks only its own input.
+The separate `--observe-switches` command accepts only its original
+input digest. Preserve the same exact selection for any authorized
+observation.

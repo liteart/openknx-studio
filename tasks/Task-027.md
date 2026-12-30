@@ -134,8 +134,10 @@ by the backend or dispatched.
    assertion bound to the exact replacement. A blank ETS key field
    and the loopback timing limits cannot establish device admission.
 3. After an authorized download and confirmed writer retirement,
-   use the [qualified offline builds](#offline-qualification-of-the-after-reader-and-observer--2026-12-30) for
-   [independent image readback](../docs/POC-C-DOWNLOAD-PLAN.md#independent-image-readback) and passive observation.
+   use the [qualified reader](#offline-qualification-of-the-after-reader-and-observer--2026-12-30)
+   for [independent image readback](../docs/POC-C-DOWNLOAD-PLAN.md#independent-image-readback).
+   Check the selected switch against its released readback using the
+   [updated observer](#choosing-the-observer-for-a-released-readback--2026-12-30).
    Verify the current command and feedback sources, record both
    physical transitions with the [passive observer](Task-179.md)
    and document recovery and final device state separately.
@@ -1341,3 +1343,21 @@ python3 -IB "$A/check_pair.py"
 | `exact-export.log` | `5a32805257d13ffd11ffdc323d6dd0594fdba90d916441af12309233ccd6ceb4` |
 | `exact-observer.log` | `dfc8bc97f45a1f5f05190611423dbfa9ed69dbbca6d9541e3d0ce7098e1f4d73` |
 | `pair.log` | `745f79aaacce8eceaef55344b7409b534d754aa11c8426ceac3fc5d08259cd9d` |
+
+### Choosing the observer for a released readback · 2026-12-30
+
+The [offline comparison](Task-208.md) at `167ad5e38d0eb9d28dc86648111afb7635723b63`
+detects a change of switch, gateway or group between the device read
+and the proposed observation. The earlier qualified reader remains
+unchanged (SHA-256
+`97ea3c8e067e252e4b6fe06df5ad247c298f69f6162c13166affbd26fbe55f49`).
+For the comparison use the newer observer export with SHA-256
+`5c460235f764a6a6a3b6913ca91b5eb8cefd1dad36270fc13b22ae3637fa37d8`.
+The previous observer shares its file name and lacks that command.
+Preserve both historical binaries with their own evidence.
+
+After a confirmed successful read, retain its released digest and
+follow [the three-file comparison](../docs/POC-C-DOWNLOAD-PLAN.md#compare-the-switch-selection-with-the-released-after-report).
+The synthetic tests cannot establish the release, the feedback
+mapping or any physical effect. TEST-001 and TEST-002 remain NOT RUN
+on hardware. No account, installed tool, device or grant changed.
