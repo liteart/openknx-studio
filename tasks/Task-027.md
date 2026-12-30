@@ -1851,3 +1851,51 @@ seconds through input. The focused HTTP test displayed a cutoff
 still applies its original limit. Qualify the new host and matching
 client before considering another review. The expired selection still
 requires preservation. No operator or device action occurred.
+
+### Foreground build with longer review · 2026-12-30
+
+Repeated the [Task-197 build](Task-197.md#technical-acceptance--2026-12-29)
+for source `e86b25d0a8a81d6ec1bfc0e60199cc3e10b35d05`, tree
+`7a7b6d7a53f7ae74621c96f93a4b6d247b39ba1e`. See [Task-216](Task-216.md)
+for the platform, fork and simulator verification. The private staging
+copy changed only SOURCE, TREE and HERE. Set HERE to
+`Path(__file__).resolve().parents[4] / "experiments/task166-download-review"`
+from the private directory below. The original builder SHA-256 was
+`eb4e7f934f995e48477fc9255007911e90185bb0ddff9dbd7e28b5b5fc0c571c`.
+Keep the original builder and package pins intact. Use the original
+test file beside the private copy. The private Task-197b preparation
+driver selected the new inventory checker. The preview driver pinned
+that preparation file. No test used a service or physical interface.
+
+```sh
+Q=private/evidence/task027-download-20261229/review-time
+python3 -IB "$Q/test_foreground_candidate.py"
+python3 -IB "$Q/foreground_candidate.py" --stage-foreground review216
+h=7b81f54db5a627ba0630e5f60cc0aaf1ee4aa7b6044bbdd93d628afccd51ece7
+python3 -IB "$Q/foreground_candidate.py" --check-foreground review216 "$h"
+python3 -IB "$Q/test_foreground_candidate.py" --with-candidate review216 "$h"
+python3 -IB "$Q/foreground_candidate.py" --check-foreground review216 "$h"
+cd "$Q/.."
+python3 -IB trial216_preview.py review216 "$h"
+```
+
+The fresh private export and inventory passed despite Git warnings
+about its temporary directory fallback. All five staging tests and 29
+rejections passed. The first preview lacked the registered product
+environment variable. After setting `KNXPROD_GLASS_LITE_FIXTURE`, the
+historical comparator reproduced all three digests from 868 bytes.
+The temporary preview with a synthetic route matched all 54 steps,
+effects and recovery text. Both inventory rechecks passed. The new
+host has CDHash `dadfa29445bb4bcf4999a0ae96e7ec3ee6e3dc7a`.
+The installed host still matches the original Task-197 SHA-256.
+No new installation, operator timing or physical result follows.
+
+| Private artifact | SHA-256 |
+|---|---|
+| Staging copy | `c221e1e6bf37215d4490a92ea455245eec05da19edc77212782c93519400e57a` |
+| Build log | `cc8392a21e4f60ab3a70c485160fa38e08ea6a259871ddd65635990ba144ef62` |
+| Foreground host | `c9502bac5d320edcfcb98d346c555c74b5a019ddf6107160d044b7af3432dbe4` |
+| Journal capture client | `45042dcdd6cf75b117e741be3f47bb55cf912989540785874d78b592553800ad` |
+| Preparation driver | `939bd147794e20f2f61903e893b3494768413f62162e52dab4d5a08f6ab35c17` |
+| Preview driver | `d3a6729423bcdfb37200695e04d2fdddcc7788769935bf0d4bfb8d43f3db3d2e` |
+| Preview result | `d790f9fb5d61feeea792b483807a2dc4eb0f5966df842f4c3824a34bba0a54e9` |
