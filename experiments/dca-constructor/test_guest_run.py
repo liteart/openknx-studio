@@ -308,6 +308,45 @@ class EvidenceTests(unittest.TestCase):
             with self.subTest(change=change), self.assertRaises(audit.Invalid):
                 self.audited(change=change)
 
+    def test_converter_evidence_excludes_second_loading_routes(self):
+        def insert(messages, after):
+            def change(data):
+                lines = data["original"].splitlines(keepends=True)
+                index = next(i for i, line in enumerate(lines) if audit.CVNEXT.encode() in line)
+                prefix = lines[index].partition(b" ")[0] + b" "
+                extra = [prefix + message.encode() + b"\n" for message in messages]
+                at = index + int(after)
+                data["original"] = b"".join(lines[:at] + extra + lines[at:])
+                return data
+
+            return change
+
+        # Both call sites in the pinned Windows build share ResolveProductDependency.
+        # The CLR path logs a separate request before it can reach the denial.
+        request = f"PROJECT_RESOLVE requested={audit.CVNEXT}"
+        binding = f"CONTAINER_BINDING_RESOLVE requested={audit.CVNEXT} post-policy={audit.CVNEXT}"
+        for kind in ("cvnext", "edit"):
+            for after in (True, False):
+                for messages in (
+                    [request],
+                    [binding],
+                    [request, binding],
+                    [request.lower()],
+                    ["PROJECT_RESOLVE requested=Knx.Ets.CvNext"],
+                    [f"PROJECT_ASSEMBLY allowed=True identity={audit.CVNEXT}"],
+                    [
+                        f"PRODUCT_IMPORT_DEPENDENCY_RESOLVED identity=Other held-pin={audit.CONVERTER}"
+                    ],
+                ):
+                    with self.subTest(kind=kind, after=after, messages=messages):
+                        with self.assertRaises(audit.Invalid):
+                            self.audited(kind, edit=insert(messages, after))
+                # Other dependencies still go through the normal resolver.
+                result = self.audited(
+                    kind, edit=insert(["PROJECT_RESOLVE requested=Other.Assembly"], after)
+                )
+                self.assertFalse(result["runtime_authorized"])
+
     def test_corrupt_capture_and_invalid_json(self):
         for key in ("original", "launcher", "before", "after"):
             data = records("edit")

@@ -360,6 +360,16 @@ def check_host(data, case, *, expected_pins):
         require(len(matches) == 1, "marker")
         return matches[0]
 
+    # The pinned probe shares its denial site between the explicit loader and
+    # AssemblyResolve. Only the latter first logs PROJECT_RESOLVE requested=...
+    # Exclude the independently verified input inventory from runtime evidence.
+    converter_name = CVNEXT.partition(",")[0].casefold()
+    converter_events = [
+        line
+        for i, line in enumerate(body)
+        if not pins[0] <= i <= pins[-1]
+        and (converter_name in line.casefold() or CONVERTER in line.casefold())
+    ]
     last_cleanup = check_cleanup(body)
     temp = one("PRODUCT_IMPORT_TEMP_ROOT")
     require(
@@ -386,8 +396,7 @@ def check_host(data, case, *, expected_pins):
         loaded = f"PRODUCT_IMPORT_DEPENDENCY_AUDIT allowed=True identity={CVNEXT} held-pin={CONVERTER} detection=after-load prevention=NOT_ESTABLISHED"
         resolved = f"PRODUCT_IMPORT_DEPENDENCY_RESOLVED identity={CVNEXT} held-pin={CONVERTER} purpose=ORIGINAL_LOCAL_SCHEMA_VERSION_CONVERTER"
         require(
-            body.count(resolved) == 1
-            and body.count(loaded) == 1
+            converter_events == [loaded, resolved]
             and temp < body.index(loaded) < body.index(resolved) < indices[0]
             and not any(
                 line.startswith(
@@ -434,6 +443,7 @@ def check_host(data, case, *, expected_pins):
         denied = one("PRODUCT_RUNTIME_DEPENDENCY_DENIED")
         require(
             denied > temp
+            and converter_events == [body[denied]]
             and body[denied]
             == f"PRODUCT_RUNTIME_DEPENDENCY_DENIED identity={CVNEXT} loader=EXPLICIT_IMPORT_LOADER assembly-load=NOT_RUN ui=NOT_STARTED",
             "denial",
@@ -450,8 +460,6 @@ def check_host(data, case, *, expected_pins):
                         "PRODUCT_IMPORT_END",
                     )
                 )
-                or "identity=Knx.Ets.CvNext," in x
-                and not x.startswith("PRODUCT_RUNTIME_DEPENDENCY_DENIED ")
                 or "NEGATIVE_NOT_REACHED" in x
                 for x in body
             ),

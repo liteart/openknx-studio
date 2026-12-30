@@ -26,9 +26,28 @@ check, and before `Assembly.LoadFrom`, it latches rejection, records the exact
 identity and throws `FileNotFoundException` with code
 `PRODUCT_RUNTIME_DEPENDENCY_DENIED`. The named failure remains even if the
 recorder fails. It never returns an alternative assembly or UI. If import
-returns without reaching this exact loader, the negative fails with
+returns without the expected failure, the negative fails with
 `PRODUCT_RUNTIME_DEPENDENCY_NEGATIVE_NOT_REACHED` before the DCA UI path.
 Without the option, the existing loading path is unchanged.
+
+### Distinguish the explicit call from a resolution callback
+
+In the pinned Windows build `81fdd4da412eacfccf5d773d88a5381d88be6dba`,
+both `LoadProductImportConverter` and the CLR resolution callback enter
+`ResolveProductDependency`. The denial site prints the same loader label
+for either caller. The callback records `PROJECT_RESOLVE requested=` first.
+The label alone cannot establish which path ran.
+
+The [offline comparison](audit_guest_run.py) excludes the 45 verified
+input pins and checks every remaining line containing the converter name
+or SHA-256, ignoring case for detection. For the negative, only the exact
+denial is admissible. For an edit, only the exact audit and resolved lines
+in that order are admissible. A competing request, policy record or other
+mention makes this profile inconclusive. Missing or altered logs can never
+prove that the callback was absent. The earlier
+[Source39 import failure](../../docs/DCA-SDK-PROJECT-WRAPPER.md#original-schema-target-version-dependency-task011-source40)
+records a real request for the same identity on a different build. Keep
+that observation separate from the controlled conversion denial.
 
 ## Checks actually executed
 
