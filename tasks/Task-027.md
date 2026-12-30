@@ -1840,3 +1840,14 @@ The last two columns are hypothetical. Neither changes the browser
 or terminal cap. Whole-second rounding, setup, interaction and earlier
 expiry can reduce these bounds. No operator timing, deployment or
 hardware result follows from the calculation.
+
+### Longer review verified in source · 2026-12-30
+
+[Task-216](Task-216.md#technical-acceptance) passed its local proofs.
+With the historical Before, the new session allowed at most 89.467
+seconds through input. The focused HTTP test displayed a cutoff
+88.227 seconds after the simulated read and declined input with
+29.999 seconds left at the terminal. The installed Task-197 generation
+still applies its original limit. Qualify the new host and matching
+client before considering another review. The expired selection still
+requires preservation. No operator or device action occurred.
