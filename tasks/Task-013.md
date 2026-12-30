@@ -708,3 +708,37 @@ a change in displayed content without navigation. It would still leave
 the actual completion event, command routing and denied callback open.
 No original execution or isolation evidence was added. AC-001 and
 AC-002 remain open.
+
+### Windows PowerShell serialization and idle queries · 2026-12-30
+
+The owner approved copying the three reviewed scripts to a separate
+private guest directory after the initial transfer refusal. Each of
+the three invocations verified all three SHA-256 values. The collector
+and synthetic unit test match `68576d36eb79df99d620ff2798c2fa88632272df`.
+The private wire generator and generated script match the pins above.
+Windows PowerShell 5.1.26100.10248 on the Windows 26300 development
+guest ran the three entry points below. To reproduce them from the
+private staging directory with a process-local policy, use
+
+```powershell
+powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File .\Test-WfpWire.ps1
+powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File .\Test-GuestWfpObservation.ps1
+powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File .\Get-GuestWfpObservation.ps1 -Idle
+```
+
+The 78 synthetic cases passed. On the Mac,
+`python3 -IB "$G/wfp_wire_check.py" windows` accepted the 12 linked
+synthetic records, both classifications and the maximum serialized
+pair. Independent inspection checked the hashes and compared the
+Windows and local serializations. The separate idle query returned
+`EMPTY_FINGERPRINT_ONLY` for the two inactive executable paths with a
+one-second interval each. This does not show a positive event, a
+particular process instance, traffic during an original run or an
+original callback. AC-001 and AC-002 remain open.
+
+| Private log | SHA-256 |
+|---|---|
+| `013-wfp-wire-windows.log` | `a92711d6743e8c065372dd187a5991f9b4d53ae9ac96bef93073a6a7b5f6c41b` |
+| `013-wfp-unit-windows.log` | `a0a7317c69bdddc5cae2d618a1b932dcc78e613ccac53646579c0c71baf34ad9` |
+| `013-wfp-wire-wincompare.log` | `bc146f95b1bf3b939612c5751c720f14974418b3cef8af5816af061d3e6b2731` |
+| `013-wfp-idle-windows.log` | `dcb0eb885fc9450648007e6be413d82894350c13f9dfba3469392483cebde61f` |
