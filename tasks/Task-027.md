@@ -1361,3 +1361,54 @@ follow [the three-file comparison](../docs/POC-C-DOWNLOAD-PLAN.md#compare-the-sw
 The synthetic tests cannot establish the release, the feedback
 mapping or any physical effect. TEST-001 and TEST-002 remain NOT RUN
 on hardware. No account, installed tool, device or grant changed.
+
+### Protected placement and failed local connection · 2026-12-30
+
+On macOS 27.2.1 arm64 the owner installed the
+[Task-200](Task-200.md) local package and authorized protected placement
+and a diagnostic. The six private review files passed the operator
+inspection. The placement helper published the four deployment inputs
+and created the execution directory. Both the publication at 06:19:29 UTC
+and the installed foreground check at 06:20:36 UTC returned the expected
+output, empty stderr and exit 0. The baseline and preview stayed private
+to the operator. No device review was requested.
+
+The coordinator invoked the wrong program for the ordinary account.
+The two commands used the Task-196 image from
+[Task-197](Task-197.md), SHA-256
+`d0a1b5eb0352863bbd871fdba5f16cc942633bda8ac5f09f271b254c517923c3`.
+The installed `--serve-connection-check` side exited 1 at 06:23:16 UTC
+with `replacement_session.diagnostic`. The same image with
+`--check-operator-connection` had already refused the argument at
+06:22:47 UTC with `replacement_session.arguments` and exit 1.
+Neither side emitted a correlation or proposal. Each retained output
+contains only the recorded status. The argument refusal occurs before
+this client connects. The generic server error cannot establish whether
+any other client reached the listener. Diagnostic comparison **FAIL**.
+
+The [corrected procedure](../docs/POC-C-DOWNLOAD-PLAN.md#checking-the-operator-connection-without-a-device-read)
+identifies the separate Task-192 operator image. With the original
+inventory, the private check verified both image hashes and code
+directory hashes. On the private exports, it reproduced Task-196's
+operator-flag refusal and Task-192's refusal of an extra argument.
+The first check expected an incorrect name for the Task-192 error.
+The corrected one verified the complete recorded message against
+`connection_main.rs`. Both negative commands stopped in argument
+selection. The correct single-argument operator command was not run.
+
+The two foreground processes ended. The protected socket and execution
+directory remain. [Task-199](Task-199.md) requires two matching successes.
+No protected archive, removal, retry, extension, passkey, authorization,
+device read or write followed. Keep all protected material in place
+pending a separately reviewed and authorized recovery. Hardware
+TEST-001 and TEST-002 remain NOT RUN. The original files, commands and
+raw outputs stay in the private diagnostic evidence directory.
+
+| Retained item | SHA-256 |
+|---|---|
+| Placement and check wrapper | `f2b2927d63d096d05481dc9b31ae5e031ef92436d488884e255faac7b6d73e1f` |
+| Server wrapper | `db408eb2499c36e5b9ba39a2d2b58bb2293e7e37abdb14dd5062770ab49ee17e` |
+| Failed operator wrapper, do not rerun | `f293e91a41eb23506b1f480a6b75a2b47afa236284aecaefb6c6f22feeac9baf` |
+| Closed process evidence | `e86795b0cf9ea0ce87909f3eddb998dffbb93f6d2a1ea2ef8c021df1b6a6c139` |
+| `python3 -IB "$RUN/retain-failed-verified.py"` | `d80027297243aba0e88f73e2afad52be98a87cf98cf2fcac199d09193ecfb8cb` |
+| Retained failure inventory for eight private copies | `bd2780c66d3fe182c8c77eb46a6bc13b06f2e38992d241c7c727b98137109da0` |

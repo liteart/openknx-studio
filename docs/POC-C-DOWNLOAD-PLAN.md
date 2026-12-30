@@ -935,11 +935,25 @@ checker cannot qualify the foreground host.
 | `--serve-connection-check` | Root and wheel. Repeat qualification, require device material and serve one diagnostic for up to 30 seconds including startup. |
 | `--check-operator-connection` | The selected login user. Contact the fixed replacement socket once. Allow up to 2 seconds for connection within 5 seconds total. |
 
-For a separately approved installation, first check the actual
-installed image with its own pins. Verify the intended proposal digest
-in the [prepared preview](#preview-the-prepared-device-review).
-Use two local terminals. Start the foreground server in one, then the
-operator check in the other. The ordinary browser review, enrollment,
+For the [Task-200 installation](../tasks/Task-200.md), select **two
+different programs** from the same verified
+[Task-197 inventory](../tasks/Task-197.md). Check both executable
+hashes, code directory hashes and account roles before starting the
+server. The names below identify roles. A name alone cannot establish
+which image is running.
+
+| Terminal | Executable | Argument |
+|---|---|---|
+| Administrator | Installed `org.openknxstudio.replacement` (Task-196) | `--serve-connection-check` |
+| Selected login account | Private export `task192-replacement-host` (Task-192) | `--check-operator-connection` |
+
+The installed Task-196 program rejects the operator flag before opening
+a connection. The Task-194 journal client uses another protocol.
+If a role or pin is uncertain, stop before opening a listener.
+Verify the intended proposal digest in the
+[prepared preview](#preview-the-prepared-device-review).
+Start the foreground server in the first terminal, then the operator
+check in the second. The ordinary browser review, enrollment,
 property service and any other commissioning work must stay closed
 during the test. Do not supply a passkey, a device key or a path.
 No live test is run by the build instructions below.
@@ -970,7 +984,10 @@ replace an existing name or retry after a failed connection. Record
 the result, confirm process exit and reconcile the retained name
 and store under administrator control before any subsequent start.
 If the endpoint identity or outcome is uncertain, preserve it for
-investigation. This executable offers no cleanup or dispatch command.
+investigation. A failed pair cannot be processed by the successful
+diagnostic preservation procedure below. Expiry neither removes the
+endpoint nor permits a fresh placement. Preserve both outputs, errors,
+statuses, the original review and protected state for separate recovery.
 
 ```sh
 python3 -B experiments/task166-download-review/verify_connected.py --connection-only
