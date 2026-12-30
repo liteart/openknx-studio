@@ -1449,3 +1449,62 @@ origins. The existing frozen vendor build is unchanged.
 | 010-origin02-session.txt | `2d7bb9b7b1c67e49d1bb0f93212c2602c9b3711e84f6510307d2ac1441b70467` |
 | 010-origin02-compared.log | `3a128b20f2da50ad4b56ea2530c5eea58fd94b130b3ad0fedc614b1cdf6516ad` |
 | loader-and-later-02/010-main.log | `2a591cd2d3523dc945b08e3f48972402322e89a6e76913c6c09b81d081b44deb` |
+
+### Local admission checks for a possible third attempt · 2026-12-30
+
+The second worker's 68-second startup interval included the Windows
+consent prompt. The first draft of a longer interval could let a helper
+change policy after a late response. The final private draft 03c uses
+a one-use event. The worker accepts a response strictly before 180
+seconds. The helper requires admission and a matching live worker
+before creating its receipt directory or changing policy. A prompt can
+outlive the interval. It is never answered automatically. A late helper
+must refuse before mutation. Post-admission limits of 68 and 100 seconds
+and the overall 820-second guard remain. The helper is restricted to
+the missing-converter case.
+
+Source `51394b63db1b95fafcc979d38bece1d716f31d0b` on
+`f23562f47016b2d37ff977f4813c496b3fe8d9b2` checks that draft's
+[exclusive helper and independent run digest](../experiments/dca-constructor/TASK010-GUEST-OBSERVATION.md#compare-the-two-guest-control-records).
+The old comparator refused the new helper. The three-profile tests
+cover cross-swaps, an unknown helper, edit and WFP rejection for the
+two derived profiles, altered results, and the unchanged limits of the
+legacy four-file comparison. The existing eleven-file edit report was
+byte-identical after integration. Independent reviews examined the
+worker/helper order and then the comparator change.
+
+The first command created the stage in the private guest evidence
+directory. The next command used that directory. The scripts were
+then checked locally using PowerShell 7.6.7 on macOS arm64.
+
+```sh
+python3 -IB review-cvnext-03c/prepare.py --offline
+"$PWSH" -NoLogo -NoProfile -NonInteractive -File Test-Local-isolation01a.ps1 -Stage review-cvnext-03c/isolation03
+cd review-cvnext-03c
+"$PWSH" -NoLogo -NoProfile -NonInteractive -File Test-Startup.ps1
+"$PWSH" -NoLogo -NoProfile -NonInteractive -File Test-Admission.ps1
+```
+
+The policy fixture passed 77 cases, the startup model 38 and the
+one-use event model 18. From the editor root the
+[standalone correction checks](#standalone-converter-denial-policy--2026-12-30)
+were repeated with the same private environment. All 31 constructor
+cases, ten PowerShell suites, 58 workspace cases, one archived
+transcript and 34 script tests passed. Both Python files passed
+`ruff format --check --line-length 100`. Repeating
+`python3 -IB "$audit" edit "$edit_id" --window` in the original edit
+directory reproduced the retained guest report exactly.
+
+| Private draft or local record | SHA-256 |
+|---|---|
+| `prepare.py` | `d0c91216e018c0b61390cbd6d90ade97ab1f8b55198fea9a291f2a7b0347d2d6` |
+| `Test-Startup.ps1` | `8a22b0c45aa20ac6966d8aff09d59a70a9a7325b99d581559ce39cdb0ee23f3f` |
+| `Test-Admission.ps1` | `c77072735c6fcf5f355888f71b23f1819c37c1be5ba915a7d356211b4972ede0` |
+| `controller.log` | `ce995bd64047ef2ea540e4f1694675780a907a53b4bd6af1812f64747765caf0` |
+| `startup.log` | `a7218a4fe70c63ea8f93233d898ecbc95342e3bb8cf1d61ce90fa696c6b8aa45` |
+| `admission.log` | `1be0e109931d64d26c26380eb1075e8b77df241f88a8d49e3c5857b319fb1766` |
+| `loader-and-later-02/010-profile-main.log` | `69ac7644bc98e51a7a464b5eada9f5dff6aa65216bf57926f39db077baf1b114` |
+
+Windows scheduling, cross-integrity event access, original execution
+and actual cleanup of this draft are NOT RUN. The local checks provide
+no transfer or runtime authority. TEST-002 and TEST-003 remain open.
