@@ -1793,3 +1793,49 @@ were repeated after installation. Both reported recorded pair SHA-256
 and no authorization. The protected archive command is prepared but has
 not run. No passkey, device operation or KNX contact followed installation.
 TEST-001 and TEST-002 remain NOT RUN.
+
+### Independent limits on human review · 2026-12-30
+
+Static inspection at `c6d05611749b6bef0c105c28bccda851aa997278` found
+that enlarging the connection window alone would still leave at most
+24 seconds for review, passkey and terminal input at the observed
+12.533-second read time. The installed policy remains unchanged.
+
+The [delivery path](../experiments/task166-download-review/journal_delivery.rs)
+subtracts two seconds from the host deadline before admission.
+The [verifier](../experiments/task153-broker/src/root_passkey.rs)
+also caps the pending challenge at 120 seconds from issuance.
+[Replacement limits](../experiments/task166-download-review/replacement.rs)
+retain that cap on both clocks. The
+[device review](../experiments/task166-download-review/device_review.rs)
+takes the earlier deadline before subtracting the
+[dispatch reserve](../experiments/task166-download-review/connected.rs).
+The journal inherits this limit. The
+[capture client](../experiments/task166-download-review/journal_capture.rs)
+also caps browser work at 110 seconds from connection setup, including
+the read. The [terminal](../experiments/task166-download-review/device_dispatch.rs)
+allows at most 30 seconds within the remaining budget.
+
+The following Python 3 calculation assumes immediate admission and
+challenge issuance after the read, sufficient proposal lifetime and
+zero overhead. Each result is an upper bound in milliseconds for the
+combined work. A nonpositive result precludes submission.
+
+```python
+for read in (12533, 13001, 16000):
+    reserve = 3000 * ((read + 999) // 1000 + 7) + 36000
+    for session, challenge in [(120, 120), (240, 120), (240, 240)]:
+        print(read, session, challenge, reserve,
+              min(session * 1000 - read - 2000, challenge * 1000) - reserve)
+```
+
+| Read (ms) | Dispatch (ms) | Current | 240 s session only | 240 s session and challenge |
+|---|---|---|---|---|
+| 12533 | 96000 | 9467 | 24000 | 129467 |
+| 13001 | 99000 | 5999 | 21000 | 125999 |
+| 16000 | 105000 | -3000 | 15000 | 117000 |
+
+The last two columns are hypothetical. Neither changes the browser
+or terminal cap. Whole-second rounding, setup, interaction and earlier
+expiry can reduce these bounds. No operator timing, deployment or
+hardware result follows from the calculation.
