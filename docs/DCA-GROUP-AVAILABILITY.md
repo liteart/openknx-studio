@@ -418,6 +418,31 @@ Replacing a binding with another that wraps the same command invalidates
 the observation. Changes to handlers on an unchanged binding remain unknown.
 It never opens a menu, requests availability or executes a command.
 
+### Observe the retained SDK device capability
+
+The later visual scan and binding comparison still perform no SDK
+property access. In a separate step, the disabled inspection host can
+now read the [fixture capability](DCA-SDK-ADDRESS.md) once. It requires
+a complete scan, a single visible candidate and a single matching
+instance binding. This changes the effects of the next inspection.
+Reassess the run with the operator before loading original code.
+
+The host compares the device supplied to `GetDcaUi` by reference with
+the retained SDK wrapper. It validates the exact SDK type and public
+Boolean getter `0600110D` with no arguments. The lifetime and binding
+checks bracket the read. The host runs the getter outside the logging
+lock, checks again before writing and includes the suffix in the
+existing log budget. An exception cannot yield a capability record.
+A missing or stale observation gives no answer.
+
+The suffix `fixture-sdk-has-individual-address=True` or
+`fixture-sdk-has-individual-address=False` describes the supplied
+fixture only. It cannot establish the active device of the channel
+manager, worker readiness, cached availability, handler identity,
+network isolation or an actual request. The inspection assigns no
+address and calls neither the availability query nor command execution.
+The original query guards remain closed.
+
 ## Consequences for an isolated test
 
 The existing diagnostic invokes the SDK directly before original UI

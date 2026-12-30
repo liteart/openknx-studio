@@ -116,6 +116,72 @@ if ($PSCmdlet.ParameterSetName -ceq 'Policy') {
         if (-not $rejected) {throw 'OWNED_ROUTE_UNEXPECTED_ACCEPTANCE'}
     }
     $source=[IO.File]::ReadAllText((Join-Path $PSScriptRoot 'ProjectConstructorProbe.cs'))
+    $addressStart=$source.IndexOf('internal sealed class ReferenceDcaFixtureAddressObservation',[StringComparison]::Ordinal)
+    $addressEnd=$source.IndexOf('// A single owner-thread observation opportunity.',$addressStart+1,[StringComparison]::Ordinal)
+    if($addressStart -lt 0 -or $addressEnd -le $addressStart){throw 'FIXTURE_ADDRESS_IMPLEMENTATION_REQUIRED'}
+    $addressProof=@'
+public static class FixtureAddressProof {
+ static void Require(bool value,string name){if(!value)throw new Exception("FIXTURE_ADDRESS_"+name);}
+ public static int Run(){
+  int cases=0;
+  foreach(bool value in new[]{false,true}){
+   int prepared=0,reads=0,checks=0;var observation=new ReferenceDcaFixtureAddressObservation();
+   Func<bool> current=delegate{checks++;return true;};
+   Func<Func<object>> prepare=delegate{prepared++;return delegate{reads++;return value;};};
+   Require(observation.Observe(false,current,prepare)==String.Empty&&prepared==0&&reads==0&&checks==0,"CANDIDATE_GATE");cases++;
+   Require(observation.Observe(true,current,prepare)==" fixture-sdk-has-individual-address="+(value?"True":"False")&&prepared==1&&reads==1&&checks==3,"BOOLEAN");cases++;
+   Require(observation.Observe(true,current,prepare)==String.Empty&&prepared==1&&reads==1&&checks==3,"DUPLICATE");cases++;
+  }
+  for(int stale=1;stale<=3;stale++){
+   int stage=stale,checks=0,prepared=0,reads=0;var observation=new ReferenceDcaFixtureAddressObservation();
+   Func<Func<object>> prepare=delegate{prepared++;return delegate{reads++;return false;};};
+   Require(observation.Observe(true,delegate{return ++checks!=stage;},prepare)==String.Empty&&prepared==(stage==1?0:1)&&reads==(stage==3?1:0),"STALE");
+   Require(observation.Observe(true,delegate{return true;},prepare)==String.Empty&&prepared==(stage==1?0:1)&&reads==(stage==3?1:0),"STALE_NO_RETRY");cases++;
+  }
+  for(int fault=1;fault<=5;fault++){
+   int stage=fault,checks=0,prepared=0,reads=0;var observation=new ReferenceDcaFixtureAddressObservation();var expected=new InvalidOperationException("OWNED");bool denied=false;
+   Func<Func<object>> prepare=delegate{prepared++;if(stage==2)throw expected;return delegate{reads++;if(stage==4)throw expected;return true;};};
+   try{observation.Observe(true,delegate{checks++;if(stage==1&&checks==1||stage==3&&checks==2||stage==5&&checks==3)throw expected;return true;},prepare);}
+   catch(InvalidOperationException error){denied=Object.ReferenceEquals(error,expected);}
+   int before=prepared+reads;
+   Require(denied&&observation.Observe(true,delegate{return true;},prepare)==String.Empty&&prepared+reads==before,"FAULT_NO_RETRY");cases++;
+  }
+  foreach(object value in new object[]{null,0,"True"}){
+   var observation=new ReferenceDcaFixtureAddressObservation();bool denied=false;
+   try{observation.Observe(true,delegate{return true;},delegate{return delegate{return value;};});}
+   catch(System.IO.InvalidDataException error){denied=error.Message=="FIXTURE_ADDRESS_BOOLEAN_REQUIRED";}
+   Require(denied,"NON_BOOLEAN");cases++;
+  }
+  var missing=new ReferenceDcaFixtureAddressObservation();bool absent=false;
+  try{missing.Observe(true,delegate{return true;},delegate{return null;});}
+  catch(System.IO.InvalidDataException error){absent=error.Message=="FIXTURE_ADDRESS_GETTER_REQUIRED";}
+  Require(absent,"MISSING_GETTER");cases++;
+  return cases;
+ }
+}
+'@
+    Add-Type -TypeDefinition ('using System;using System.IO;using System.Threading;'+$source.Substring($addressStart,$addressEnd-$addressStart)+$addressProof) -Language CSharp
+    $addressCases=[FixtureAddressProof]::Run()
+    foreach($required in @('internal bool NameOwnerCandidate{get{return nameOwnerCandidate;}}',
+                          'bindingSnapshot=null;snapshot=null;nameOwnerCandidate=false;',
+                          'nameOwnerCandidate=state=="NAME_OWNER_CANDIDATE";',
+                          'string capability=fixtureAddress.Observe(observation.NameOwnerCandidate,',
+                          'return continuation()&&observation.BindingsCurrent();',
+                          'delegate{return PrepareFixtureAddressGetter(device,deviceType);}',
+                          'Object.ReferenceEquals(device,sdkDeviceRetained[6])',
+                          'device.GetType()==deviceType&&deviceType.Assembly.FullName==Identities[1]',
+                          'deviceType.FullName=="Knx.Ets.Sdk.Project.Device"&&deviceType.MetadataToken==0x020001a0',
+                          'MethodInfo getter=SdkDeviceMethod(deviceType,0x0600110d);',
+                          'getter.Name=="get_HasIndividualAddress"&&getter.ReturnType==typeof(bool)&&getter.GetParameters().Length==0',
+                          'return delegate{return getter.Invoke(device,new object[0]);};')){
+        if(-not $source.Contains($required)){throw ('FIXTURE_ADDRESS_WIRING '+$required)}
+    }
+    $startRead=$source.IndexOf('ReferenceDcaLaterTree.Observe(view,observation,continuation',[StringComparison]::Ordinal)
+    $endRead=$source.IndexOf('laterTree.CloseRecorded(',$startRead,[StringComparison]::Ordinal)
+    $callback=$source.Substring($startRead,$endRead-$startRead)
+    if ($callback -cnotmatch '(?s)fixtureAddress\.Observe.+if\(observation\.NameOwnerCandidate&&capability\.Length==0\)return;\s+receipt\+=capability;\s+lock\(LogLock\)' -or
+        $callback.IndexOf('lock(LogLock)') -lt $callback.IndexOf('fixtureAddress.Observe')) {throw 'FIXTURE_ADDRESS_RECORD_ORDER'}
+    Write-Output ('OWNED_FIXTURE_ADDRESS_POLICY PASS cases='+$addressCases+' original-getter=NOT_RUN WPF=NOT_RUN')
     if(-not $source.Contains('internal sealed class ReferenceDcaTreeOpportunity')){throw 'DELAYED_TREE_IMPLEMENTATION_REQUIRED'}
     $laterStart=$source.IndexOf('internal sealed class ReferenceDcaTreeOpportunity',[StringComparison]::Ordinal)
     $laterEnd=$source.IndexOf('// A later bounded visual snapshot and passive command identity only.',$laterStart,[StringComparison]::Ordinal)

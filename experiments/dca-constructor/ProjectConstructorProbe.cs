@@ -181,6 +181,24 @@ internal static class ReferenceDcaRequiredDevice
     }
 }
 
+// A gated fixture-only SDK Boolean observation, separate from passive visual inspection.
+internal sealed class ReferenceDcaFixtureAddressObservation
+{
+    int attempted;
+    internal string Observe(bool candidate,Func<bool> current,Func<Func<object>> prepare)
+    {
+        if(!candidate||Interlocked.CompareExchange(ref attempted,1,0)!=0)return String.Empty;
+        if(!current())return String.Empty;
+        Func<object> read=prepare();
+        if(read==null)throw new InvalidDataException("FIXTURE_ADDRESS_GETTER_REQUIRED");
+        if(!current())return String.Empty;
+        object value=read();
+        if(!current())return String.Empty;
+        if(!(value is bool))throw new InvalidDataException("FIXTURE_ADDRESS_BOOLEAN_REQUIRED");
+        return " fixture-sdk-has-individual-address="+((bool)value?"True":"False");
+    }
+}
+
 // A single owner-thread observation opportunity. It conveys no worker-completion evidence.
 internal sealed class ReferenceDcaTreeOpportunity
 {
@@ -257,7 +275,8 @@ internal sealed class ReferenceDcaPresentTree
     readonly Module original;
     readonly Dispatcher dispatcher;
     DependencyObject observedView,observedTree;
-    bool qualified,hidden,partial;
+    bool qualified,hidden,partial,nameOwnerCandidate;
+    internal bool NameOwnerCandidate{get{return nameOwnerCandidate;}}
     int views,trees;
 #if OWNED_PRESENT_TREE_TEST
     Type ownedMain,ownedView;
@@ -364,7 +383,7 @@ internal sealed class ReferenceDcaPresentTree
     }
     internal string BindingSuffix(bool limited,Func<bool> continuation)
     {
-        bindingSnapshot=null;snapshot=null;
+        bindingSnapshot=null;snapshot=null;nameOwnerCandidate=false;
         if(limited||!BindingReady(continuation))return String.Empty;
         var bindings=((UIElement)observedView).CommandBindings;int count=bindings.Count,matches=0;
         if(count>128)return BindingReady(continuation)?" group-binding=128,0,LIMIT field=UNKNOWN":String.Empty;
@@ -397,6 +416,7 @@ internal sealed class ReferenceDcaPresentTree
         if(!BindingReady(continuation)||bindings.Count!=count)return String.Empty;
         bindingSnapshot=entries;snapshot=commands;
         if(!BindingReady(continuation)||!BindingsCurrent())return String.Empty;
+        nameOwnerCandidate=state=="NAME_OWNER_CANDIDATE";
         // No static field read: BeforeFieldInit permits an unexecuted class initializer even
         // after instance construction. Name and owner cannot establish field identity.
         return " group-binding="+count.ToString(CultureInfo.InvariantCulture)+","+matches.ToString(CultureInfo.InvariantCulture)
@@ -5702,6 +5722,16 @@ internal static class ProjectConstructorProbe
     {
         ReferenceDcaRequiredDevice.BeforeUi(device,delegate{sdkUiBoundaryEntries++;ShowSdkProductUiCore(device);});
     }
+    static Func<object> PrepareFixtureAddressGetter(object device,Type deviceType)
+    {
+        ProbeFiles.Require(device!=null&&sdkDeviceRetained!=null&&sdkDeviceRetained.Length>6
+            &&Object.ReferenceEquals(device,sdkDeviceRetained[6])&&!System.Runtime.Remoting.RemotingServices.IsTransparentProxy(device)
+            &&device.GetType()==deviceType&&deviceType.Assembly.FullName==Identities[1]
+            &&deviceType.FullName=="Knx.Ets.Sdk.Project.Device"&&deviceType.MetadataToken==0x020001a0,"FIXTURE_ADDRESS_RETAINED_SDK_DEVICE");
+        MethodInfo getter=SdkDeviceMethod(deviceType,0x0600110d);
+        ProbeFiles.Require(getter.Name=="get_HasIndividualAddress"&&getter.ReturnType==typeof(bool)&&getter.GetParameters().Length==0,"FIXTURE_ADDRESS_EXACT_GETTER_ABI");
+        return delegate{return getter.Invoke(device,new object[0]);};
+    }
     static void ShowSdkProductUiCore(object device)
     {
         ProbeFiles.Require(SdkUiRequested&&SdkWrapperEligible()&&contextLifetime&&sdkDcaInstance!=null&&sdkInitialization!=null
@@ -5757,7 +5787,15 @@ internal static class ProjectConstructorProbe
                         try{
                             if(!laterTree.Take()||!continuation())return;
                             var observation=new ReferenceDcaPresentTree(view,original);bool written=false;
+                            var fixtureAddress=new ReferenceDcaFixtureAddressObservation();
                             ReferenceDcaLaterTree.Observe(view,observation,continuation,delegate(string receipt){
+                                // SDK getters can reenter host logging. Never hold LogLock across the read.
+                                if(!continuation()||!observation.BindingsCurrent())return;
+                                string capability=fixtureAddress.Observe(observation.NameOwnerCandidate,
+                                    delegate{return continuation()&&observation.BindingsCurrent();},
+                                    delegate{return PrepareFixtureAddressGetter(device,deviceType);});
+                                if(observation.NameOwnerCandidate&&capability.Length==0)return;
+                                receipt+=capability;
                                 lock(LogLock){
                                     if(!continuation()||!observation.BindingsCurrent()||!ReferenceDcaPresentTree.CanAppend(logBytes,Encoding.UTF8.GetByteCount(receipt),0))return;
                                     int before=logBytes;Record(receipt);written=logBytes>before;
