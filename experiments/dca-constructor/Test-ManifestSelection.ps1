@@ -1,9 +1,22 @@
 # Reference-only owned rule tests. No SDK, WPF, archive parser or device operation executes.
 $ErrorActionPreference='Stop'
-$source=[IO.File]::ReadAllText((Join-Path $PSScriptRoot 'ProjectConstructorProbe.cs'))
-$start=$source.IndexOf('internal static class ReferenceDcaManifestSelection',[StringComparison]::Ordinal)
-$end=$source.IndexOf('internal sealed class ProjectDenyProxy',$start,[StringComparison]::Ordinal)
-if($start -lt 0 -or $end -le $start){throw 'MANIFEST_RULE_SOURCE_NOT_FOUND'}
+# Only the five owned rules belong in this cross-platform test. Adjacent host
+# classes can depend on WPF. Top-level braces in this source start in column one.
+$lines=[IO.File]::ReadAllLines((Join-Path $PSScriptRoot 'ProjectConstructorProbe.cs'))
+$rules=foreach($declaration in @(
+    'internal static class ReferenceDcaManifestSelection',
+    'internal static class ReferenceDcaRequiredDevice',
+    'internal static class ReferenceDcaRequiredParameters',
+    'internal sealed class ReferenceHealthyLogCoalescer',
+    'internal sealed class ParameterReadPublication'
+)){
+    $start=[Array]::IndexOf($lines,$declaration)
+    if($start -lt 0 -or $start -ne [Array]::LastIndexOf($lines,$declaration) -or
+        $lines[$start+1] -cne '{'){throw 'MANIFEST_RULE_SOURCE_NOT_FOUND'}
+    $end=[Array]::IndexOf($lines,'}',$start+2)
+    if($end -lt 0){throw 'MANIFEST_RULE_SOURCE_NOT_FOUND'}
+    $lines[$start..$end]
+}
 $fenceProof=@'
 public static class ParameterFenceProof
 {
@@ -26,7 +39,8 @@ public static class ParameterFenceProof
  }
 }
 '@
-$compiled=Add-Type -TypeDefinition ('using System; using System.IO; using System.Text; using System.Threading; using System.Collections.Generic;'+$source.Substring($start,$end-$start)+$fenceProof) -PassThru
+$imports='using System; using System.IO; using System.Text; using System.Threading; using System.Collections.Generic;'
+$compiled=Add-Type -TypeDefinition (@($imports)+$rules+@($fenceProof) -join [Environment]::NewLine) -PassThru
 $type=$compiled|Where-Object FullName -CEQ 'ReferenceDcaManifestSelection'
 if($null -eq $type){throw 'MANIFEST_RULE_TYPE_NOT_FOUND'}
 $flags=[Reflection.BindingFlags]'NonPublic,Static'
