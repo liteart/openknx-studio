@@ -99,7 +99,12 @@ def main(args, readback=None):
         else:
             manifest = MANIFEST
             copy("observer.rs", src / "main.rs")
-            for module in ("assessment.rs", "observer_tests.rs"):
+            for module in (
+                "assessment.rs",
+                "observer_tests.rs",
+                "observation_link.rs",
+                "observation_link_tests.rs",
+            ):
                 copy(module, src / module)
             # Reuse the fork fixture without duplicating a protocol codec.
             peer = (source / "tests/test_passive_group.rs").read_text()
@@ -177,6 +182,11 @@ def main(args, readback=None):
             or tools["digest"](source / "Cargo.lock") != POLICY["LOCK"]
         ):
             raise ValueError("lock changed")
+        if not readback:
+            # Run the fixed offline comparison on the checked binary before export.
+            runpy.run_path(str(HERE / "test_observation_link.py"))["verify"](
+                work / "target/debug" / name, env
+            )
         if readback and args == ["--handoff"]:
             # Use the just-checked read-only binary while it remains
             # private to this isolated build. No exported binary or path.

@@ -3,6 +3,7 @@
 //! Default and check-only modes establish no tunnel.
 mod assessment;
 mod evidence;
+mod observation_link;
 use evidence::{Check, Refused, digest, directory, hash, record, reserve, snapshot, wall};
 #[cfg(test)]
 mod observer_tests;
@@ -55,18 +56,25 @@ struct Input {
     window_ms: u64,
 }
 
-enum Action {
+enum Action<'a> {
     Check,
+    Link(&'a str),
     Observe,
 }
-fn arguments(args: &[OsString]) -> Check<(Action, &str)> {
-    let [operation, pin] = args else {
+fn arguments(args: &[OsString]) -> Check<(Action<'_>, &str)> {
+    let [operation, pin, rest @ ..] = args else {
         return Err(Refused);
     };
     let pin = pin.to_str().filter(|s| digest(s)).ok_or(Refused)?;
-    let mode = match operation.to_str() {
-        Some("--check-observation") => Action::Check,
-        Some("--observe-switches") => Action::Observe,
+    let mode = match (operation.to_str(), rest) {
+        (Some("--check-observation"), []) => Action::Check,
+        (Some("--observe-switches"), []) => Action::Observe,
+        (Some("--check-observation-link"), [released]) => Action::Link(
+            released
+                .to_str()
+                .filter(|s| digest(s) && *s != pin)
+                .ok_or(Refused)?,
+        ),
         _ => return Err(Refused),
     };
     Ok((mode, pin))
@@ -235,12 +243,34 @@ fn run(args: &[OsString]) -> Check<bool> {
     let started = Instant::now();
     let now = wall()?;
     let deadline = started.checked_add(input.budget(now)?).ok_or(Refused)?;
-    if matches!(action, Action::Check) {
-        let _ = writeln!(
-            std::io::stdout(),
-            "switch_observation.checked: Selection checked offline. No connection was made."
-        );
-        return Ok(true);
+    match action {
+        Action::Check => {
+            let _ = writeln!(
+                std::io::stdout(),
+                "switch_observation.checked: Selection checked offline. No connection was made."
+            );
+            return Ok(true);
+        }
+        Action::Link(released) => {
+            observation_link::check(&parent, &input, released, now)?;
+            if snapshot(&parent)? != bytes {
+                return Err(Refused);
+            }
+            let finished = wall()?;
+            if finished < now
+                || deadline.saturating_duration_since(Instant::now())
+                    <= SETUP + input.window() + CLOSE
+            {
+                return Err(Refused);
+            }
+            input.budget(finished)?;
+            writeln!(
+                std::io::stdout(),
+                "switch_observation.linked: Selection and readback agree offline. Current routing and physical effects remain unverified."
+            ).map_err(|_| Refused)?;
+            return Ok(true);
+        }
+        Action::Observe => {}
     }
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -297,7 +327,7 @@ fn run(args: &[OsString]) -> Check<bool> {
 }
 
 fn main() {
-    let args: Vec<_> = std::env::args_os().skip(1).take(3).collect();
+    let args: Vec<_> = std::env::args_os().skip(1).take(4).collect();
     if run(&args) != Ok(true) {
         let _ = writeln!(
             std::io::stderr(),

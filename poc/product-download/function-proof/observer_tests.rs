@@ -16,7 +16,7 @@ fn parse(b: &[u8]) -> Check<Expected> {
 }
 
 #[test]
-fn only_two_modes_with_a_nonzero_lowercase_pin() {
+fn original_modes_require_one_nonzero_lowercase_pin() {
     let pin = hash(b"test");
     for op in ["--check-observation", "--observe-switches"] {
         assert!(arguments(&[op.into(), pin.clone().into()]).is_ok());
@@ -36,6 +36,44 @@ fn only_two_modes_with_a_nonzero_lowercase_pin() {
         vec!["--send".into(), pin.into()],
     ] {
         assert!(arguments(&args).is_err());
+    }
+}
+
+#[test]
+fn link_requires_two_distinct_pins_and_an_exact_operation() {
+    let selection = hash(b"selection");
+    let receipt = hash(b"receipt");
+    let linked = [
+        OsString::from("--check-observation-link"),
+        selection.clone().into(),
+        receipt.clone().into(),
+    ];
+    assert!(
+        matches!(arguments(&linked), Ok((Action::Link(digest), pin)) if digest == receipt && pin == selection)
+    );
+    for n in 0..linked.len() {
+        assert!(arguments(&linked[..n]).is_err());
+    }
+    let mut extra = linked.to_vec();
+    extra.push("".into());
+    assert!(arguments(&extra).is_err());
+    for choice in ["--check-observation", "--observe-switches", "--link"] {
+        let mut wrong = linked.clone();
+        wrong[0] = choice.into();
+        assert!(arguments(&wrong).is_err());
+    }
+    for (index, value) in [
+        (1, receipt.clone()),
+        (2, selection.clone()),
+        (1, "0".repeat(64)),
+        (2, "0".repeat(64)),
+        (1, selection.to_uppercase()),
+        (2, receipt.to_uppercase()),
+        (2, receipt[1..].to_owned()),
+    ] {
+        let mut wrong = linked.clone();
+        wrong[index] = value.into();
+        assert!(arguments(&wrong).is_err());
     }
 }
 
