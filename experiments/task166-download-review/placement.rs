@@ -185,6 +185,7 @@ enum Tool {
     FailedPreservation,
     CheckedPreservation,
     StoppedPreservation,
+    InterruptedPreservation,
 }
 
 #[cfg(not(test))]
@@ -199,6 +200,9 @@ fn installed(tool: Tool, image: &str, cdhash: &str) -> Result<(File, (u64, u64))
         }
         Tool::FailedPreservation => {
             "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-retire"
+        }
+        Tool::InterruptedPreservation => {
+            "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-interrupted"
         }
         Tool::StoppedPreservation => {
             "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-stopped"

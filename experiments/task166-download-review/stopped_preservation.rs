@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! One independently compared, expired, pre-dispatch refusal. No grant loader.
+//! Two disjoint, pinned expired reviews. No grant loader.
 #![forbid(unsafe_code)]
 use super::super::super::{PRIOR, history, host_binding, identity, snapshot};
 use super::super::failed_store::{Attempt, Original};
@@ -17,6 +17,13 @@ use std::{
     path::Path,
 };
 
+#[path = "interrupted.rs"]
+mod interrupted;
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Incident {
+    Refused,
+    Interrupted,
+}
 const BAD: Failure = Failure::Source;
 const FILES: &str = "96b634f35b45cea8a8f31fcbb812a192690b7e445c6395b6a9819b0928dcc9ff";
 const METADATA: &str = "8deca113e435618dca56b1451da9ab7d6b62793ed90e6d6821101a73cbce43a4";
@@ -35,10 +42,25 @@ const NAMES: [&str; 10] = [
     "replacement-selection.json",
     "replacement-host.json",
 ];
-fn observe_names(dir: &Path, now: u64, expected: &str) -> Result<Vec<Original>, Failure> {
-    let mut text = String::from("openknx-studio.stopped.v1\n");
+fn observe_names(
+    dir: &Path,
+    now: u64,
+    expected: &str,
+    incident: Incident,
+) -> Result<Vec<Original>, Failure> {
+    let mut text = String::from(match incident {
+        Incident::Refused => "openknx-studio.stopped.v1\n",
+        Incident::Interrupted => "openknx-studio.interrupted.v1\n",
+    });
     let mut result = Vec::new();
-    for (name, kind) in NAMES.into_iter().zip([0, 1, 1, 2, 3, 3, 4, 5, 6, 7]) {
+    let mut entries: Vec<_> = NAMES
+        .into_iter()
+        .zip([0, 1, 1, 2, 3, 3, 4, 5, 6, 7])
+        .collect();
+    if incident == Incident::Interrupted {
+        entries.insert(3, ("replacement-stopped", 1));
+    }
+    for (name, kind) in entries {
         let path = if name == "." {
             dir.to_path_buf()
         } else {
@@ -73,6 +95,7 @@ fn validate_records(
     history: [u8; 32],
     proposal: &str,
     expiry: u64,
+    incident: Incident,
 ) -> Result<(), Failure> {
     let previous = parse(prior)?;
     let receipt = parse(spent)?;
@@ -83,14 +106,9 @@ fn validate_records(
     let expires = a["expires_at_utc_seconds"].as_u64().ok_or(BAD)?;
     let header_end = journal.iter().position(|c| *c == b'\n').ok_or(BAD)?;
     let header = parse(&journal[..header_end])?;
-    let tail = journal[header_end + 1..].strip_suffix(b"\n").ok_or(BAD)?;
-    if tail.contains(&b'\n') {
-        return Err(BAD);
-    }
-    let end = parse(tail)?;
     let created = header["created_at_utc_seconds"].as_u64().ok_or(BAD)?;
     let until = header["expires_at_utc_seconds"].as_u64().ok_or(BAD)?;
-    let stopped = end["observed_at_utc_seconds"].as_u64().ok_or(BAD)?;
+
     if receipt["schema"] != 2
         || receipt["predecessor_sha256"] != json!(<[u8; 32]>::from(Sha256::digest(prior)))
         || receipt["property_history_sha256"] != json!(history)
@@ -107,22 +125,37 @@ fn validate_records(
         || verified > created
         || created >= until
         || until > expiry
-        || stopped < created
         || review["kind"] != "glass_lite_replacement.v2"
         || !text.starts_with("glass_lite_replacement.v2 physical_device id=")
         || hash(text) != proposal
         || a["plan_digest"] != json!(<[u8; 32]>::from(Sha256::digest(text)))
         || header
             != json!({"schema":2,"kind":"device_step_journal.v2","proposal_sha256":proposal,"created_at_utc_seconds":created,"expires_at_utc_seconds":until,"physical_success":false})
-        || end
-            != json!({"kind":"stopped","index":0,"reason":"download_journal.handoff_refused","observed_at_utc_seconds":stopped})
     {
         return Err(BAD);
     }
-    Ok(())
+    match incident {
+        Incident::Interrupted => interrupted::classify(journal, proposal, created, until),
+        Incident::Refused => {
+            let tail = journal[header_end + 1..].strip_suffix(b"\n").ok_or(BAD)?;
+            if tail.contains(&b'\n') {
+                return Err(BAD);
+            }
+            let end = parse(tail)?;
+            let stopped = end["observed_at_utc_seconds"].as_u64().ok_or(BAD)?;
+            if stopped < created
+                || end
+                    != json!({"kind":"stopped","index":0,"reason":"download_journal.handoff_refused","observed_at_utc_seconds":stopped})
+            {
+                return Err(BAD);
+            }
+            Ok(())
+        }
+    }
 }
 
 pub(crate) struct Request<'a> {
+    pub(crate) incident: Incident,
     pub(crate) parent: &'a File,
     pub(crate) directory: &'a Path,
     pub(crate) operator: &'a File,
@@ -146,7 +179,12 @@ impl Request<'_> {
         let previous = snapshot(parent, PRIOR).map_err(|_| BAD)?;
         let uid = identity::operator(&previous).map_err(|_| BAD)?;
         let initial = clock()?;
-        let names = observe_names(self.directory, initial, self.metadata)?;
+        let names = observe_names(self.directory, initial, self.metadata, self.incident)?;
+        let execution = if self.incident == Incident::Interrupted {
+            4
+        } else {
+            3
+        };
         let review =
             source::Set::load(self.operator, uid, self.original.0 as u64, Some(self.files))
                 .map_err(source_error)?;
@@ -159,8 +197,8 @@ impl Request<'_> {
             review,
             (names[0].dev, names[0].ino),
             socket::Stamp {
-                dev: names[4].dev,
-                ino: names[4].ino,
+                dev: names[execution + 1].dev,
+                ino: names[execution + 1].ino,
                 changed: self.original,
             },
         )?;
@@ -186,6 +224,7 @@ impl Request<'_> {
             prior.1,
             &review.proposal,
             review.input.expires_at_utc_seconds,
+            self.incident,
         )?;
         let [_, _, selection, host] = review.protected();
         let mut last = initial;
@@ -217,35 +256,75 @@ impl Request<'_> {
         };
         let acl = validate()?;
         quiet()?;
-        Attempt {
+        let attempt = Attempt {
             parent,
             directory: self.directory,
             acl: &acl,
-            execution: names[3],
-            socket: names[5],
+            execution: names[execution],
+            socket: names[execution + 2],
             files: review.protected(),
+        };
+        let initial_check =
+            || observe_names(self.directory, initial, self.metadata, self.incident).is_ok();
+        let recheck = || validate().is_ok_and(|x| x == acl);
+        let confirm = || quiet().is_ok();
+        let diagnostic = names[execution + 1];
+        let records = [spent.as_slice(), journal.as_slice()];
+        match self.incident {
+            Incident::Refused => attempt.preserve_stopped(
+                [names[1], names[2]],
+                diagnostic,
+                records,
+                initial_check,
+                recheck,
+                confirm,
+            ),
+            Incident::Interrupted => attempt.preserve_interrupted(
+                [names[1], names[2], names[3]],
+                diagnostic,
+                records,
+                initial_check,
+                recheck,
+                confirm,
+            ),
         }
-        .preserve_stopped(
-            [names[1], names[2]],
-            names[4],
-            [&spent, &journal],
-            || observe_names(self.directory, initial, self.metadata).is_ok(),
-            || validate().is_ok_and(|x| x == acl),
-            || quiet().is_ok(),
-        )
     }
 }
 pub fn run(arguments: Vec<OsString>) -> Result<(), Failure> {
+    run_pinned(arguments, Incident::Refused)
+}
+pub fn run_interrupted(arguments: Vec<OsString>) -> Result<(), Failure> {
+    run_pinned(arguments, Incident::Interrupted)
+}
+fn run_pinned(arguments: Vec<OsString>, incident: Incident) -> Result<(), Failure> {
+    let (flag, inputs, meta, receipt, journal_pin, diagnostic) = match incident {
+        Incident::Refused => (
+            "--preserve-stopped-review",
+            FILES,
+            METADATA,
+            SPENT,
+            JOURNAL,
+            DIAGNOSTIC,
+        ),
+        Incident::Interrupted => (
+            "--preserve-interrupted-review",
+            interrupted::FILES,
+            interrupted::METADATA,
+            interrupted::SPENT,
+            interrupted::JOURNAL,
+            interrupted::DIAGNOSTIC,
+        ),
+    };
     let [mode, files, time, metadata, image, code] = arguments.as_slice() else {
         return Err(Failure::Arguments);
     };
-    if mode != "--preserve-stopped-review" || files != FILES || metadata != METADATA {
+    if mode != flag || files != inputs || metadata != meta {
         return Err(Failure::Arguments);
     }
     let original = original_time(time)?;
     let image = checked_hex(image, 64)?;
     let code = checked_hex(code, 40)?;
-    if [FILES, METADATA, SPENT, JOURNAL, DIAGNOSTIC].contains(&image) {
+    if [inputs, meta, receipt, journal_pin, diagnostic].contains(&image) {
         return Err(Failure::Arguments);
     }
     if geteuid().as_raw() != 0 || getegid().as_raw() != 0 {
@@ -254,23 +333,28 @@ pub fn run(arguments: Vec<OsString>) -> Result<(), Failure> {
     #[cfg(not(test))]
     {
         use super::super::super::{Tool, clock, installed, operator_directory};
-        let (parent, id) = installed(Tool::StoppedPreservation, image, code)?;
+        let tool = || match incident {
+            Incident::Refused => Tool::StoppedPreservation,
+            Incident::Interrupted => Tool::InterruptedPreservation,
+        };
+        let (parent, id) = installed(tool(), image, code)?;
         let operator = operator_directory()?;
         Request {
             parent: &parent,
             directory: super::super::store_path()?,
             operator: &operator,
-            files: FILES,
+            incident,
+            files: inputs,
             original,
-            metadata: METADATA,
-            diagnostic: DIAGNOSTIC,
-            spent: SPENT,
-            journal: JOURNAL,
+            metadata: meta,
+            diagnostic,
+            spent: receipt,
+            journal: journal_pin,
         }
         .preserve(
             || clock().map_err(|_| Failure::Clock),
             |host, previous| {
-                if installed(Tool::StoppedPreservation, image, code)?.1 != id {
+                if installed(tool(), image, code)?.1 != id {
                     return Err(Failure::Installation);
                 }
                 identity::installed(host, previous).map_err(|_| Failure::Installation)

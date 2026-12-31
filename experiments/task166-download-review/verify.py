@@ -152,19 +152,25 @@ def stage_expired_pair(broker, journal):
 
 
 def stage_stopped(broker, journal):
-    for name in ("stopped_preservation.rs", "stopped_preservation_tests.rs"):
+    for name in ("stopped_preservation.rs", "stopped_preservation_tests.rs", "interrupted.rs"):
         copy_review_source(name, journal / name)
     with (journal / "expired_pair.rs").open("a") as source:
         source.write('\n#[path = "stopped_preservation.rs"] pub(crate) mod stopped;\n')
     with (broker / "src/root_passkey.rs").open("a") as source:
         source.write("pub use replacement::successor::preparation::placement::archive::expired_pair::"
                      "stopped::run as run_stopped_preservation;\n")
+        source.write("pub use replacement::successor::preparation::placement::archive::expired_pair::"
+                     "stopped::run_interrupted as run_interrupted_preservation;\n")
     with (journal.parent / "tests.rs").open("a") as source:
         source.write('include!("replacement/stopped_preservation_tests.rs");\n')
     copy_review_source("stopped_preservation_main.rs", broker / "src/stopped_preservation_main.rs")
     with (broker / "Cargo.toml").open("a") as manifest:
         manifest.write('\n[[bin]]\nname = "task218-preserve-stopped"\n'
                        'path = "src/stopped_preservation_main.rs"\n')
+        manifest.write('\n[[bin]]\nname = "task221-preserve-interrupted"\n'
+                       'path = "src/interrupted_main.rs"\n')
+    copy_review_source("interrupted_main.rs", broker / "src/interrupted_main.rs")
+
 
 
 def check_expired_pair_command(base, broker):
@@ -246,6 +252,30 @@ def check_expired_pair_command(base, broker):
                 result.stderr != f"{message} ({reason})\n".encode()):
             raise ValueError("Unexpected stopped archive command result")
     print(f"STOPPED_ARCHIVE refusals={len(cases)}", flush=True)
+
+    command = target / "debug/task221-preserve-interrupted"
+    interrupted = ["--preserve-interrupted-review",
+               "8276b4fadccb997c25d78d958e13ce6619c915d5ce5ce9ad197d5e4b773247e1", original,
+               "3efd57ac16ed8e2a1f191abced62a1ab358465cacb4e2b3caf63f635987c73bf",
+               "3" * 64, "4" * 40]
+    cases = [([], "Arguments"), (stopped, "Arguments"), (interrupted[:-1], "Arguments"),
+             (interrupted + ["extra"], "Arguments"), (interrupted, "RootRequired")]
+    for index, invalid in enumerate((("--serve-reviewed-replacement", "--preserve-expired-pair"),
+                                     (files, "1" * 64), (original[:-1], "0" * 19),
+                                     (recorded, "1" * 64), (interrupted[1], "0" * 64),
+                                     ("A" * 40, "0" * 40))):
+        for bad in invalid:
+            args = interrupted.copy()
+            args[index] = bad
+            cases.append((args, "Arguments"))
+    for args, reason in cases:
+        result = subprocess.run([command, *args], cwd=empty, stdin=subprocess.DEVNULL,
+                                capture_output=True, timeout=15)
+        message = "interrupted_archive.refused: The interrupted review could not be preserved."
+        if (result.returncode != 1 or result.stdout or any(empty.iterdir()) or
+                result.stderr != f"{message} ({reason})\n".encode()):
+            raise ValueError("Unexpected interrupted archive command result")
+    print(f"INTERRUPTED_ARCHIVE refusals={len(cases)}", flush=True)
 
 
 def check_placement_command(base, broker):
@@ -555,7 +585,7 @@ def run(connected=False, *, terminal_only=False, device_only=False, after_reader
             clients.extend(["--bin", "task198-place-review", "--bin", "task199-preserve-diagnostic",
                             "--bin", "task209-check-failed-diagnostic", "--bin", "task210-preserve-failed-diagnostic",
                             "--bin", "task213-check-expired-pair", "--bin", "task214-preserve-expired-pair",
-                            "--bin", "task218-preserve-stopped"])
+                            "--bin", "task218-preserve-stopped", "--bin", "task221-preserve-interrupted"])
         cargo("build", "--locked", "--offline", "--lib", *clients)
         cargo("clippy", "--locked", "--offline", "--lib", "--tests", *clients, "--", "-D", "warnings")
         if not connected:
@@ -563,7 +593,7 @@ def run(connected=False, *, terminal_only=False, device_only=False, after_reader
             check_expired_pair_command(base, broker)
             if checked_archive_only:
                 cargo("test", "--locked", "--offline", "--lib", "--", "--show-output",
-                      "root_passkey::tests::checked_preservation_", "root_passkey::tests::stopped_review_",
+                      "root_passkey::tests::checked_preservation_", "root_passkey::tests::stopped_review_", "root_passkey::tests::interrupted_review_",
                       "root_passkey::replacement::successor::preparation::placement::archive::failed_store::")
                 return
             if expired_pair_only:
@@ -628,14 +658,15 @@ def run(connected=False, *, terminal_only=False, device_only=False, after_reader
             # Keep the existing per-invocation timeout and partition the
             # additional archive fixtures away from the original group.
             checked_store = "root_passkey::replacement::successor::preparation::placement::archive::failed_store::tests::checked_store_"
+            interrupted_review = "root_passkey::tests::interrupted_review_"
             checked_review = "root_passkey::tests::checked_preservation_"
             cargo("test", "--locked", "--offline", "--lib", "--", "--show-output",
                   "--skip", "root_passkey::tests::expired_pair_",
-                  "--skip", checked_review, "--skip", checked_store, *full_filters)
+                  "--skip", interrupted_review, "--skip", checked_review, "--skip", checked_store, *full_filters)
             cargo("test", "--locked", "--offline", "--lib", "--", "--show-output",
                   "root_passkey::tests::expired_pair_")
             cargo("test", "--locked", "--offline", "--lib", "--", "--show-output",
-                  checked_review, checked_store)
+                  checked_review, checked_store, interrupted_review)
         cargo("test", "--locked", "--offline", "--lib", "operator_browser::review_browser::", "--", "--show-output")
         if connected:
             cargo("test", "--locked", "--offline", "--lib", verify_connected.INPUT_TESTS)

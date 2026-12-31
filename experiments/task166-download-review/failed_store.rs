@@ -35,6 +35,7 @@ const SOCKET: &str = "replacement.sock";
 const CHECKED_ARCHIVE: &str = "replacement-checked";
 const CHECKED_SOCKET: &str = "replacement-diagnostic.sock";
 const STOPPED_ARCHIVE: &str = "replacement-stopped";
+const INTERRUPTED_ARCHIVE: &str = "replacement-interrupted";
 const STOPPED_FILES: [&str; 2] = ["replacement-assertion.json", "download-steps.jsonl"];
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -98,8 +99,8 @@ fn open(parent: &File, name: &str, directory: bool) -> Result<File, ()> {
 fn listing(parent: &File, expected: &[&str]) -> Result<(), ()> {
     let mut entries = rustix::fs::Dir::read_from(parent).map_err(|_| ())?;
     let mut names = std::collections::BTreeSet::new();
-    // At most fifteen names plus dot entries. Hidden and non-UTF8 names count.
-    for _ in 0..18 {
+    // At most sixteen names plus dot entries. Hidden and non-UTF8 names count.
+    for _ in 0..19 {
         match entries.read() {
             None => {
                 let expected: std::collections::BTreeSet<_> = expected
@@ -146,6 +147,11 @@ enum Preservation<'a> {
         diagnostic: Original,
         files: [&'a [u8]; 2],
     },
+    Interrupted {
+        archives: [Original; 3],
+        diagnostic: Original,
+        files: [&'a [u8]; 2],
+    },
 }
 
 impl Preservation<'_> {
@@ -153,13 +159,13 @@ impl Preservation<'_> {
         match self {
             Self::Failed => &[SOCKET],
             Self::Checked(_) => &[CHECKED_SOCKET],
-            Self::Stopped { .. } => &[SOCKET, CHECKED_SOCKET],
+            Self::Stopped { .. } | Self::Interrupted { .. } => &[SOCKET, CHECKED_SOCKET],
         }
     }
 
     fn execution_files(self) -> &'static [&'static str] {
         match self {
-            Self::Stopped { .. } => &STOPPED_FILES,
+            Self::Stopped { .. } | Self::Interrupted { .. } => &STOPPED_FILES,
             _ => &[],
         }
     }
@@ -169,6 +175,7 @@ impl Preservation<'_> {
             Self::Failed => ARCHIVE,
             Self::Checked(_) => CHECKED_ARCHIVE,
             Self::Stopped { .. } => STOPPED_ARCHIVE,
+            Self::Interrupted { .. } => INTERRUPTED_ARCHIVE,
         }
     }
 }
@@ -250,7 +257,9 @@ impl State<'_, '_> {
         contents.extend_from_slice(self.preservation.execution_files());
         contents.extend_from_slice(&self.preservation.sockets()[..self.sockets_moved]);
         listing(&self.directory, &contents)?;
-        if let Preservation::Stopped { files, .. } = self.preservation {
+        if let Preservation::Stopped { files, .. } | Preservation::Interrupted { files, .. } =
+            self.preservation
+        {
             for ((name, expected), leaf) in STOPPED_FILES
                 .into_iter()
                 .zip(files)
@@ -399,6 +408,30 @@ impl Attempt<'_> {
         )
     }
 
+    // Journal classification and reconciliation belong to the separate caller.
+    #[allow(dead_code)]
+    pub(in super::super) fn preserve_interrupted(
+        &self,
+        prior_archives: [Original; 3],
+        diagnostic_socket: Original,
+        execution_files: [&[u8]; 2],
+        initial: impl FnOnce() -> bool,
+        recheck: impl FnMut() -> bool,
+        confirm: impl FnOnce() -> bool,
+    ) -> Result<(), Failure> {
+        self.preserve_mode(
+            Preservation::Interrupted {
+                archives: prior_archives,
+                diagnostic: diagnostic_socket,
+                files: execution_files,
+            },
+            initial,
+            recheck,
+            confirm,
+            |_| true,
+        )
+    }
+
     fn preserve_with(
         &self,
         recheck: impl FnMut() -> bool,
@@ -418,7 +451,8 @@ impl Attempt<'_> {
         let mut phase = Failure::Conflict;
         let result = (|| -> Result<(), ()> {
             let archive_name = preservation.archive();
-            if let Preservation::Stopped { files, .. } = preservation
+            if let Preservation::Stopped { files, .. } | Preservation::Interrupted { files, .. } =
+                preservation
                 && (files[0].is_empty()
                     || files[0].len() > crate::macos_config::MAX_CONFIGURATION_BYTES
                     || files[1].is_empty()
@@ -453,6 +487,11 @@ impl Attempt<'_> {
                 Preservation::Stopped { archives, .. } => {
                     vec![(ARCHIVE, archives[0]), (CHECKED_ARCHIVE, archives[1])]
                 }
+                Preservation::Interrupted { archives, .. } => vec![
+                    (ARCHIVE, archives[0]),
+                    (CHECKED_ARCHIVE, archives[1]),
+                    (STOPPED_ARCHIVE, archives[2]),
+                ],
             };
             let archives = originals
                 .into_iter()
@@ -470,7 +509,9 @@ impl Attempt<'_> {
             if directory_stamp.original != self.execution || self.execution.dev != parent.0 {
                 return Err(());
             }
-            let execution_leaves = if let Preservation::Stopped { files, .. } = preservation {
+            let execution_leaves = if let Preservation::Stopped { files, .. }
+            | Preservation::Interrupted { files, .. } = preservation
+            {
                 STOPPED_FILES
                     .into_iter()
                     .zip(files)
@@ -529,7 +570,12 @@ impl Attempt<'_> {
                 .map(|(index, name)| {
                     let found = socket::socket_stamp(self.parent, self.directory, name, self.acl)?;
                     let original = match preservation {
-                        Preservation::Stopped { diagnostic, .. } if index == 1 => diagnostic,
+                        Preservation::Stopped { diagnostic, .. }
+                        | Preservation::Interrupted { diagnostic, .. }
+                            if index == 1 =>
+                        {
+                            diagnostic
+                        }
                         _ => self.socket,
                     };
                     if (Original {

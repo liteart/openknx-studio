@@ -2800,3 +2800,38 @@ Never bypass a macOS refusal. The only installed leaf is
 mode, ACL, SHA-256 and CDHash separately. Installation gives no
 authority to run the helper. Preservation requires its own confirmation,
 the original files and current observation of the protected names.
+
+## Preserve the interrupted allocation after recovery
+
+[Task-221](../tasks/Task-221.md) handles only the independently
+[reconciled allocation interruption](../tasks/Task-027.md#independent-recovery-check--2026-12-31).
+The earlier helper continues to refuse this class. Before authorizing
+a move, confirm the original host and client exits, separate ETS recovery
+and six independent post-recovery reads, credential comparison, original
+diagnostic change time and uninterrupted custody. Keep the recovery
+manifests separately. The archive helper cannot measure the device.
+Temperature reporting and byte-for-byte restoration remain unverified.
+
+Use the original private operator directory. The helper requires the
+fixed six-file digest, diagnostic digest, spent assertion and complete
+journal digests, matching proposal and predecessor, unchanged credential
+and actual expiry. The metadata digest uses the Task-218 encoding with
+the header `openknx-studio.interrupted.v1` and LF. Insert
+`replacement-stopped` immediately after `replacement-checked`.
+All three prior archive identities must remain stable. Require 36 records
+with the Before confirmation, exact property mismatch at index 15,
+terminal prefix digest, session closure and quarantine. A later attempt
+or a missing record is ineligible even if recovery succeeded.
+
+The separate `--preserve-interrupted-review` command accepts the six-file
+digest, original diagnostic change time in nanoseconds, metadata digest,
+installed helper SHA-256 and CDHash in order. Use only a separately
+qualified and installed `org.openknxstudio.replacement-interrupted`.
+Obtain explicit operator confirmation and exclude competing service
+administration. Keep the existing lock, both refusal probes without
+application data, exclusive staging and the eight original entries.
+The only publication name is `replacement-interrupted`. Inspect all
+retained locations on failure or lost output. Never repeat a move.
+
+The archived journal remains quarantined. Preservation cannot establish
+success, issue authority, reuse the plan or qualify a replacement host.
