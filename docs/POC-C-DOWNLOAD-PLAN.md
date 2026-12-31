@@ -3025,3 +3025,15 @@ the historical execution directory. Keep the service stopped and the
 operator session exclusive. A separate human decision is required for
 activation or restoration. On uncertainty preserve both files and
 reconcile before further action. The placement plan is unchanged.
+
+### Preserve the refused restart host review
+
+[Task-237](../tasks/Task-237.md) covers only the third pre-dispatch
+refusal. The installed restart diagnostic host reached the device input
+prompt. The journal contains a header and a stop at zero. It contains
+no step intent. Require the independently checked five digests and the
+same stopped-review controls as Task-229. Include the seven prior archive
+identities in order, ending with the preserved uncertain restart.
+Move only to the unused `replacement-refused-restart` directory after
+expiry and explicit operator approval. Leave earlier profiles unchanged.
+This grants no authority to publish another plan or start a device session.

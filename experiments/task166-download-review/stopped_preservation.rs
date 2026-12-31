@@ -21,6 +21,8 @@ use std::{
 mod interrupted;
 #[path = "refused_control.rs"]
 mod refused_control;
+#[path = "refused_restart.rs"]
+mod refused_restart;
 #[path = "restart_uncertain.rs"]
 mod restart_uncertain;
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -29,6 +31,7 @@ pub(crate) enum Incident {
     Interrupted,
     RefusedControl,
     RestartUncertain,
+    RefusedRestart,
 }
 const BAD: Failure = Failure::Source;
 const FILES: &str = "96b634f35b45cea8a8f31fcbb812a192690b7e445c6395b6a9819b0928dcc9ff";
@@ -59,6 +62,7 @@ fn observe_names(
         Incident::Interrupted => "openknx-studio.interrupted.v1\n",
         Incident::RefusedControl => "openknx-studio.refused-control.v1\n",
         Incident::RestartUncertain => "openknx-studio.restart-uncertain.v1\n",
+        Incident::RefusedRestart => "openknx-studio.refused-restart.v1\n",
     });
     let mut result = Vec::new();
     let mut entries: Vec<_> = NAMES
@@ -70,13 +74,19 @@ fn observe_names(
     }
     if matches!(
         incident,
-        Incident::RefusedControl | Incident::RestartUncertain
+        Incident::RefusedControl | Incident::RestartUncertain | Incident::RefusedRestart
     ) {
         entries.insert(4, ("replacement-interrupted", 1));
     }
-    if incident == Incident::RestartUncertain {
+    if matches!(
+        incident,
+        Incident::RestartUncertain | Incident::RefusedRestart
+    ) {
         entries.insert(5, ("replacement-refused-control", 1));
         entries.insert(6, ("replacement-unused", 1));
+    }
+    if incident == Incident::RefusedRestart {
+        entries.insert(7, ("replacement-restart-uncertain", 1));
     }
     for (name, kind) in entries {
         let path = if name == "." {
@@ -157,7 +167,7 @@ fn validate_records(
         Incident::RestartUncertain => {
             restart_uncertain::classify(journal, proposal, created, until)
         }
-        Incident::Refused | Incident::RefusedControl => {
+        Incident::Refused | Incident::RefusedControl | Incident::RefusedRestart => {
             let tail = journal[header_end + 1..].strip_suffix(b"\n").ok_or(BAD)?;
             if tail.contains(&b'\n') {
                 return Err(BAD);
@@ -206,6 +216,7 @@ impl Request<'_> {
             Incident::Interrupted => 4,
             Incident::RefusedControl => 5,
             Incident::RestartUncertain => 7,
+            Incident::RefusedRestart => 8,
         };
         let review =
             source::Set::load(self.operator, uid, self.original.0 as u64, Some(self.files))
@@ -301,6 +312,16 @@ impl Request<'_> {
                 recheck,
                 confirm,
             ),
+            Incident::RefusedRestart => attempt.preserve_refused_restart(
+                [
+                    names[1], names[2], names[3], names[4], names[5], names[6], names[7],
+                ],
+                diagnostic,
+                records,
+                initial_check,
+                recheck,
+                confirm,
+            ),
             Incident::RestartUncertain => attempt.preserve_restart_uncertain(
                 [names[1], names[2], names[3], names[4], names[5], names[6]],
                 diagnostic,
@@ -340,8 +361,19 @@ pub fn run_refused_control(arguments: Vec<OsString>) -> Result<(), Failure> {
 pub fn run_restart_uncertain(arguments: Vec<OsString>) -> Result<(), Failure> {
     run_pinned(arguments, Incident::RestartUncertain)
 }
+pub fn run_refused_restart(arguments: Vec<OsString>) -> Result<(), Failure> {
+    run_pinned(arguments, Incident::RefusedRestart)
+}
 fn run_pinned(arguments: Vec<OsString>, incident: Incident) -> Result<(), Failure> {
     let (flag, inputs, meta, receipt, journal_pin, diagnostic) = match incident {
+        Incident::RefusedRestart => (
+            "--preserve-refused-restart-review",
+            refused_restart::FILES,
+            refused_restart::METADATA,
+            refused_restart::SPENT,
+            refused_restart::JOURNAL,
+            refused_restart::DIAGNOSTIC,
+        ),
         Incident::RestartUncertain => (
             "--preserve-restart-uncertain-review",
             restart_uncertain::FILES,
@@ -398,6 +430,7 @@ fn run_pinned(arguments: Vec<OsString>, incident: Incident) -> Result<(), Failur
             Incident::Interrupted => Tool::InterruptedPreservation,
             Incident::RefusedControl => Tool::RefusedControlPreservation,
             Incident::RestartUncertain => Tool::RestartUncertainPreservation,
+            Incident::RefusedRestart => Tool::RefusedRestartPreservation,
         };
         let (parent, id) = installed(tool(), image, code)?;
         let operator = operator_directory()?;

@@ -398,3 +398,6 @@ fn restart_uncertain_store_keeps_earlier_modes_strict() {
     assert!(!f.path().join(STAGING).exists());
     f.restart_untouched(archives);
 }
+
+#[path = "refused_restart_store_tests.rs"]
+mod refused_restart_tests;

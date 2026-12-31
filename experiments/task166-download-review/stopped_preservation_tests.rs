@@ -10,6 +10,7 @@ impl ExpiredPairFixture {
             stopped::Incident::Interrupted => "openknx-studio.interrupted.v1\n",
             stopped::Incident::RefusedControl => "openknx-studio.refused-control.v1\n",
             stopped::Incident::RestartUncertain => "openknx-studio.restart-uncertain.v1\n",
+            stopped::Incident::RefusedRestart => "openknx-studio.refused-restart.v1\n",
         });
         for name in [
             ".",
@@ -19,6 +20,7 @@ impl ExpiredPairFixture {
             "replacement-interrupted",
             "replacement-refused-control",
             "replacement-unused",
+            "replacement-restart-uncertain",
             "replacement-execution",
             "replacement-diagnostic.sock",
             "replacement.sock",
@@ -31,10 +33,17 @@ impl ExpiredPairFixture {
                 || (name == "replacement-interrupted"
                     && !matches!(
                         incident,
-                        stopped::Incident::RefusedControl | stopped::Incident::RestartUncertain
+                        stopped::Incident::RefusedControl
+                            | stopped::Incident::RestartUncertain
+                            | stopped::Incident::RefusedRestart
                     ))
                 || (["replacement-refused-control", "replacement-unused"].contains(&name)
-                    && incident != stopped::Incident::RestartUncertain)
+                    && !matches!(
+                        incident,
+                        stopped::Incident::RestartUncertain | stopped::Incident::RefusedRestart
+                    ))
+                || (name == "replacement-restart-uncertain"
+                    && incident != stopped::Incident::RefusedRestart)
             {
                 continue;
             }
@@ -95,20 +104,31 @@ impl ExpiredPairFixture {
         }
         if matches!(
             incident,
-            stopped::Incident::RefusedControl | stopped::Incident::RestartUncertain
+            stopped::Incident::RefusedControl
+                | stopped::Incident::RestartUncertain
+                | stopped::Incident::RefusedRestart
         ) {
             let old = self.path("replacement-interrupted");
             fs::create_dir(&old).unwrap();
             fs::set_permissions(&old, fs::Permissions::from_mode(0o700)).unwrap();
             fchown(fs::File::open(old).unwrap(), None, Some(getegid())).unwrap();
         }
-        if incident == stopped::Incident::RestartUncertain {
+        if matches!(
+            incident,
+            stopped::Incident::RestartUncertain | stopped::Incident::RefusedRestart
+        ) {
             for name in ["replacement-refused-control", "replacement-unused"] {
                 let old = self.path(name);
                 fs::create_dir(&old).unwrap();
                 fs::set_permissions(&old, fs::Permissions::from_mode(0o700)).unwrap();
                 fchown(fs::File::open(old).unwrap(), None, Some(getegid())).unwrap();
             }
+        }
+        if incident == stopped::Incident::RefusedRestart {
+            let old = self.path("replacement-restart-uncertain");
+            fs::create_dir(&old).unwrap();
+            fs::set_permissions(&old, fs::Permissions::from_mode(0o700)).unwrap();
+            fchown(fs::File::open(old).unwrap(), None, Some(getegid())).unwrap();
         }
         let path = self.path("replacement.sock");
         let listener = UnixListener::bind(&path).unwrap();
@@ -166,7 +186,28 @@ impl ExpiredPairFixture {
             && !matches!(change, "refused" | "interrupted"))
             || change == "restart"
         {
-            journal = restart_fixture(header, now, change);
+            journal = restart_fixture(header.clone(), now, change);
+        }
+        match change {
+            "torn-refusal" => {
+                journal.pop();
+            }
+            "reason-refusal" => {
+                journal = journal.replace(
+                    "download_journal.handoff_refused",
+                    "download_journal.invalid_outcome",
+                )
+            }
+            "duplicate-refusal" => {
+                journal = journal.replace("\"index\":0", "\"index\":0,\"index\":0")
+            }
+            "early-refusal" => {
+                journal = format!(
+                    "{header}\n{}\n",
+                    json!({"kind":"stopped","index":0,"reason":"download_journal.handoff_refused","observed_at_utc_seconds":now-1})
+                )
+            }
+            _ => {}
         }
         if change == "extra" {
             journal.push_str("{}\n")

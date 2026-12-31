@@ -100,8 +100,8 @@ fn open(parent: &File, name: &str, directory: bool) -> Result<File, ()> {
 fn listing(parent: &File, expected: &[&str]) -> Result<(), ()> {
     let mut entries = rustix::fs::Dir::read_from(parent).map_err(|_| ())?;
     let mut names = std::collections::BTreeSet::new();
-    // At most nineteen names plus dot entries and EOF. Hidden and non-UTF8 names count.
-    for _ in 0..22 {
+    // At most twenty names plus dot entries and EOF. Hidden and non-UTF8 names count.
+    for _ in 0..23 {
         match entries.read() {
             None => {
                 let expected: std::collections::BTreeSet<_> = expected
@@ -154,6 +154,11 @@ enum Preservation<'a> {
         diagnostic: Original,
         files: [&'a [u8]; 2],
     },
+    RefusedRestart {
+        archives: [Original; 7],
+        diagnostic: Original,
+        files: [&'a [u8]; 2],
+    },
     RestartUncertain {
         archives: [Original; 6],
         diagnostic: Original,
@@ -174,6 +179,7 @@ impl Preservation<'_> {
             Self::Stopped { .. }
             | Self::Interrupted { .. }
             | Self::RefusedControl { .. }
+            | Self::RefusedRestart { .. }
             | Self::RestartUncertain { .. } => &[SOCKET, CHECKED_SOCKET],
         }
     }
@@ -183,6 +189,7 @@ impl Preservation<'_> {
             Self::Stopped { .. }
             | Self::Interrupted { .. }
             | Self::RefusedControl { .. }
+            | Self::RefusedRestart { .. }
             | Self::RestartUncertain { .. } => &STOPPED_FILES,
             _ => &[],
         }
@@ -197,6 +204,7 @@ impl Preservation<'_> {
             Self::Interrupted { .. } => INTERRUPTED_ARCHIVE,
             Self::RefusedControl { .. } => REFUSED_CONTROL_ARCHIVE,
             Self::RestartUncertain { .. } => "replacement-restart-uncertain",
+            Self::RefusedRestart { .. } => "replacement-refused-restart",
         }
     }
 }
@@ -281,6 +289,7 @@ impl State<'_, '_> {
         if let Preservation::Stopped { files, .. }
         | Preservation::Interrupted { files, .. }
         | Preservation::RefusedControl { files, .. }
+        | Preservation::RefusedRestart { files, .. }
         | Preservation::RestartUncertain { files, .. } = self.preservation
         {
             for ((name, expected), leaf) in STOPPED_FILES
@@ -515,6 +524,28 @@ impl Attempt<'_> {
         )
     }
 
+    pub(in super::super) fn preserve_refused_restart(
+        &self,
+        archives: [Original; 7],
+        diagnostic: Original,
+        files: [&[u8]; 2],
+        initial: impl FnOnce() -> bool,
+        recheck: impl FnMut() -> bool,
+        confirm: impl FnOnce() -> bool,
+    ) -> Result<(), Failure> {
+        self.preserve_mode(
+            Preservation::RefusedRestart {
+                archives,
+                diagnostic,
+                files,
+            },
+            initial,
+            recheck,
+            confirm,
+            |_| true,
+        )
+    }
+
     fn preserve_with(
         &self,
         recheck: impl FnMut() -> bool,
@@ -537,6 +568,7 @@ impl Attempt<'_> {
             if let Preservation::Stopped { files, .. }
             | Preservation::Interrupted { files, .. }
             | Preservation::RefusedControl { files, .. }
+            | Preservation::RefusedRestart { files, .. }
             | Preservation::RestartUncertain { files, .. } = preservation
                 && (files[0].is_empty()
                     || files[0].len() > crate::macos_config::MAX_CONFIGURATION_BYTES
@@ -587,6 +619,15 @@ impl Attempt<'_> {
                     (REFUSED_CONTROL_ARCHIVE, archives[4]),
                     ("replacement-unused", archives[5]),
                 ],
+                Preservation::RefusedRestart { archives, .. } => vec![
+                    (ARCHIVE, archives[0]),
+                    (CHECKED_ARCHIVE, archives[1]),
+                    (STOPPED_ARCHIVE, archives[2]),
+                    (INTERRUPTED_ARCHIVE, archives[3]),
+                    (REFUSED_CONTROL_ARCHIVE, archives[4]),
+                    ("replacement-unused", archives[5]),
+                    ("replacement-restart-uncertain", archives[6]),
+                ],
                 Preservation::RefusedControl { archives, .. } => vec![
                     (ARCHIVE, archives[0]),
                     (CHECKED_ARCHIVE, archives[1]),
@@ -618,6 +659,7 @@ impl Attempt<'_> {
             let execution_leaves = if let Preservation::Stopped { files, .. }
             | Preservation::Interrupted { files, .. }
             | Preservation::RefusedControl { files, .. }
+            | Preservation::RefusedRestart { files, .. }
             | Preservation::RestartUncertain { files, .. } = preservation
             {
                 STOPPED_FILES
@@ -681,6 +723,7 @@ impl Attempt<'_> {
                         Preservation::Stopped { diagnostic, .. }
                         | Preservation::Interrupted { diagnostic, .. }
                         | Preservation::RefusedControl { diagnostic, .. }
+                        | Preservation::RefusedRestart { diagnostic, .. }
                         | Preservation::RestartUncertain { diagnostic, .. }
                             if index == 1 =>
                         {
