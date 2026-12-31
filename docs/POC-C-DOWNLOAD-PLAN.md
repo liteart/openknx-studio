@@ -2922,3 +2922,23 @@ The shared policy retains the legacy next host and accepts the exact
 versioned path. Each observation still requires a conclusive no-match.
 Use the existing signed host pair, retired store and separate owner
 approval for each action. Never infer permission from a prior refusal.
+
+### Preserve the refused Device Control review
+
+[Task-229](../tasks/Task-229.md) handles only the expired second
+handoff refusal at index zero. Use a separate fixed command
+`task229-preserve-refused-control` and flag
+`--preserve-refused-control-review`. Match the measured four-file
+digest, closed diagnostic, spent assertion and full two-record journal.
+Require the same credential state and exact stop classification as
+[the first refusal](#preserve-the-stopped-physical-review).
+
+Hash the metadata lines under `openknx-studio.refused-control.v1`
+followed by LF. Keep the interrupted review ordering and insert
+`replacement-interrupted` immediately after `replacement-stopped`.
+All four previous archive identities must remain intact. Preserve
+the eight entries exclusively at `replacement-refused-control`
+with the existing lock, closed endpoint checks and durable publish.
+A collision or partial result requires reconciliation. Never reissue
+an earlier command against this selection. The offline proof cannot
+install a helper, move this review or authorize another operation.

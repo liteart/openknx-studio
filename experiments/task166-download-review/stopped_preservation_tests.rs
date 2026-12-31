@@ -2,19 +2,20 @@
 // Temporary operator and store only. No live assertion is used.
 use expired_pair::stopped;
 impl ExpiredPairFixture {
-    fn stopped_metadata(&self, interrupted: bool) -> String {
+    fn stopped_metadata(&self, incident: stopped::Incident) -> String {
         use std::{fs, os::unix::fs::MetadataExt};
         let sha = knx_selected_product_parser::sha256;
-        let mut lines = String::from(if interrupted {
-            "openknx-studio.interrupted.v1\n"
-        } else {
-            "openknx-studio.stopped.v1\n"
+        let mut lines = String::from(match incident {
+            stopped::Incident::Refused => "openknx-studio.stopped.v1\n",
+            stopped::Incident::Interrupted => "openknx-studio.interrupted.v1\n",
+            stopped::Incident::RefusedControl => "openknx-studio.refused-control.v1\n",
         });
         for name in [
             ".",
             "replacement-failed",
             "replacement-checked",
             "replacement-stopped",
+            "replacement-interrupted",
             "replacement-execution",
             "replacement-diagnostic.sock",
             "replacement.sock",
@@ -23,7 +24,10 @@ impl ExpiredPairFixture {
             "replacement-selection.json",
             "replacement-host.json",
         ] {
-            if name == "replacement-stopped" && !interrupted {
+            if (name == "replacement-stopped" && incident == stopped::Incident::Refused)
+                || (name == "replacement-interrupted"
+                    && incident != stopped::Incident::RefusedControl)
+            {
                 continue;
             }
             let m = fs::symlink_metadata(if name == "." {
@@ -49,6 +53,21 @@ impl ExpiredPairFixture {
     }
 
     fn stopped_trial(&self, change: &str, interrupted: bool) -> Result<(), PlacementError> {
+        self.incident_trial(
+            change,
+            if interrupted {
+                stopped::Incident::Interrupted
+            } else {
+                stopped::Incident::Refused
+            },
+        )
+    }
+
+    fn incident_trial(
+        &self,
+        change: &str,
+        incident: stopped::Incident,
+    ) -> Result<(), PlacementError> {
         use nix::unistd::{fchown, getegid, geteuid};
         use serde_json::{Value, json};
         use std::{
@@ -60,8 +79,14 @@ impl ExpiredPairFixture {
         fs::create_dir(&earlier).unwrap();
         fs::set_permissions(&earlier, fs::Permissions::from_mode(0o700)).unwrap();
         fchown(fs::File::open(&earlier).unwrap(), None, Some(getegid())).unwrap();
-        if interrupted {
+        if incident != stopped::Incident::Refused {
             let old = self.path("replacement-stopped");
+            fs::create_dir(&old).unwrap();
+            fs::set_permissions(&old, fs::Permissions::from_mode(0o700)).unwrap();
+            fchown(fs::File::open(old).unwrap(), None, Some(getegid())).unwrap();
+        }
+        if incident == stopped::Incident::RefusedControl {
+            let old = self.path("replacement-interrupted");
             fs::create_dir(&old).unwrap();
             fs::set_permissions(&old, fs::Permissions::from_mode(0o700)).unwrap();
             fchown(fs::File::open(old).unwrap(), None, Some(getegid())).unwrap();
@@ -113,7 +138,9 @@ impl ExpiredPairFixture {
         let header = json!({"schema":2,"kind":"device_step_journal.v2","proposal_sha256":self.proposal,"created_at_utc_seconds":now,"expires_at_utc_seconds":self.expires,"physical_success":false});
         let end = json!({"kind":"stopped","index":u8::from(change=="index"),"reason":"download_journal.handoff_refused","observed_at_utc_seconds":now});
         let mut journal = format!("{header}\n{end}\n");
-        if interrupted && change != "refused" {
+        if (incident == stopped::Incident::Interrupted && change != "refused")
+            || change == "interrupted"
+        {
             journal = interrupted_fixture(header, now, change);
         }
         if change == "extra" {
@@ -129,25 +156,32 @@ impl ExpiredPairFixture {
         }
         let ns = self.original.parse::<i64>().unwrap();
         let sha = knx_selected_product_parser::sha256;
-        let mut metadata = self.stopped_metadata(interrupted);
+        let mut metadata = self.stopped_metadata(incident);
         if change == "metadata" {
             metadata.push('0')
         }
+        let mut files = self.files.clone();
+        let mut diagnostic = self.diagnostic.clone();
+        let mut spent_pin = sha(&spent);
+        let mut journal_pin = sha(journal.as_bytes());
+        match change {
+            "files-pin" => files = "1".repeat(64),
+            "diagnostic-pin" => diagnostic = "1".repeat(64),
+            "spent-pin" => spent_pin = "1".repeat(64),
+            "journal-pin" => journal_pin = "1".repeat(64),
+            _ => {}
+        }
         let request = stopped::Request {
-            incident: if interrupted {
-                stopped::Incident::Interrupted
-            } else {
-                stopped::Incident::Refused
-            },
+            incident,
             parent: store,
             directory: &self.store,
             operator: &self.source,
-            files: &self.files,
+            files: &files,
             original: (ns / 1_000_000_000, ns % 1_000_000_000),
             metadata: &metadata,
-            diagnostic: &self.diagnostic,
-            spent: &sha(&spent),
-            journal: &sha(journal.as_bytes()),
+            diagnostic: &diagnostic,
+            spent: &spent_pin,
+            journal: &journal_pin,
         };
         request.preserve(
             || Ok(self.expires - u64::from(change == "active")),
@@ -251,5 +285,80 @@ fn interrupted_review_rejects_other_journals_and_changed_credentials() {
                 .exists()
         );
         assert!(!sample.path("replacement-interrupted").try_exists().unwrap());
+    }
+}
+
+#[test]
+fn refused_control_review_preserves_only_the_second_refusal_profile() {
+    let sample = ExpiredPairFixture::for_preservation();
+    sample
+        .incident_trial("none", stopped::Incident::RefusedControl)
+        .unwrap();
+    for name in [
+        "replacement-assertion.json",
+        "download-steps.jsonl",
+        "replacement.sock",
+        "replacement-diagnostic.sock",
+    ] {
+        assert!(
+            sample
+                .path("replacement-refused-control")
+                .join(name)
+                .exists(),
+            "{name}"
+        );
+    }
+    for name in [
+        "replacement-failed",
+        "replacement-checked",
+        "replacement-stopped",
+        "replacement-interrupted",
+    ] {
+        assert!(sample.path(name).is_dir(), "{name}");
+    }
+    sample.check_retained();
+}
+
+#[test]
+fn refused_control_review_rejects_substitution_and_other_incidents() {
+    for change in [
+        "counter",
+        "index",
+        "extra",
+        "interrupted",
+        "metadata",
+        "active",
+        "busy",
+        "files-pin",
+        "diagnostic-pin",
+        "spent-pin",
+        "journal-pin",
+    ] {
+        let sample = ExpiredPairFixture::for_preservation();
+        assert!(
+            sample
+                .incident_trial(change, stopped::Incident::RefusedControl)
+                .is_err(),
+            "{change}"
+        );
+        sample.check_retained();
+        assert!(
+            sample
+                .path("replacement-execution")
+                .join("download-steps.jsonl")
+                .exists()
+        );
+        assert!(
+            !sample
+                .path("replacement-refused-control")
+                .try_exists()
+                .unwrap()
+        );
+        assert!(
+            !sample
+                .path("replacement-execution.staging")
+                .try_exists()
+                .unwrap()
+        );
     }
 }

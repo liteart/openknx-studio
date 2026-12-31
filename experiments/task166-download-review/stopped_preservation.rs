@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Two disjoint, pinned expired reviews. No grant loader.
+//! Disjoint, pinned expired reviews. No grant loader.
 #![forbid(unsafe_code)]
 use super::super::super::{PRIOR, history, host_binding, identity, snapshot};
 use super::super::failed_store::{Attempt, Original};
@@ -19,10 +19,13 @@ use std::{
 
 #[path = "interrupted.rs"]
 mod interrupted;
+#[path = "refused_control.rs"]
+mod refused_control;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Incident {
     Refused,
     Interrupted,
+    RefusedControl,
 }
 const BAD: Failure = Failure::Source;
 const FILES: &str = "96b634f35b45cea8a8f31fcbb812a192690b7e445c6395b6a9819b0928dcc9ff";
@@ -51,14 +54,18 @@ fn observe_names(
     let mut text = String::from(match incident {
         Incident::Refused => "openknx-studio.stopped.v1\n",
         Incident::Interrupted => "openknx-studio.interrupted.v1\n",
+        Incident::RefusedControl => "openknx-studio.refused-control.v1\n",
     });
     let mut result = Vec::new();
     let mut entries: Vec<_> = NAMES
         .into_iter()
         .zip([0, 1, 1, 2, 3, 3, 4, 5, 6, 7])
         .collect();
-    if incident == Incident::Interrupted {
+    if incident != Incident::Refused {
         entries.insert(3, ("replacement-stopped", 1));
+    }
+    if incident == Incident::RefusedControl {
+        entries.insert(4, ("replacement-interrupted", 1));
     }
     for (name, kind) in entries {
         let path = if name == "." {
@@ -136,7 +143,7 @@ fn validate_records(
     }
     match incident {
         Incident::Interrupted => interrupted::classify(journal, proposal, created, until),
-        Incident::Refused => {
+        Incident::Refused | Incident::RefusedControl => {
             let tail = journal[header_end + 1..].strip_suffix(b"\n").ok_or(BAD)?;
             if tail.contains(&b'\n') {
                 return Err(BAD);
@@ -180,10 +187,10 @@ impl Request<'_> {
         let uid = identity::operator(&previous).map_err(|_| BAD)?;
         let initial = clock()?;
         let names = observe_names(self.directory, initial, self.metadata, self.incident)?;
-        let execution = if self.incident == Incident::Interrupted {
-            4
-        } else {
-            3
+        let execution = match self.incident {
+            Incident::Refused => 3,
+            Incident::Interrupted => 4,
+            Incident::RefusedControl => 5,
         };
         let review =
             source::Set::load(self.operator, uid, self.original.0 as u64, Some(self.files))
@@ -279,6 +286,14 @@ impl Request<'_> {
                 recheck,
                 confirm,
             ),
+            Incident::RefusedControl => attempt.preserve_refused_control(
+                [names[1], names[2], names[3], names[4]],
+                diagnostic,
+                records,
+                initial_check,
+                recheck,
+                confirm,
+            ),
             Incident::Interrupted => attempt.preserve_interrupted(
                 [names[1], names[2], names[3]],
                 diagnostic,
@@ -296,8 +311,19 @@ pub fn run(arguments: Vec<OsString>) -> Result<(), Failure> {
 pub fn run_interrupted(arguments: Vec<OsString>) -> Result<(), Failure> {
     run_pinned(arguments, Incident::Interrupted)
 }
+pub fn run_refused_control(arguments: Vec<OsString>) -> Result<(), Failure> {
+    run_pinned(arguments, Incident::RefusedControl)
+}
 fn run_pinned(arguments: Vec<OsString>, incident: Incident) -> Result<(), Failure> {
     let (flag, inputs, meta, receipt, journal_pin, diagnostic) = match incident {
+        Incident::RefusedControl => (
+            "--preserve-refused-control-review",
+            refused_control::FILES,
+            refused_control::METADATA,
+            refused_control::SPENT,
+            refused_control::JOURNAL,
+            refused_control::DIAGNOSTIC,
+        ),
         Incident::Refused => (
             "--preserve-stopped-review",
             FILES,
@@ -336,6 +362,7 @@ fn run_pinned(arguments: Vec<OsString>, incident: Incident) -> Result<(), Failur
         let tool = || match incident {
             Incident::Refused => Tool::StoppedPreservation,
             Incident::Interrupted => Tool::InterruptedPreservation,
+            Incident::RefusedControl => Tool::RefusedControlPreservation,
         };
         let (parent, id) = installed(tool(), image, code)?;
         let operator = operator_directory()?;

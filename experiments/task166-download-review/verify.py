@@ -152,7 +152,7 @@ def stage_expired_pair(broker, journal):
 
 
 def stage_stopped(broker, journal):
-    for name in ("stopped_preservation.rs", "stopped_preservation_tests.rs", "interrupted.rs"):
+    for name in ("stopped_preservation.rs", "stopped_preservation_tests.rs", "interrupted.rs", "refused_control.rs"):
         copy_review_source(name, journal / name)
     with (journal / "expired_pair.rs").open("a") as source:
         source.write('\n#[path = "stopped_preservation.rs"] pub(crate) mod stopped;\n')
@@ -161,6 +161,8 @@ def stage_stopped(broker, journal):
                      "stopped::run as run_stopped_preservation;\n")
         source.write("pub use replacement::successor::preparation::placement::archive::expired_pair::"
                      "stopped::run_interrupted as run_interrupted_preservation;\n")
+        source.write("pub use replacement::successor::preparation::placement::archive::expired_pair::"
+                     "stopped::run_refused_control as run_refused_control_preservation;\n")
     with (journal.parent / "tests.rs").open("a") as source:
         source.write('include!("replacement/stopped_preservation_tests.rs");\n')
     copy_review_source("stopped_preservation_main.rs", broker / "src/stopped_preservation_main.rs")
@@ -170,6 +172,10 @@ def stage_stopped(broker, journal):
         manifest.write('\n[[bin]]\nname = "task221-preserve-interrupted"\n'
                        'path = "src/interrupted_main.rs"\n')
     copy_review_source("interrupted_main.rs", broker / "src/interrupted_main.rs")
+    copy_review_source("refused_control_main.rs", broker / "src/refused_control_main.rs")
+    with (broker / "Cargo.toml").open("a") as manifest:
+        manifest.write('\n[[bin]]\nname = "task229-preserve-refused-control"\n'
+                       'path = "src/refused_control_main.rs"\n')
 
 
 
@@ -276,6 +282,48 @@ def check_expired_pair_command(base, broker):
                 result.stderr != f"{message} ({reason})\n".encode()):
             raise ValueError("Unexpected interrupted archive command result")
     print(f"INTERRUPTED_ARCHIVE refusals={len(cases)}", flush=True)
+
+
+    command = target / "debug/task229-preserve-refused-control"
+    refused_control = ["--preserve-refused-control-review",
+                      "3ab2eb0122f93cb50567f8302ae6296b2547c0579e61611edfa449a6868a9b13", original,
+                      "3b3aa20ff66968f3cc6671364bf0c252e75a21472f4c4187c7c8ab541ea5a721",
+                      "3" * 64, "4" * 40]
+    cases = [([], "Arguments"), (stopped, "Arguments"), (interrupted, "Arguments"),
+             (preserve, "Arguments"), (refused_control[:-1], "Arguments"),
+             (refused_control + ["extra"], "Arguments"), (refused_control, "RootRequired")]
+    for index, invalid in enumerate((
+            ("--serve-reviewed-replacement", "--approve", "--preserve-stopped-review", "--preserve-interrupted-review"),
+            (files, stopped[1], interrupted[1], "1" * 64, refused_control[1].upper()),
+            (original[:-1], "+" + original, "0" * 19),
+            (recorded, stopped[3], interrupted[3], "1" * 64, refused_control[3].upper()),
+            (refused_control[1], refused_control[3],
+             "409ca9a7581c72e37c9f53e5831e441477078cf551524bdd21c10ba475678c90",
+             "3fdafd5817c0d8e872daffa3efd6a8e0e6ce0a6cb4da24c9bc0a6959fe8ba10b",
+             "c2e3a58b7692887c47f59e8b2bc54df9b40e5c3f23b3fb050b3d99043dce27b8", "A" * 64, "0" * 64),
+            ("A" * 40, "0" * 40, "1" * 39))):
+        for bad in invalid:
+            args = refused_control.copy()
+            args[index] = bad
+            cases.append((args, "Arguments"))
+    for args, reason in cases:
+        result = subprocess.run([command, *args], cwd=empty, stdin=subprocess.DEVNULL,
+                                capture_output=True, timeout=15)
+        message = "refused_control_archive.refused: The refused Device Control review could not be preserved."
+        if (result.returncode != 1 or result.stdout or any(empty.iterdir()) or
+                result.stderr != f"{message} ({reason})\n".encode()):
+            raise ValueError("Unexpected refused Device Control archive command result")
+    print(f"REFUSED_CONTROL_ARCHIVE refusals={len(cases)}", flush=True)
+    # A new incident must never widen one of the already-installed profiles.
+    for name, message in (
+            ("task218-preserve-stopped", "stopped_archive.refused: The stopped review could not be preserved."),
+            ("task221-preserve-interrupted", "interrupted_archive.refused: The interrupted review could not be preserved."),
+            ("task214-preserve-expired-pair", "checked_archive.refused: The expired review could not be preserved.")):
+        result = subprocess.run([target / "debug" / name, *refused_control], cwd=empty,
+                                stdin=subprocess.DEVNULL, capture_output=True, timeout=15)
+        if (result.returncode != 1 or result.stdout or any(empty.iterdir()) or
+                result.stderr != f"{message} (Arguments)\n".encode()):
+            raise ValueError("An earlier archive command accepted the new profile")
 
 
 def check_placement_command(base, broker):
@@ -586,7 +634,8 @@ def run(connected=False, *, terminal_only=False, device_only=False, after_reader
             clients.extend(["--bin", "task198-place-review", "--bin", "task199-preserve-diagnostic",
                             "--bin", "task209-check-failed-diagnostic", "--bin", "task210-preserve-failed-diagnostic",
                             "--bin", "task213-check-expired-pair", "--bin", "task214-preserve-expired-pair",
-                            "--bin", "task218-preserve-stopped", "--bin", "task221-preserve-interrupted"])
+                            "--bin", "task218-preserve-stopped", "--bin", "task221-preserve-interrupted",
+                            "--bin", "task229-preserve-refused-control"])
         cargo("build", "--locked", "--offline", "--lib", *clients)
         cargo("clippy", "--locked", "--offline", "--lib", "--tests", *clients, "--", "-D", "warnings")
         if not connected:
@@ -594,7 +643,7 @@ def run(connected=False, *, terminal_only=False, device_only=False, after_reader
             check_expired_pair_command(base, broker)
             if checked_archive_only:
                 cargo("test", "--locked", "--offline", "--lib", "--", "--show-output",
-                      "root_passkey::tests::checked_preservation_", "root_passkey::tests::stopped_review_", "root_passkey::tests::interrupted_review_",
+                      "root_passkey::tests::checked_preservation_", "root_passkey::tests::stopped_review_", "root_passkey::tests::interrupted_review_", "root_passkey::tests::refused_control_review_",
                       "root_passkey::replacement::successor::preparation::placement::archive::failed_store::")
                 return
             if expired_pair_only:
@@ -660,14 +709,15 @@ def run(connected=False, *, terminal_only=False, device_only=False, after_reader
             # additional archive fixtures away from the original group.
             checked_store = "root_passkey::replacement::successor::preparation::placement::archive::failed_store::tests::checked_store_"
             interrupted_review = "root_passkey::tests::interrupted_review_"
+            refused_control_review = "root_passkey::tests::refused_control_review_"
             checked_review = "root_passkey::tests::checked_preservation_"
             cargo("test", "--locked", "--offline", "--lib", "--", "--show-output",
                   "--skip", "root_passkey::tests::expired_pair_",
-                  "--skip", interrupted_review, "--skip", checked_review, "--skip", checked_store, *full_filters)
+                  "--skip", interrupted_review, "--skip", refused_control_review, "--skip", checked_review, "--skip", checked_store, *full_filters)
             cargo("test", "--locked", "--offline", "--lib", "--", "--show-output",
                   "root_passkey::tests::expired_pair_")
             cargo("test", "--locked", "--offline", "--lib", "--", "--show-output",
-                  checked_review, checked_store, interrupted_review)
+                  checked_review, checked_store, interrupted_review, refused_control_review)
         cargo("test", "--locked", "--offline", "--lib", "operator_browser::review_browser::", "--", "--show-output")
         if connected:
             cargo("test", "--locked", "--offline", "--lib", verify_connected.INPUT_TESTS)
