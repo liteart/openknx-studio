@@ -125,33 +125,23 @@ Requires actual hardware, exact product input, protocol evidence and explicit wr
 
 See [RISKS-AND-INPUTS.md](../docs/RISKS-AND-INPUTS.md). Do not guess missing application IDs, protocol layouts, device properties, credentials, SDK rights or hardware outcomes.
 
-### Current decision · 2026-12-30
+### Current decision · 2026-12-31
 
-TEST-003 passed in simulation. The [first live device review](#first-live-device-review--2026-12-30)
-ended before dispatch. TEST-001 remains incomplete and TEST-002
-was NOT RUN. The earlier [continuous hardware read](#continuous-before-on-hardware--2026-12-29)
-took 12.533 seconds. The selected device has no verified deployment.
+**Blocked after a partial hardware download.** TEST-001 failed at
+zero-based step 15 after three accepted unload operations. TEST-002
+has no successful download to verify. TEST-003 passed in simulation.
+See the [interruption record](#interrupted-hardware-download--2026-12-31).
+Keep the protected journal, spent assertion and both socket records.
+The Task-218 helper is specific to the earlier pre-dispatch refusal.
+Never use it for this attempt. Do not resume, replay, or overwrite it.
 
-1. Keep the [first failed attempt](#recovery-and-corrected-connection--2026-12-30)
-   and the [second expired set](#expired-checked-selection-preserved--2026-12-30).
-   The newer selection used the [extended review window](Task-216.md).
-   Its assertion is spent. Retain both sockets and all protected records.
-   Existing diagnostic archive commands require empty execution state
-   and cannot retire this attempt.
-2. Resolve preservation of the stopped review before preparing a new
-   selection. Require a new recovery check, clean profile, direct route,
-   fresh locked identity and image comparison, exact operator review
-   and personal passkey. The [free access request](#unconfigured-project-access-and-review-time--2026-12-30)
-   still needs a device response. No retry is authorized by this record.
-3. After an authorized download and confirmed writer retirement,
-   use the [qualified reader](#offline-qualification-of-the-after-reader-and-observer--2026-12-30)
-   for [independent image readback](../docs/POC-C-DOWNLOAD-PLAN.md#independent-image-readback).
-   Check the selected switch against its released readback using the
-   [updated observer](#choosing-the-observer-for-a-released-readback--2026-12-30).
-   Verify the current command and feedback sources, record both
-   physical transitions with the [passive observer](Task-179.md)
-   and document recovery and final device state separately.
-   Any uncertain result requires a stop and independent reconciliation.
+Resolve the Device Control mismatch against independent evidence before
+qualifying any new plan. A fresh starting image, recovery check, locked
+identity and separate human approval are required. After a successful
+download and confirmed writer retirement, require [independent image
+readback](../docs/POC-C-DOWNLOAD-PLAN.md#independent-image-readback),
+current route evidence and both physical transitions with the
+[passive observer](Task-179.md). ETS recovery cannot satisfy these tests.
 
 ## Completion Record
 
@@ -2138,3 +2128,98 @@ was `cc6e4af467a63627448f197a6d03c68ba3eab70f49b74eeb047610e6f425fb80`
 and for the command
 `c54bef8955396e620ae87658e5ddc1dec12f6f7e66de1f918790cc59e1a41049`.
 No new device session ran.
+
+### Interrupted hardware download · 2026-12-31
+
+On macOS arm64 at editor checkout
+`dc77f4ccd07ef6a6c61ce4e84459929a4f5ca805`, the owner installed the
+[Task-219 package](Task-219.md) and separately confirmed preservation
+of the previous refusal. The installed file and signature matched the
+reviewed package. The helper returned exit zero, archived, stopped before
+dispatch and no authorization. The private archive record SHA-256 is
+`17513a3f92fbcc5c93eec3228d713e37bafc748f50e8e48960dd865d18bd26da`.
+
+The owner separately approved new placement, local connection, diagnostic
+preservation and a single physical attempt with current ETS recovery
+available. Both local processes exited zero. Their receipts agreed and
+the diagnostic socket was archived. The new Safari profile had an empty
+extension list. The reviewed Task-216 host and operator from the
+[previous update](Task-217.md) used the selected Task-026 product and
+[Task-165 fork](Task-165.md). The live session ran from 06:42:10 to
+06:43:06 UTC. Both processes exited 1. The empty operator journal is
+inconclusive. No restart or retry was issued by the operator.
+
+Two separately approved local inspections of the protected journal
+agreed on SHA-256
+`d23c7484db88c7d5bfefbd7cf2fb25b5ad895a7e407d03d63d495f73aacf9988`.
+The narrow two-record test returned INCONCLUSIVE. The bounded status
+reader confirmed 36 records and matching proposal references at both
+ends. Steps 0–14 matched, including the free-level request at index 3
+and the separate starting image confirmation before step 10. Objects
+1–3 accepted unload, then object 1 accepted start and allocation.
+The Device Control read at step 15 did not match the required zero.
+The journal records `download_journal.invalid_outcome`, quarantine,
+first session device and gateway closure, and no physical success.
+There was no attempted step 16, memory block write or restart.
+
+At 06:45:44–06:45:50 UTC the separately approved read-only recovery
+check matched the serial and application. PID 5 returned 02, 00, 00
+for objects 1–3 respectively. PID 14 returned 01. This later sample
+does not establish the exact byte at step 15. All six reads confirmed
+local device and remote gateway cleanup. The operator was asked to
+restore only the original application and links in ETS.
+
+Private evidence is under `live-review218-027`. The SHA-256 of
+`interrupted.sha256` is
+`a819c66deba8452045d689cddd9ae5548d86ed5e91b3d22d6280d41ce771d779`.
+Offline checks used `python3 -IB collect.py --offline` before launch,
+`/usr/bin/python3 -IB verify_stop.py --test`,
+`/usr/bin/python3 -IB status.py --test` and
+`python3 -IB recovery_read.py --offline`. The operator confirmed
+`live.command`, `inspect-stop.command` and `inspect-status.command`.
+The private collector ran with `--once` and the reviewed proposal pin.
+The independent read used `python3 -IB recovery_read.py --before-restore`.
+These are historical invocations only. Do not rerun them.
+
+### Independent recovery check · 2026-12-31
+
+The owner reported successful manual ETS restoration and approved a
+separate repeat of the six reads. From 06:47:36 to 06:47:42 UTC,
+`python3 -IB after_restore.py --after-restore` matched the original
+serial, mask, object types and application. All three load states
+returned 01 (loaded) and PID 14 returned 00. Each identity and property
+line matched the earlier `read-short` sample. All six device and gateway
+closures were confirmed. The private manifest `restored.sha256` has
+SHA-256 `73bcd704228daf587dc8c93e608ec9eda8c4a660a574b770ccee506dd36e756f`.
+The owner confirmed that the original light and blind controls worked.
+Temperature reporting was not checked. The checks cannot establish
+byte-for-byte recovery or successful
+deployment of the test configuration.
+
+### Device Control evidence · 2026-12-31
+
+The archived KNX Resources v01.10.01 §4.2.14, Table 11 and §4.2.14.5
+define bit 0 as the stopped user program indication. Bit 2 controls
+Verify Mode. Management Procedures v02.01.02 §3.16.3, pp. 101–102
+describes reading Device Control and setting bit 2 in the returned
+data on the connected path. Compare the [Task-158 evidence](Task-158.md)
+with the fixed zero read and 04 write in
+[the compiler](../poc/product-download/src/glass_lite_plan.rs).
+The private Task-023 text extracts have SHA-256
+`d4edb0c46242843cd0e4e39d1767f0d420b86a34bc3b2a00d22e07c06a81ea1a`
+and `9f7c205ad2e598aa0a2a0f3d3f06ec627353d784eb266500a6eae3e14b05715e`
+respectively. A stopped program after unload is consistent with the
+later observation. Neither this observation nor the standard alone
+proves acceptance of a different control write by this device.
+Do not weaken the loaded starting-state checks or substitute a new
+write under the former proposal.
+
+A separately authorized comparison used `/usr/bin/python3 -IB step15.py
+--test` (positive and five negative controls), followed by one
+operator-confirmed `step15.command`. The verifier checked the journal
+length and SHA-256, then checked just the outcome at index 15 against
+the later independent measurement. It reported a one-byte property
+and an exact match to 01. Result SHA-256
+`5f036ecff87715e97b2330dc238de0873d8dfe9ac5c8caac94c462d07301459e`.
+The assumption of zero after allocation is therefore disproven on this
+target. There was no attempt to write PID 14 in this run.
