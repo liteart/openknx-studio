@@ -2911,3 +2911,22 @@ No change to the installed input reader, firmware or device was made.
 
 On macOS arm64, `python3 -B experiments/task166-download-review/verify_connected.py --terminal-only`
 passed nine tests with synthetic inputs and no product fixture or peers.
+
+### Refused restart host review archived · 2026-12-31
+
+The owner installed the [Task-238](Task-238.md) local package. Its
+receipt, image hash, signature, ownership, permissions and argument
+refusal passed on macOS arm64. After expiry the five pins, original
+socket time, seven archive identities and execution directory still
+matched. The owner separately authorized and authenticated the one
+[Task-237](Task-237.md) archival. Exit zero, empty stderr and the
+expected receipt were confirmed. The prior execution directory is now
+`replacement-refused-restart`, all seven earlier archive stamps are
+unchanged and the original active names are absent.
+
+Private `refused-restart-preservation-027` contains the checks and
+receipts. The verification commands were `python3 -IB verify.py before`
+and `python3 -IB verify.py after` with the private script path qualified.
+The executed command file digest is
+`5dd7af330d24ee9448c7024f7484004de028bdf0ee00780f413ff2520cb39e6f`.
+Do not replay the action. This retired the local review only.
