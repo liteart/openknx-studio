@@ -2519,3 +2519,24 @@ passed, SHA-256 `9905adcc885a68d626f21f448387920ff3e1d50516117321bdb6e8e56444eb6
 The original reader command used `measure_control2.py --one-continuous-read`
 with the one-use input digest retained in the attempt record. It is
 spent. A new approved execution must still check its own starting state.
+
+## Combined validation and diagnostic · 2026-12-31
+
+PASS for the [two-prompt procedure](Task-228.md). Following owner
+approval the private preparer checked the second Before measurement,
+a new operation ID, all six files and all 54 steps. The selection
+expires at 14:32:45 UTC. The first administrator prompt covered only
+publication. Its output matched the expected receipt byte for byte.
+The installed foreground host performed protected qualification
+during the second prompt's connection test. There was no standalone
+privileged inspection.
+
+Both diagnostic programs exited zero with empty stderr. Their receipts
+were identical, SHA-256
+`dfb60a219ee74835f2eb0c0379fcdf6d663bc7b78e57471f8607d82b89165421`.
+The unprivileged `--check-diagnostic` and separate reconstruction
+agreed on the closed endpoint, correlation and proposal. Private
+evidence is in `diagnostic-control220b-027` and `closed-control220b-027`.
+The latter directory records the original endpoint change time.
+No browser ceremony, device access or live approval occurred during
+this diagnostic. The diagnostic does not count towards AC-001.
