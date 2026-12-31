@@ -2631,3 +2631,20 @@ records have SHA-256
 The ordinary account's `--check-diagnostic` and independent reconstruction
 agreed. Retain `diagnostic-control220c-027` and `closed-control220c-027`
 privately. No browser, device access or write approval was involved.
+
+### Diagnostic endpoint preserved · 2026-12-31
+
+The owner separately approved the one-time diagnostic rename. The
+installed Task-220-compatible archive helper exited zero with empty
+stderr. The receipt matched the inspection with only the archived
+flag changed. SHA-256
+`bbd3cc5cc97a5b28098a573751ceb89f082d02a1194258926284e97f0d6f7c75`.
+The original socket name was absent and the archived socket retained
+the same device, inode, owner, group and mode. Evidence remains in
+`closed-control220c-027`.
+
+In `live-control220c-027`, `python3 -IB collect.py --offline` verified
+the exact files, proposal, archive receipt, empty journal destination
+and two independently pinned images. The Task-227 client passed its
+separate cross-inventory rejection checks. No live authorization or
+device operation resulted from these checks.
