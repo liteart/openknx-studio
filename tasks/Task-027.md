@@ -2722,3 +2722,25 @@ run `python3 -IB check_stored_incident.py`. The minimized capture SHA-256
 is `ef1bbd2609f3231c03450c5db9dcd9ba1388961dec5f6c5f18e55950cbe70efe`.
 The checker SHA-256 is
 `10e363e8a594e38e084a863e3fb0ef5e015c43332a087c11ba4202792594d36e`.
+
+## Recovery after restart uncertainty · 2026-12-31
+
+The owner reported a successful manual ETS restore and separately
+authorized one read-only comparison. On macOS 27.2.1 arm64 at editor
+`4f4fe16` with the previously pinned Task-165 readers, 16:34:43–16:35:14 UTC,
+the serial and application matched, all three states were Loaded and
+Device Control was clear. All 13 sections matched the original ETS
+sample across 868 address/value pairs. Exactly 50 bytes differed from
+the test plan. All 19 sessions reported both closures and empty stderr.
+The owner confirmed normal light and blind operation. Temperature
+reporting was unverified. No additional restart or download was attempted.
+
+In the private incident directory the single authorized command was
+`python3 -IB restore_sample.py --one-restored-sample` after the
+`--offline` check. Never replay it. Reproduce the offline comparison
+with `shasum -a 256 -c restored.sha256` and
+`python3 -IB compare_restored.py`. The manifest SHA-256 is
+`496294efeb085e9a69539045c6fedbeb1d590e85e9a092ddac4965272fa17a51`.
+Recovery PASS within this scope. The earlier download remains quarantined
+and AC-001 remains open. ETS recovery is separate from the independent
+download experiment.
