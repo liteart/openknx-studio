@@ -2697,3 +2697,28 @@ respective `--offline` checks. Do not repeat them. Recheck offline with
 `b4a56f652c0902904270e9cc2b5a14ed78bbef07b6f988d86c89261c5a2d2d89`.
 The comparison script SHA-256 is
 `445658de6a77c0080b4935d4cdec49b50eb9a72bc412f0c8f6b6d10c4015b2bd`.
+
+## Separate physical observation after restart uncertainty · 2026-12-31
+
+The operator reported Off → On → Off for button one. A delayed update
+of the stored Home Assistant history changed the initially empty query.
+For 16:21:21–16:33:53 UTC the two selected groups contained a read and
+an On response, then five commands from the intended source at
+16:33:04–16:33:12 UTC. They alternated On, Off, On, Off, On. The last
+four commands each had a matching feedback write from the selected
+reporter. No separate feedback write followed the first On before Off.
+The final reported state was On. The number of physical presses cannot
+be inferred from the packet count.
+
+The reported transitions occur within that sequence. Preserve all nine
+writes without selecting a four-event subset. The stored history supports
+the observed switching function. The source indications are unauthenticated.
+This is outside the Task-174 receiver procedure and does not establish
+a completed restart, independent After or AC-001.
+
+The combined ascending query matched separate descending queries for
+each destination without pagination. In the private incident directory
+run `python3 -IB check_stored_incident.py`. The minimized capture SHA-256
+is `ef1bbd2609f3231c03450c5db9dcd9ba1388961dec5f6c5f18e55950cbe70efe`.
+The checker SHA-256 is
+`10e363e8a594e38e084a863e3fb0ef5e015c43332a087c11ba4202792594d36e`.
