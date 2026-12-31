@@ -2648,3 +2648,52 @@ the exact files, proposal, archive receipt, empty journal destination
 and two independently pinned images. The Task-227 client passed its
 separate cross-inventory rejection checks. No live authorization or
 device operation resulted from these checks.
+
+### Physical review stopped at restart · 2026-12-31
+
+**INCONCLUSIVE, quarantined.** The owner reviewed the local preview,
+confirmed ETS recovery and approved one operation. A fresh Safari
+profile was created with an empty extension list and left on its start
+page for first use. The foreground run used the reviewed Control host
+and Task-227 client. Both processes exited 1. The operator journal was
+empty and the client reported an inconclusive capture. Do not retry.
+
+A separately authorized, read-only projection of the protected journal
+verified the proposal binding at both ends. SHA-256
+`a979658dd7c8663a8c05ec0b0a36b9ec254899f1a539c2551fb2e0fd598941d5`
+covered 15,304 bytes and 106 complete records. From 16:20:47 UTC the
+journal paired attempts and matching outcomes for indices 0 through 49,
+including Device Control, 20 memory outcomes and the final object load.
+The Before comparison was recorded between steps 9 and 10. The combined
+restart, disconnect and retirement attempt (50 through 52) at 16:21:11
+returned unknown at 16:21:20. The stop reason was
+`download_journal.invalid_outcome`. The terminal result was
+`download_link.restart` with quarantine and no physical success.
+Step 53 did not run. The writer reported device and gateway closure.
+The separate postcondition session was never started. The adapter
+collapses several possible restart errors into that result. Timing
+alone cannot identify
+which acknowledgement or retirement condition failed.
+
+### Independent incident observations · 2026-12-31
+
+After both processes ended, the owner approved six read-only checks
+before ETS recovery. From 16:23:10 to 16:23:16 UTC the serial, mask
+and application matched. All three object states were Loaded and PID 14
+was clear. A second, separately approved diagnostic repeated the serial
+check and read the 13 previously qualified sections. All 20 individual
+diagnostic sessions reported local device and remote gateway closure.
+The sample completed at 16:24:31 UTC. All 868 address/value pairs
+matched the planned memory writes. Exactly 50 bytes differed from the
+original ETS baseline. These sequential observations cannot certify the
+restart, supply missing journal records or release the After reader.
+
+Private evidence is under `live-control220c-027`. The historical commands
+were `python3 -IB recovery_read.py --before-restore` and
+`python3 -IB incident_sample.py --one-incident-sample` after their
+respective `--offline` checks. Do not repeat them. Recheck offline with
+`shasum -a 256 -c observations.sha256` and
+`python3 -IB compare_incident.py`. The manifest SHA-256 is
+`b4a56f652c0902904270e9cc2b5a14ed78bbef07b6f988d86c89261c5a2d2d89`.
+The comparison script SHA-256 is
+`445658de6a77c0080b4935d4cdec49b50eb9a72bc412f0c8f6b6d10c4015b2bd`.
