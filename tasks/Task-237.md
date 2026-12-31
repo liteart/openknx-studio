@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Task ID | Task-237 |
-| Status | In progress |
+| Status | Done |
 | Stage / required gate | PoC / none |
 | Component | knx-editor / temporary operator broker |
 | Requirement references | [R-022, R-023, R-025, R-028, R-030](../docs/REQUIREMENTS.md) |
@@ -59,3 +59,5 @@ tests, the separate archived control and 34 script tests. Installation,
 actual preservation, Windows and hardware were NOT RUN for this task.
 
 The full offline run passed 197 cases in four groups (160, 7, 29 and 1).
+
+Source `3c10cdbe915d762a225a3777e5d146a6ae53daa4`. Offline preservation qualification PASS.
