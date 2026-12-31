@@ -1628,3 +1628,27 @@ python3 -IB capability16/compare.py --caseproof16
 
 Original DCA, SDK getter, independent traffic observation and hardware
 were NOT RUN. AC-001 and AC-002 remain open.
+
+### One retained query in the owned fixture · 2026-12-31
+
+Source `e0a85c1f0077ee4820cb729238a774e4e9699152` prepares 23 cases
+under the owned test define. The [observation contract](../docs/DCA-GROUP-AVAILABILITY.md)
+requires exact binding, target, event order, caller and exception
+identity for an attributed denial. The production host has no call
+site for this test. Independent static review found no blocker.
+
+On macOS 27.2.1, the private `later-compile-a/typecheck.ps1` built
+four in-memory C# 5 targets with pinned references. The following
+checks passed. The route self-test accepted two and rejected 40
+receipt cases. The private comparison rejected ten mutations of a
+synthetic record. The expected WPF receipt occupies 3,951 of 4,096
+bytes including CRLF. The stage manifest SHA-256 is
+`55a79268757f2850acc1cadca2e213ca6627602b41009ab730083347f395b6b3`.
+
+```sh
+pwsh -NoProfile -NonInteractive -File experiments/dca-constructor/Test-OwnedAvailabilityRoute.ps1 -SelfTest
+python3 -IB query17/compare.py --offline-controls
+```
+
+Windows execution of the 23 cases, original availability attribution
+and network observation were NOT RUN at this checkpoint.
