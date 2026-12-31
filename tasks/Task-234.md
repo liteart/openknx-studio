@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Task ID | Task-234 |
-| Status | In progress |
+| Status | Done |
 | Stage / required gate | PoC / none |
 | Component | knx-editor / temporary operator broker |
 | Requirement references | [R-022, R-023, R-025, R-028, R-030](../docs/REQUIREMENTS.md) |
@@ -62,3 +62,5 @@ PASS for 51 selected tests, 28 new CLI refusals, 24 profile tests,
 script tests. All five measured pins and the original diagnostic
 timestamp matched. Independent static review found no blocking issue.
 Installation, actual preservation, Windows and hardware were NOT RUN.
+
+Source `2c678ca49174a61389cf452596948eaa38bcca14`. All 188 cases in the full offline verification passed.
