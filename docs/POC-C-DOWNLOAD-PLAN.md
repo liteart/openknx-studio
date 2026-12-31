@@ -2942,3 +2942,43 @@ with the existing lock, closed endpoint checks and durable publish.
 A collision or partial result requires reconciliation. Never reissue
 an earlier command against this selection. The offline proof cannot
 install a helper, move this review or authorize another operation.
+
+### Preserve the unused review before diagnostic archival
+
+[Task-231](../tasks/Task-231.md) covers a successful local exchange
+whose selection expired while the original socket still occupied
+`replacement.sock`. The original diagnostic command requires a live
+selection. Never adjust its cutoff or replay it after expiry.
+
+Before requesting administrator approval, reconcile the publication,
+both successful exits and the two matching receipts against the original
+file set, inspection and socket change time. Check that the original
+archive command never started. Retain the operator directory unchanged.
+The private observation is SHA-256 over the following LF-terminated
+UTF-8 lines followed by the metadata lines in the Task-213 format.
+
+```text
+openknx-studio.unused-pair.v1
+files_sha256=<file set digest>
+inspection_sha256=<original archived=false receipt digest>
+before_sha256=<closed-pair.v1 record digest>
+```
+
+Use the same eight names in order as Task-213, substituting
+`replacement.sock` for the renamed diagnostic socket. Append
+`replacement-checked`, `replacement-stopped`, `replacement-interrupted`
+and `replacement-refused-control` in that order. Require the original
+socket change time to match exactly. Both receipts must predate expiry.
+Metadata alone cannot establish the execution directory is empty.
+
+The separate installed helper accepts `--preserve-unused-review` followed
+by the file set digest, original socket change time in nanoseconds, recorded
+digest, installed image digest and CDHash. Require separate approval for
+this transition. Under the Task-214 lock and store checks, require all
+five previous archives unchanged, an empty execution directory, the four
+exact protected files and only the original socket. Both the archived
+diagnostic name and `replacement-unused` must be absent. Apply the same
+refusal probes and durable no-replace moves as Task-214, with the original
+socket included in the final `replacement-unused` directory. Keep all
+records after any interruption and stop for reconciliation. This operation
+grants no permission for a new placement or any device access.

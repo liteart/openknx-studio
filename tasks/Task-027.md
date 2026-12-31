@@ -2540,3 +2540,17 @@ evidence is in `diagnostic-control220b-027` and `closed-control220b-027`.
 The latter directory records the original endpoint change time.
 No browser ceremony, device access or live approval occurred during
 this diagnostic. The diagnostic does not count towards AC-001.
+
+### Expiry before the diagnostic rename · 2026-12-31
+
+The archive launcher cutoff passed at 14:27:45 UTC and the selection
+expired at 14:32:45 UTC. The archive command did not start. The ordinary
+account rechecked the original socket identity and change time, matching
+receipts, successful exits, original inspection and all six input files.
+The renamed endpoint was absent. Private evidence is in `unused-231`
+under the approval evidence root. Protected contents remain unverified
+at this point. No live launch or device access occurred.
+
+[Task-231](Task-231.md) covers this distinct state. Do not reuse the
+expired review. A new placement requires confirmed preservation and
+a fresh review.
