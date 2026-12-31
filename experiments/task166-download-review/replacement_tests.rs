@@ -18,6 +18,10 @@ const REPLACEMENT_TARGET: Target = Target {
 };
 
 fn replacement_plan(group: u8) -> Plan {
+    replacement_control_plan(group, false)
+}
+
+fn replacement_control_plan(group: u8, stopped: bool) -> Plan {
     use std::{io::Read, sync::atomic::AtomicBool};
     let mut archive = Vec::new();
     std::fs::File::open(std::env::var_os("KNXPROD_GLASS_LITE_FIXTURE").unwrap())
@@ -25,7 +29,12 @@ fn replacement_plan(group: u8) -> Plan {
         .take(2 * 1024 * 1024 + 1)
         .read_to_end(&mut archive)
         .unwrap();
-    build(
+    let compile = if stopped {
+        knx_selected_product_parser::glass_lite_plan::build_stopped
+    } else {
+        build
+    };
+    compile(
         &archive,
         REPLACEMENT_TARGET,
         3,

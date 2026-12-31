@@ -141,10 +141,20 @@ impl Selections {
                         .map_err(|_| Rejection::Control)?,
                     )
                 }
-                Step::EnableVerifyMode => Request::Verify(
-                    PropertyValueWrite::new(0, 14, 1, 1, 1, vec![4])
-                        .map_err(|_| Rejection::Control)?,
-                ),
+                Step::EnableVerifyMode(mode) => {
+                    // Refuse a mismatched read/write pair before exposing any unload.
+                    if index != 16
+                        || !matches!(&steps[15],
+                        Step::Property { object: 0, pid: 14, expected }
+                            if expected.as_slice() == [mode.before()])
+                    {
+                        return Err(Rejection::Layout);
+                    }
+                    Request::Verify(
+                        PropertyValueWrite::new(0, 14, 1, 1, 1, vec![mode.enabled()])
+                            .map_err(|_| Rejection::Control)?,
+                    )
+                }
                 Step::Memory { address, data } => {
                     if counts[1] != 1 {
                         return Err(Rejection::Layout);

@@ -137,15 +137,16 @@ impl Rows<'_> {
         Ok(row)
     }
 
-    fn step(&mut self, index: usize, step: &Step) -> Check<u64> {
+    fn step(&mut self, index: usize, step: &Step, previous: Option<&Step>) -> Check<u64> {
         let through = if index == 50 { 52 } else { index };
         let intent = self.timed()?;
         let attempted = self.last;
-        equal(
-            &intent,
-            json!({"kind":"attempted","index":index,"through_index":through,
-            "at_utc_seconds":attempted}),
-        )?;
+        let mut expected = json!({"kind":"attempted","index":index,"through_index":through,
+            "at_utc_seconds":attempted});
+        if let Some(Step::EnableVerifyMode(mode)) = previous {
+            expected["control_confirmation"] = blob("property", &[mode.enabled()]);
+        }
+        equal(&intent, expected)?;
         let outcome = self.timed()?;
         let evidence = evidence(step, &outcome["evidence"], self.last - attempted)?;
         equal(
@@ -177,7 +178,7 @@ fn evidence(step: &Step, recorded: &Value, elapsed: u64) -> Check<Value> {
             Event::Unload => "unloaded", Event::Start => "loading", Event::Complete => "loaded",
         }}),
         Step::Allocate { .. } | Step::Task { .. } => json!({"type":"load_state","value":"loading"}),
-        Step::EnableVerifyMode => blob("verify_mode", &[4]),
+        Step::EnableVerifyMode(mode) => blob("verify_mode", &[mode.enabled()]),
         Step::Memory { address, data } => {
             json!({"type":"memory","address":address,"data":blob("bytes", data)})
         }
@@ -252,7 +253,7 @@ pub(crate) fn verify(
                 "at_utc_seconds":rows.last}),
             )?;
         }
-        attempts[index] = rows.step(index, step)?;
+        attempts[index] = rows.step(index, step, steps[..index].last())?;
     }
     let cleanup = rows.timed()?;
     equal(

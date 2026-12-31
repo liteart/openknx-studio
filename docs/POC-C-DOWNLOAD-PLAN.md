@@ -53,7 +53,7 @@ step column are zero-based. Segment addresses below are hexadecimal.
 |---|---|
 | 00–09 | Connect, descriptor 0, PID56, single synthetic authorization, PIDs 11 and 12, PID78 twice, object 3 type and version. Require the complete route bound and exact identity. |
 | 10–12 | Unload objects 1, 2 and 3. Require Unloaded for each. |
-| 13–20 | Start object 1 and allocate 4000. Read clear Device Control, set Verify Mode and require exact echo. Write only 4000 and 4003–4004. Submit task 4000 and complete. |
+| 13–20 | Start object 1 and allocate 4000. Require the reviewed Device Control value, set Verify Mode and require the exact echo. Write only 4000 and 4003–4004. Submit task 4000 and complete. |
 | 21–25 | Start object 2, allocate 4201, write its three association bytes, submit task 4201 and complete. |
 | 26–49 | Start object 3, allocate RAM data 0700 and stack 083C without writes. Allocate and write 4400 (364 bytes), then 456C (498 bytes). Submit task 4400 and complete. |
 | 50–53 | Basic restart with transport acknowledgement, disconnect, require six seconds of retirement and separate postcondition checks. |
@@ -66,6 +66,43 @@ unused gap. Bytes 4001–4002, unused entries and RAM contents remain unknown.
 The 52-byte upper block length is specific to this simulated path. A
 different or unknown bound stops this example before the first write.
 There is no automatic splitting or alternative transport on failure.
+
+## Device Control after allocation
+
+[Task-220](../tasks/Task-220.md) separates the original Task-158
+simulation from the [observed stopped program](../tasks/Task-027.md#device-control-evidence--2026-12-31).
+The following bytes are hexadecimal. The builder selects the expectation
+before review. All other 52 steps remain identical for the same inputs.
+
+| Compiler entry | Index 15, object 0 PID 14 | Index 16, write and confirm |
+|---|---|---|
+| `build` (historical peer) | 00 | 04 |
+| `build_stopped` (stopped program) | 01 | 05 |
+
+Each selection keeps bit 0 and sets only bit 2. The protected material
+and independent reader use `build_pinned` to reconstruct the exact plan
+from its digest. A matching digest alone carries no permission. The
+connected path prepares all requests before unload and requires the
+reviewed one-byte result at index 15. The write response and a separate
+read must both match the selected value before any memory block. A
+mismatch stops the operation in quarantine. Never switch to the other
+plan after observing a mismatch. Clear Device Control before authorization
+and after restart remains mandatory.
+
+The outcome at index 16 retains the write echo before the second
+read. A single matching read enables the next intent. At index 17 the
+journal includes a required `control_confirmation` property length and
+digest inside the durable intent. The reader reconstructs this field
+from the preceding step and checks the write echo independently.
+The successful transcript still has 108 records. Older transcripts
+without this field cannot pass the updated reader. Historical attempts
+remain available for investigation and must never be rewritten.
+
+The Task-158 peer does not independently model the physical transition
+after unload. The new in-memory test explicitly seeds the property
+after allocation through a fixture exchange. That exchange is absent
+from the plan and the connected writer. The synthetic 05 echo and
+readback cannot establish physical acceptance of the new write.
 
 ## Cancellation and recovery
 

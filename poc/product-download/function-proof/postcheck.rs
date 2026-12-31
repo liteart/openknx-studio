@@ -11,7 +11,7 @@ use evidence::{
 use knust::protocol::{GroupAddress, IndividualAddress, dpt::DptType};
 use knx_selected_product_parser::{
     GLASS_LITE_REGISTERED_SHA256, GlassLiteBinding,
-    glass_lite_plan::{Plan, ReadbackStage, Target, build},
+    glass_lite_plan::{Plan, ReadbackStage, Target, build_pinned},
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -209,7 +209,8 @@ impl Input {
             dpt: DptType::Switch,
             secure_required: self.secure_required,
         };
-        let plan = build(archive, target, 3, &binding, cancel).map_err(|_| Refused)?;
+        let plan = build_pinned(archive, target, 3, &binding, cancel, &self.plan_sha256)
+            .map_err(|_| Refused)?;
         plan.review(&self.plan_sha256).map_err(|_| Refused)?;
         Ok((plan, target))
     }

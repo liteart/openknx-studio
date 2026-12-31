@@ -44,6 +44,7 @@ struct Failure {
 struct Peer {
     step: usize,
     drop_at: Option<usize>,
+    fixture_control: Option<u8>,
     disconnects: usize,
     restarted: bool,
     retired: bool,
@@ -80,6 +81,7 @@ impl Peer {
             bus,
             step: 0,
             drop_at: None,
+            fixture_control: None,
             disconnects: 0,
             restarted: false,
             retired: false,
@@ -211,6 +213,17 @@ impl Peer {
         let mut writes = None;
         for (i, step) in steps.iter().enumerate() {
             self.step = i;
+            if i == 15
+                && let Some(value) = self.fixture_control.take()
+            {
+                // The pinned peer does not set User Stopped on unload. Seed its
+                // writable property through an extra in-memory fixture exchange.
+                // This is never a plan operation or a connected-device adapter.
+                let seed =
+                    knust::protocol::PropertyValueWrite::new(0, 14, 1, 1, 1, vec![value]).unwrap();
+                seed.decode_response(&self.exchange(&seed.encode()).unwrap())
+                    .unwrap();
+            }
             // Before the first possible unload, the initial state must differ.
             if i == 10
                 && self.compare_device(reviewed, ReadbackStage::Before)?
@@ -264,7 +277,7 @@ impl Peer {
                 Step::Load { .. }
                 | Step::Allocate { .. }
                 | Step::Task { .. }
-                | Step::EnableVerifyMode
+                | Step::EnableVerifyMode(_)
                 | Step::Memory { .. } => {
                     let selected = writes.as_mut().ok_or(i)?.take(i).map_err(|_| i)?;
                     match selected.request() {
@@ -281,6 +294,20 @@ impl Peer {
                             request
                                 .decode_response(&self.exchange(&request.encode())?)
                                 .map_err(|_| i)?;
+                            if let Step::EnableVerifyMode(glass_lite_plan::VerifyMode::Stopped) =
+                                step
+                            {
+                                assert_eq!(request.data(), &[5]);
+                                let read = request.selection();
+                                if read
+                                    .decode_response(&self.exchange(&read.encode())?)
+                                    .map_err(|_| i)?
+                                    .data
+                                    != [5]
+                                {
+                                    return Err(i);
+                                }
+                            }
                         }
                         Request::Memory(request) => {
                             self.writes += 1;
@@ -348,6 +375,9 @@ impl Peer {
 }
 
 fn fixture() -> (Vec<u8>, glass_lite_plan::Plan) {
+    fixture_for(false)
+}
+fn fixture_for(stopped: bool) -> (Vec<u8>, glass_lite_plan::Plan) {
     use knust_types::protocol::{GroupAddress, dpt::DptType};
     assert_eq!(glass_lite_plan::FORK_REVISION, env!("PLAN_FORK_REVISION"));
     use std::io::Read;
@@ -364,8 +394,12 @@ fn fixture() -> (Vec<u8>, glass_lite_plan::Plan) {
         dpt: DptType::Switch,
         secure_required: false,
     };
-    let plan =
-        glass_lite_plan::build(&archive, TARGET, 3, &binding, &AtomicBool::new(false)).unwrap();
+    let compile = if stopped {
+        glass_lite_plan::build_stopped
+    } else {
+        glass_lite_plan::build
+    };
+    let plan = compile(&archive, TARGET, 3, &binding, &AtomicBool::new(false)).unwrap();
     (archive, plan)
 }
 
@@ -499,7 +533,7 @@ fn every_selected_write_fits_before_unload_and_binds_to_a_fresh_attempt() {
             Step::Load { .. }
                 | Step::Allocate { .. }
                 | Step::Task { .. }
-                | Step::EnableVerifyMode
+                | Step::EnableVerifyMode(_)
                 | Step::Memory { .. }
         ) {
             continue;
@@ -520,7 +554,7 @@ fn every_selected_write_fits_before_unload_and_binds_to_a_fresh_attempt() {
                 assert_eq!(attempt.status(), ExperimentalWriteStatus::NotDispatched);
                 counts[0] += 1;
             }
-            (Step::EnableVerifyMode, Connected::Verify(attempt)) => {
+            (Step::EnableVerifyMode(_), Connected::Verify(attempt)) => {
                 assert_eq!(attempt.status(), ConnectedWriteStatus::NotDispatched);
                 counts[1] += 1;
             }
@@ -533,4 +567,40 @@ fn every_selected_write_fits_before_unload_and_binds_to_a_fresh_attempt() {
     }
     assert!(selections.exhausted());
     assert_eq!(counts, [18, 1, 20]);
+}
+
+#[test]
+fn allocation_control_is_fixed_before_review_and_never_selected_from_a_reply() {
+    for (stopped, value, accepted) in [
+        (false, 1, false),
+        (true, 0, false),
+        (true, 1, true),
+        (true, 3, false),
+        (true, 5, false),
+        (true, 9, false),
+        (true, 0x81, false),
+    ] {
+        let (archive, plan) = fixture_for(stopped);
+        let reviewed = plan.review(plan.digest()).unwrap();
+        let mut peer = Peer::new(&archive, "0705", TARGET.application);
+        peer.fixture_control = Some(value);
+        let result = peer.run(&reviewed, RouterPath::Complete(&[]));
+        assert_eq!(peer.fixture_control, None);
+        if accepted {
+            assert_eq!(result, Ok(()));
+            assert_eq!(peer.writes, 39);
+            assert!(peer.checked && peer.restarted && peer.retired);
+        } else {
+            assert_eq!(
+                result,
+                Err(Failure {
+                    step: 15,
+                    quarantine: true
+                })
+            );
+            assert_eq!(peer.writes, 5);
+            assert!(!peer.checked && !peer.restarted);
+        }
+        assert_eq!(peer.disconnects, 1);
+    }
 }

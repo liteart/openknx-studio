@@ -85,6 +85,11 @@ fn execution_binding_keeps_the_original_lock_through_all_synthetic_outcomes() {
             journal
                 .record(expected, exact_outcome(attempt.step), review_clock(), false)
                 .unwrap();
+            if expected == 16 {
+                journal
+                    .confirm_control(&[4], review_clock(), false)
+                    .unwrap();
+            }
             assert!(crate::enrollment_store::exclusive_store_lock(&fixture.parent).is_err());
         }
         let records = journal_records(&fixture.directory.path().join("replacement-execution"));

@@ -121,6 +121,26 @@ pub enum Event {
 }
 pub use crate::glass_lite_procedure::Storage;
 
+/// Fixed Device Control expectation after allocation for the selected plan.
+/// This is chosen offline, never inferred from a device response.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum VerifyMode {
+    Running,
+    Stopped,
+}
+impl VerifyMode {
+    pub const fn before(self) -> u8 {
+        match self {
+            Self::Running => 0,
+            Self::Stopped => 1,
+        }
+    }
+
+    pub const fn enabled(self) -> u8 {
+        self.before() | (1 << 2)
+    }
+}
+
 /// Typed intent only. Property selections are one element at index one.
 /// There is deliberately no generic command or arbitrary property writer.
 #[derive(Eq, PartialEq)]
@@ -144,7 +164,7 @@ pub enum Step {
         access: u8,
         storage: Storage,
     },
-    EnableVerifyMode,
+    EnableVerifyMode(VerifyMode),
     Memory {
         address: u16,
         data: Vec<u8>,
@@ -220,6 +240,68 @@ pub fn build(
     binding: &GlassLiteBinding,
     cancel: &AtomicBool,
 ) -> Result<Plan, PlanError> {
+    build_selected(
+        archive,
+        target,
+        seconds,
+        binding,
+        cancel,
+        Selection::Mode(VerifyMode::Running),
+    )
+}
+
+/// Build the separate fixed plan expecting a stopped user program after allocation.
+/// Loaded starting-state requirements and the historical builder remain unchanged.
+pub fn build_stopped(
+    archive: &[u8],
+    target: Target,
+    seconds: u32,
+    binding: &GlassLiteBinding,
+    cancel: &AtomicBool,
+) -> Result<Plan, PlanError> {
+    build_selected(
+        archive,
+        target,
+        seconds,
+        binding,
+        cancel,
+        Selection::Mode(VerifyMode::Stopped),
+    )
+}
+
+/// Select only a complete, fixed offline plan matching the supplied immutable digest.
+/// Neither candidate is adapted using observations or made executable by selection.
+pub fn build_pinned(
+    archive: &[u8],
+    target: Target,
+    seconds: u32,
+    binding: &GlassLiteBinding,
+    cancel: &AtomicBool,
+    digest: &str,
+) -> Result<Plan, PlanError> {
+    build_selected(
+        archive,
+        target,
+        seconds,
+        binding,
+        cancel,
+        Selection::Digest(digest),
+    )
+}
+
+enum Selection<'a> {
+    Mode(VerifyMode),
+    Digest(&'a str),
+}
+
+fn build_selected(
+    archive: &[u8],
+    target: Target,
+    seconds: u32,
+    binding: &GlassLiteBinding,
+    cancel: &AtomicBool,
+    selection: Selection<'_>,
+) -> Result<Plan, PlanError> {
     check(cancel)?;
     target.validate()?;
     let snapshot = inspect_archive_with_profile(
@@ -243,33 +325,48 @@ pub fn build(
             AssociationEncodingError::Cancelled => PlanError::Cancelled,
             _ => PlanError::Association(e),
         })?;
-    let steps = assemble(
-        target,
-        [
-            &tables.address_table,
-            &tables.association_table,
-            &tables.object_table,
-        ],
-        &parameters.bytes,
-    )?;
-    check(cancel)?;
-    let preview = render(
-        target,
-        seconds,
-        binding.group_address.raw(),
-        &steps,
-        Purpose::Rehearsal,
-    );
-    let digest = sha256(preview.as_bytes());
-    check(cancel)?;
-    Ok(Plan {
-        target,
-        startup_seconds: seconds,
-        group: binding.group_address,
-        steps,
-        preview,
-        digest,
-    })
+    // Compile the archive once. Digest selection compares at most two fixed
+    // candidates; no device observation can choose or modify either candidate.
+    let modes: &[VerifyMode] = match selection {
+        Selection::Mode(VerifyMode::Running) => &[VerifyMode::Running],
+        Selection::Mode(VerifyMode::Stopped) => &[VerifyMode::Stopped],
+        Selection::Digest(_) => &[VerifyMode::Running, VerifyMode::Stopped],
+    };
+    for &mode in modes {
+        check(cancel)?;
+        let steps = assemble(
+            target,
+            [
+                &tables.address_table,
+                &tables.association_table,
+                &tables.object_table,
+            ],
+            &parameters.bytes,
+            mode,
+        )?;
+        check(cancel)?;
+        let preview = render(
+            target,
+            seconds,
+            binding.group_address.raw(),
+            &steps,
+            Purpose::Rehearsal,
+        );
+        let digest = sha256(preview.as_bytes());
+        check(cancel)?;
+        if matches!(selection, Selection::Digest(pin) if pin != digest) {
+            continue;
+        }
+        return Ok(Plan {
+            target,
+            startup_seconds: seconds,
+            group: binding.group_address,
+            steps,
+            preview,
+            digest,
+        });
+    }
+    Err(PlanError::ReviewMismatch)
 }
 
 fn read(object: u8, pid: u8, expected: &[u8]) -> Step {
@@ -318,6 +415,7 @@ fn assemble(
     target: Target,
     tables: [&OfflineTable; 3],
     parameters: &[u8],
+    verify_mode: VerifyMode,
 ) -> Result<Vec<Step>, PlanError> {
     // Both PID78 observations must equal the six-byte Task-158 fixture. The XML
     // ten-byte constant is validated separately. No prefix comparison is inferred.
@@ -357,8 +455,8 @@ fn assemble(
                 }
                 match start {
                     0x4000 => {
-                        steps.push(read(0, 14, &[0]));
-                        steps.push(Step::EnableVerifyMode);
+                        steps.push(read(0, 14, &[verify_mode.before()]));
+                        steps.push(Step::EnableVerifyMode(verify_mode));
                         table_blocks(&mut steps, tables[0], start, &[(0, 1), (3, 2)])?;
                     }
                     0x4201 => table_blocks(&mut steps, tables[1], start, &[(0, 3)])?,
@@ -445,8 +543,11 @@ fn render(target: Target, seconds: u32, group: u16, steps: &[Step], purpose: Pur
                     "pid5 object={object} allocate={kind} start={start:04x} length={length} access={access:02x} expect=loading"
                 )
             }
-            Step::EnableVerifyMode => {
-                "write object=0 pid=14 index=1 count=1 data=04 expect=04".into()
+            Step::EnableVerifyMode(mode) => {
+                let enabled = mode.enabled();
+                format!(
+                    "write object=0 pid=14 index=1 count=1 data={enabled:02x} expect={enabled:02x}"
+                )
             }
             Step::Memory { address, data } => format!(
                 "memory_write start={address:04x} length={} data={} verify=exact",
@@ -504,7 +605,13 @@ mod tests {
         let address = table(0x4000, &[(0, 1), (3, 2)]);
         let links = table(0x4201, &[(0, 3)]);
         let objects = table(0x4400, &[(0, 364)]);
-        let steps = assemble(target, [&address, &links, &objects], &[0x5a; 498]).unwrap();
+        let steps = assemble(
+            target,
+            [&address, &links, &objects],
+            &[0x5a; 498],
+            VerifyMode::Running,
+        )
+        .unwrap();
         let offline = render(target, 3, 0x0a03, &steps, Purpose::Rehearsal);
         let device = render(target, 3, 0x0a03, &steps, Purpose::DeviceReplacement);
         let offline_lines = offline.lines().collect::<Vec<_>>();
@@ -583,7 +690,13 @@ mod tests {
         let address = table(0x4000, &[(0, 1), (3, 2)]);
         let links = table(0x4201, &[(0, 3)]);
         let objects = table(0x4400, &[(0, 364)]);
-        let steps = assemble(target, [&address, &links, &objects], &[0x5a; 498]).unwrap();
+        let steps = assemble(
+            target,
+            [&address, &links, &objects],
+            &[0x5a; 498],
+            VerifyMode::Running,
+        )
+        .unwrap();
         let preview = render(target, 3, 0x0a03, &steps, Purpose::Rehearsal);
         let plan = Plan {
             target,
@@ -703,7 +816,12 @@ mod tests {
         let objects = table(0x4400, &[(0, 364)]);
         let params = [0x5a; 498];
         let make = |address: &OfflineTable, params: &[u8]| {
-            assemble(target, [address, &links, &objects], params)
+            assemble(
+                target,
+                [address, &links, &objects],
+                params,
+                VerifyMode::Running,
+            )
         };
         let steps = make(&address, &params).unwrap();
         assert_eq!(steps.len(), 54);

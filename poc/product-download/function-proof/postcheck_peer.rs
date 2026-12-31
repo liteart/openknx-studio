@@ -86,6 +86,9 @@ struct Compiled {
     outcomes: Vec<Value>,
 }
 fn compiled() -> Compiled {
+    compiled_control(false)
+}
+fn compiled_control(stopped: bool) -> Compiled {
     let path = std::env::var_os("KNXPROD_GLASS_LITE_FIXTURE").unwrap();
     let mut archive = Vec::new();
     File::open(path)
@@ -95,7 +98,12 @@ fn compiled() -> Compiled {
         .unwrap();
     assert!(archive.len() <= 2_097_152);
     assert_eq!(hash(&archive), GLASS_LITE_REGISTERED_SHA256);
-    let plan = build(
+    let compile = if stopped {
+        knx_selected_product_parser::glass_lite_plan::build_stopped
+    } else {
+        build
+    };
+    let plan = compile(
         &archive,
         TARGET,
         3,
@@ -199,7 +207,7 @@ fn simulated_outcome(step: &Step) -> Value {
             Event::Unload => "unloaded", Event::Start => "loading", Event::Complete => "loaded",
         }}),
         Step::Allocate { .. } | Step::Task { .. } => json!({"type":"load_state","value":"loading"}),
-        Step::EnableVerifyMode => blob("verify_mode", &[4]),
+        Step::EnableVerifyMode(mode) => blob("verify_mode", &[mode.enabled()]),
         Step::Memory { address, data } => {
             json!({"type":"memory","address":address,"data":blob("bytes", data)})
         }
@@ -239,7 +247,13 @@ fn simulated_writer(compiled: &Compiled, gateway: SocketAddrV4, now: u64) -> Vec
             rows.push(json!({"kind":"before_confirmed","observed_image_sha256":compiled.before_pin,"at_utc_seconds":now-14}));
         }
         let through = if index == 50 { 52 } else { index };
-        rows.push(json!({"kind":"attempted","index":index,"through_index":through,"at_utc_seconds":now-14}));
+        let mut intent = json!({"kind":"attempted","index":index,"through_index":through,"at_utc_seconds":now-14});
+        if index == 17 {
+            let mut confirmation = compiled.outcomes[16].clone();
+            confirmation["type"] = "property".into();
+            intent["control_confirmation"] = confirmation;
+        }
+        rows.push(intent);
         rows.push(json!({"kind":"outcome","index":index,"through_index":through,"at_utc_seconds":if index == 50 { now-8 } else { now-14 },"matches":true,"evidence":evidence}));
     }
     rows.push(json!({"kind":"cleanup_accounted","indices":[51,52],"evidence":"included_in_restart_retirement","at_utc_seconds":now-8}));
@@ -737,7 +751,8 @@ fn postcheck_rejects_untrusted_writer_transfer_before_intent_or_contact() {
 
 #[test]
 fn device_format_reader_checks_exact_transcript_and_separate_pin_offline_only() {
-    let compiled = compiled();
+    let running = compiled();
+    let stopped = compiled_control(true);
     // Explicitly synthetic private route. No peer is started and the only
     // executable mode below is the offline --check-device-readback command.
     let gateway = "172.31.193.9:3671".parse().unwrap();
@@ -751,6 +766,13 @@ fn device_format_reader_checks_exact_transcript_and_separate_pin_offline_only() 
         "closure",
         "time",
         "missing_measurement",
+        "stopped_exact",
+        "stopped_missing_confirmation",
+        "stopped_crossed_confirmation",
+        "stopped_echo_as_confirmation",
+        "stopped_wrong_read",
+        "stopped_wrong_write",
+        "running_wrong_write",
         "reserve",
         "too_late_to_begin",
         "inconsistent_start",
@@ -759,13 +781,18 @@ fn device_format_reader_checks_exact_transcript_and_separate_pin_offline_only() 
         "wrong_pin",
         "stale_pin",
     ] {
-        let mut selected = Observation::new(&compiled, gateway);
+        let compiled = if case.starts_with("stopped_") {
+            &stopped
+        } else {
+            &running
+        };
+        let mut selected = Observation::new(compiled, gateway);
         let root = selected.directory.path();
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_secs();
-        let mut rows = simulated_writer(&compiled, gateway, now);
+        let mut rows = simulated_writer(compiled, gateway, now);
         let terminal = rows.len() - 1;
         rows[terminal]["kind"] = "device_writer_terminal.v1".into();
         rows[terminal]["locked_before_ns"] = json!(12_533_000_000_u64);
@@ -777,6 +804,20 @@ fn device_format_reader_checks_exact_transcript_and_separate_pin_offline_only() 
         input["before_image_sha256"] = compiled.before_pin.clone().into();
         assert_eq!(input["writer_retired"], true);
         match case {
+            "stopped_missing_confirmation" | "stopped_crossed_confirmation" | "stopped_echo_as_confirmation" => {
+                let row=rows.iter_mut().find(|r| r["kind"]=="attempted" && r["index"]==17).unwrap();
+                match case {
+                    "stopped_missing_confirmation" => {row.as_object_mut().unwrap().remove("control_confirmation");}
+                    "stopped_crossed_confirmation" => row["control_confirmation"]["sha256"]=hash(&[4]).into(),
+                    _ => row["control_confirmation"]=stopped.outcomes[16].clone(),
+                }
+            }
+            "stopped_wrong_read" | "stopped_wrong_write" | "running_wrong_write" => {
+                let index = if case == "stopped_wrong_read" { 15 } else { 16 };
+                let other = if case.starts_with("stopped_") { &running } else { &stopped };
+                let row = rows.iter_mut().find(|r| r["kind"]=="outcome" && r["index"]==index).unwrap();
+                row["evidence"] = other.outcomes[index].clone();
+            }
             "kind" => {
                 rows[terminal]["kind"] = "device_rehearsal_terminal.v1".into();
                 let map = rows[terminal].as_object_mut().unwrap();
@@ -834,10 +875,14 @@ fn device_format_reader_checks_exact_transcript_and_separate_pin_offline_only() 
         let (status, stdout) = selected.check_device(reference);
         assert_eq!(
             status.code(),
-            Some(if case == "exact" { 0 } else { 1 }),
+            Some(if matches!(case, "exact" | "stopped_exact") {
+                0
+            } else {
+                1
+            }),
             "{case}"
         );
-        if case == "exact" {
+        if matches!(case, "exact" | "stopped_exact") {
             assert_eq!(
                 stdout.trim(),
                 "postcheck.offline: Local inputs matched. No tunnel opened."

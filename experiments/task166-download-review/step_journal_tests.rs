@@ -47,7 +47,10 @@ fn exact_outcome(step: &Step) -> StepOutcome<'_> {
         Step::Allocate { .. } | Step::Task { .. } => {
             StepOutcome::LoadState(ReadbackLoadState::Loading)
         }
-        Step::EnableVerifyMode => StepOutcome::VerifyMode(&[4]),
+        Step::EnableVerifyMode(mode) => StepOutcome::VerifyMode(match mode {
+            knx_selected_product_parser::glass_lite_plan::VerifyMode::Running => &[4],
+            knx_selected_product_parser::glass_lite_plan::VerifyMode::Stopped => &[5],
+        }),
         Step::Memory { address, data } => StepOutcome::Memory {
             address: *address,
             data,
@@ -98,6 +101,9 @@ fn journal_exact_order_durable_attempts_and_restart_never_claim_device_success()
         journal
             .record(index, exact_outcome(attempt.step), 104, false)
             .unwrap();
+        if index == 16 {
+            journal.confirm_control(&[4], 104, false).unwrap();
+        }
     }
     assert!(journal.next(104, false).unwrap().is_none());
     let records = journal_records(directory.path());
@@ -354,5 +360,91 @@ fn device_header_expiry_and_changed_selection_leave_a_durable_stop() {
                 Err(JournalError::Stopped)
             ));
         });
+    }
+}
+
+#[test]
+fn journal_stopped_control_rejects_crossed_or_partial_observations_before_memory() {
+    let plan = replacement_control_plan(3, true);
+    for (at, bytes) in [
+        (15, &[0][..]),
+        (15, &[3]),
+        (16, &[4]),
+        (16, &[5, 0]),
+        (16, &[]),
+        (17, &[5]),
+    ] {
+        let directory = private_journal_directory();
+        let parent = std::fs::File::open(directory.path()).unwrap();
+        let mut journal = synthetic_journal(&plan, &parent, None).unwrap();
+        for index in 0..=16 {
+            let attempt = journal.next(104, false).unwrap().unwrap();
+            let outcome = if index != at {
+                exact_outcome(attempt.step)
+            } else if index == 15 {
+                StepOutcome::Property(bytes)
+            } else {
+                StepOutcome::VerifyMode(bytes)
+            };
+            let result = journal.record(index, outcome, 104, false);
+            if index == at {
+                assert!(matches!(result, Err(JournalError::InvalidOutcome)));
+                assert!(journal.next(104, false).is_err());
+                break;
+            }
+            result.unwrap();
+        }
+        let rows = journal_records(directory.path());
+        assert!(
+            !rows
+                .iter()
+                .any(|row| row["kind"] == "attempted" && row["index"] == 17)
+        );
+        if at == 17 {
+            journal.confirm_control(&[5], 104, false).unwrap();
+            assert_eq!(journal.next(104, false).unwrap().unwrap().index, 17);
+            let rows = journal_records(directory.path());
+            assert_eq!(
+                rows.last().unwrap()["control_confirmation"]["sha256"],
+                knx_selected_product_parser::sha256(&[5])
+            );
+        } else {
+            assert!(
+                rows.iter()
+                    .any(|row| row["kind"] == "stopped" && row["index"] == at)
+            );
+        }
+    }
+}
+
+#[test]
+fn journal_first_memory_requires_one_separate_exact_control_confirmation() {
+    let plan = replacement_control_plan(3, true);
+    for confirmation in [None, Some(&[4][..]), Some(&[5, 0]), Some(&[]), Some(&[5])] {
+        let directory = private_journal_directory();
+        let parent = std::fs::File::open(directory.path()).unwrap();
+        let mut journal = synthetic_journal(&plan, &parent, None).unwrap();
+        for index in 0..=16 {
+            let attempt = journal.next(104, false).unwrap().unwrap();
+            journal
+                .record(index, exact_outcome(attempt.step), 104, false)
+                .unwrap();
+        }
+        if let Some(bytes) = confirmation {
+            if bytes == [5] {
+                journal.confirm_control(bytes, 104, false).unwrap();
+                assert!(journal.confirm_control(bytes, 104, false).is_err());
+            } else {
+                assert!(journal.confirm_control(bytes, 104, false).is_err());
+            }
+        }
+        assert!(journal.next(104, false).is_err());
+        let rows = journal_records(directory.path());
+        assert!(
+            !rows
+                .iter()
+                .any(|r| r["kind"] == "attempted" && r["index"] == 17)
+        );
+        assert_eq!(rows.last().unwrap()["kind"], "stopped");
     }
 }

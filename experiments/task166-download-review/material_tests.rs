@@ -289,3 +289,26 @@ fn changed_protected_product_or_material_blocks_sampling_and_durable_reservation
         }
     }
 }
+
+#[test]
+fn protected_material_binds_the_stopped_control_pair_before_any_response() {
+    use super::replacement::successor::RouteLease;
+    let plan = replacement_control_plan(3, true);
+    let original = plan
+        .review(plan.digest())
+        .unwrap()
+        .propose_replacement(replacement_scope(), &replacement_start(), 100)
+        .unwrap();
+    let mut input: serde_json::Value = serde_json::from_slice(&input_bytes()).unwrap();
+    input["plan_sha256"] = plan.digest().into();
+    let fixture = SuccessorFixture::new();
+    let selection =
+        selected_input_with_material(&fixture, &original, serde_json::to_vec(&input).unwrap());
+    stage_selection(&fixture, &serde_json::to_vec(&selection).unwrap());
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let (_lease, material) = RouteLease::prepared_fixture(&fixture.parent, 100, &cancel).unwrap();
+    let proposal = material.proposal(&replacement_start(), 101).unwrap();
+    assert_eq!(proposal.digest(), original.digest());
+    assert!(material.review(&proposal).is_ok());
+    assert!(material.review(&replacement(3)).is_err());
+}

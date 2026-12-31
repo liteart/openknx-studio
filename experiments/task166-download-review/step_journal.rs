@@ -81,6 +81,7 @@ pub(crate) struct Attempt<'a> {
 #[derive(PartialEq, Eq)]
 enum State {
     Ready,
+    ControlConfirmed(u8),
     Awaiting,
     Stopped,
     PostconditionsPending,
@@ -390,7 +391,7 @@ impl<'a> StepJournal<'a> {
         let index = self
             .steps
             .iter()
-            .position(|step| matches!(step, Step::EnableVerifyMode))
+            .position(|step| matches!(step, Step::EnableVerifyMode(_)))
             .ok_or(JournalError::UnsupportedPlan)?;
         self.shorten_after_persist = Some(("outcome", index, remaining));
         Ok(index)
@@ -557,6 +558,28 @@ impl<'a> StepJournal<'a> {
         self.last_time = now;
         Ok(())
     }
+    // The write echo has already been durably recorded. A separate PID 14
+    // read must match before the first memory intent can be persisted.
+    pub(crate) fn confirm_control(
+        &mut self,
+        bytes: &[u8],
+        now: u64,
+        cancelled: bool,
+    ) -> Result<(), JournalError> {
+        self.check(now, cancelled)?;
+        if self.index != 17 || self.state != State::Ready {
+            return Err(self.stop(JournalError::InvalidOrder, now));
+        }
+        let Some(Step::EnableVerifyMode(mode)) = self.steps.get(16) else {
+            return Err(self.stop(JournalError::InvalidOrder, now));
+        };
+        if bytes != [mode.enabled()] {
+            return Err(self.stop(JournalError::InvalidOutcome, now));
+        }
+        self.state = State::ControlConfirmed(bytes[0]);
+        Ok(())
+    }
+
     /// None means only that independent postconditions are still required.
     /// A returned intent may be used once; a missing outcome prevents progress.
     pub(crate) fn next(
@@ -568,11 +591,17 @@ impl<'a> StepJournal<'a> {
         if self.state == State::PostconditionsPending {
             return Ok(None);
         }
-        if self.state != State::Ready {
-            return Err(self.stop(JournalError::InvalidOrder, now));
+        let mut intent = json!({"kind":"attempted","index":self.index,
+            "through_index":if self.index == 50 {52} else {self.index},"at_utc_seconds":now});
+        match (&self.state, self.index) {
+            (State::ControlConfirmed(value), 17) => {
+                intent["control_confirmation"] =
+                    json!({"type":"property","length":1,"sha256":sha256(&[*value])});
+            }
+            (State::Ready, index) if index != 17 => {}
+            _ => return Err(self.stop(JournalError::InvalidOrder, now)),
         }
-        self.persist(json!({"kind":"attempted","index":self.index,
-            "through_index":if self.index == 50 {52} else {self.index},"at_utc_seconds":now}))?;
+        self.persist(intent)?;
         // Persistence may itself cross the monotonic deadline.
         self.check(now, cancelled)?;
         self.state = State::Awaiting;
@@ -642,7 +671,7 @@ impl StepOutcome<'_> {
                 Step::Allocate { .. } | Step::Task { .. },
                 Self::LoadState(ReadbackLoadState::Loading),
             ) => true,
-            (Step::EnableVerifyMode, Self::VerifyMode(bytes)) => *bytes == [4],
+            (Step::EnableVerifyMode(mode), Self::VerifyMode(bytes)) => *bytes == [mode.enabled()],
             (
                 Step::Memory { address, data },
                 Self::Memory {

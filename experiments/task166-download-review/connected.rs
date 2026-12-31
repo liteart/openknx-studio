@@ -591,7 +591,7 @@ impl Driver<'_> {
             | Step::Allocate { .. }
             | Step::Task { .. }
             | Step::Memory { .. }
-            | Step::EnableVerifyMode => {
+            | Step::EnableVerifyMode(_) => {
                 let selected = sequence
                     .writes
                     .as_mut()
@@ -953,11 +953,10 @@ impl StepJournal<'_> {
             driver.last_time = self.last_time;
             driver.deadline = self.deadline;
             driver.budget(JOURNAL_MARGIN)?;
-            if matches!(self.steps[index], Step::EnableVerifyMode) {
-                sequence.verify_echo = driver.property(session, 0, 14, 1)? == [4];
-                if !sequence.verify_echo {
-                    return Err(Failure::Exchange);
-                }
+            if matches!(self.steps[index], Step::EnableVerifyMode(_)) {
+                let observed = driver.property(session, 0, 14, 1)?;
+                self.confirm_control(&observed, now(), driver.cancel.load(Ordering::Acquire))?;
+                sequence.verify_echo = true;
             }
         }
     }
