@@ -2344,3 +2344,23 @@ policy revealed a deterministic refusal of the versioned next image.
 The generic error does not identify which inspection failed first.
 [Task-226](Task-226.md) covers the correction. No activation, service
 start, new device access or retry occurred. Task-027 remains Blocked.
+
+## Corrected host activation · 2026-12-31
+
+The owner installed the [Task-226](Task-226.md) helper and approved
+one exchange starting 09:03:45 UTC. The helper returned 0 with empty
+stderr and confirmed exchange and sync. Receipt SHA-256
+`fa8645639edf9f41ae44d4e4bd681d2aaf27558f3f6ae16446a476db286758ee`.
+Independent strict signature, CDHash, SHA-256 and file metadata checks
+confirmed the Task-220 host at the active path and the Task-216 host at
+the versioned next path. The earlier backup and both prior updaters
+retained their hashes. All four archive directory stamps matched.
+No service or device operation was started. The exchange does not
+qualify the physical download.
+
+The owner also installed the additive Task-225 package after a fresh
+inventory check and independent expansion. Both versioned helper files
+matched the Task-225 SHA-256 and CDHash values. Strict signature checks
+passed. Both were single-link root-owned executables with mode 0755 and
+no ACL entries. Neither placement nor diagnostic archival was invoked
+by this installation.
