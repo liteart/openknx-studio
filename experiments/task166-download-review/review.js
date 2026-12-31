@@ -115,7 +115,11 @@
       const prefix = device ? "replacement.device." : "replacement.rehearsal.";
       element(id).setAttribute("data-i18n", prefix + id);
     }
-    const displayed = {...purpose, proposal:ready.proposal, effects:ready.effects, recovery:ready.recovery,
+    const handoff = element("handoff");
+    if (device) handoff.setAttribute("data-i18n", "replacement.device.prepare");
+    const displayed = {...purpose,
+      handoff:device ? "Keep the Terminal window in view. After the passkey, Safari submits automatically. Switch back to Terminal immediately. Only enter the device authorization at device_input.prompt. You have at most 30 seconds." : "",
+      proposal:ready.proposal, effects:ready.effects, recovery:ready.recovery,
       digest:ready.proposal_digest, deadline:String(ready.expires_at_utc_seconds),
       "deadline-utc":new Date(ready.expires_at_utc_seconds * 1000).toISOString()};
     const intact = () => {
@@ -151,15 +155,26 @@
         const body = {credential:serialized};
         if (bytes(JSON.stringify(body)).length > 32768) fail();
         intact();
+        if (device) {
+          handoff.setAttribute("data-i18n", "replacement.device.sending");
+          handoff.textContent = "Sending the review automatically. No second click is needed. Keep Terminal in view.";
+        }
         submitted = true;
         const result = await post("/finish", body);
         if (!exactKeys(result, ["schema", "status", "proposal_digest"]) || result.schema !== ready.schema
             || result.status !== (device ? "device_replacement_recorded" : "replacement_recorded") || result.proposal_digest !== ready.proposal_digest) fail();
         status("replacement.recorded", "Replacement review recorded. This does not establish physical execution or success. Do not retry automatically.");
+        if (device) {
+          handoff.setAttribute("data-i18n", "replacement.device.return");
+          handoff.textContent = "Switch to Terminal now. Only at device_input.prompt, enter the eight hexadecimal digits and press Return. Input is hidden. You have at most 30 seconds from the prompt. If it is missing or the session ended, stop and do not retry.";
+          handoff.scrollIntoView({block:"center"});
+        }
       } catch (_) {
+        handoff.textContent = "";
         status(submitted ? "replacement.uncertain" : "replacement.rejected", submitted
           ? "Replacement recording outcome is uncertain. Device changes may have started. Inspect protected evidence and do not retry automatically. Physical state is not established."
           : "Replacement review stopped before submission. No replacement review was submitted. Start a new protected session after inspection.");
+        element("status").scrollIntoView({block:"center"});
       }
     }, {once:true});
   } catch (_) {

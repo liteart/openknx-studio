@@ -1,6 +1,6 @@
 # Task Index
 
-This backlog contains **226 individually specified tasks**, numbered Task-001 through Task-226. Every task has its own Markdown file. IDs above Task-226 are unallocated.
+This backlog contains **227 individually specified tasks**, numbered Task-001 through Task-227. Every task has its own Markdown file. IDs above Task-227 are unallocated.
 
 All implementation/report statuses initially are **Not started**. This kit specifies work; it does not assert that tests, forks, code or releases already exist. Task dependencies and explicit phase-gate outcomes both govern readiness. A NO-GO report does not unlock the next stage.
 
@@ -17,7 +17,7 @@ Start with Task-001 through Task-004 and obtain the actual fixture/rights/enviro
 | Stage | Task IDs | Count | Gate |
 |---|---|---:|---|
 | PoCs and feasibility gate | Task-001 to Task-028 | 28 | Task-028 |
-| Additional PoC investigations, protocol work and test reliability | Task-139 to Task-149, Task-151 to Task-226 | 87 | No gate unlocked. Task-005 still governs provisioning |
+| Additional PoC investigations, protocol work and test reliability | Task-139 to Task-149, Task-151 to Task-227 | 88 | No gate unlocked. Task-005 still governs provisioning |
 | Alpha integration | Task-029 to Task-092 | 64 | Task-092 |
 | Beta functionality | Task-093 to Task-112 | 20 | Task-112 |
 | Release candidate | Task-113 to Task-125 | 13 | Task-125 |
@@ -288,6 +288,7 @@ Start with Task-001 through Task-004 and obtain the actual fixture/rights/enviro
 | [Task-224](tasks/Task-224.md) | Qualify the reversible Device Control host update | knx-editor / temporary operator broker | Task-217, Task-220, Task-221, Task-222, Task-223 |
 | [Task-225](tasks/Task-225.md) | Qualify placement and diagnostic preservation for the corrected plan | knx-editor / temporary operator broker | Task-198, Task-199, Task-200, Task-220, Task-224 |
 | [Task-226](tasks/Task-226.md) | Inspect the versioned host before exchange | knx-editor / temporary operator broker | Task-224 |
+| [Task-227](tasks/Task-227.md) | Make the terminal handoff visible during device review | knx-editor / operator review page | Task-194, Task-216 |
 
 ## Project identity and repository workflow
 

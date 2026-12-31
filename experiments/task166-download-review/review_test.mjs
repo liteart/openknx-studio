@@ -59,8 +59,9 @@ function deviceReady() {
 
 async function simulate(input, {credential = syntheticCredential, prompt, finish, initialTime, origin = "http://localhost:15300", secret = "a".repeat(64)} = {}) {
   const ready = structuredClone(input);
-  const elements = new Map(["status", "approve", "ack", "ack-text", "warning", "proposal", "effects", "recovery", "digest", "deadline", "deadline-utc"].map(id => [id, {
+  const elements = new Map(["handoff", "status", "approve", "ack", "ack-text", "warning", "proposal", "effects", "recovery", "digest", "deadline", "deadline-utc"].map(id => [id, {
     disabled:true, checked:false, textContent:"", listeners:new Map(), attributes:new Map(),
+    scrollIntoView() { this.scrolled = true; },
     setAttribute(key, value) { this.attributes.set(key, value); },
     addEventListener(event, callback) { this.listeners.set(event, callback); },
   }]));
@@ -174,6 +175,78 @@ if (process.argv[2] === "--roundtrip") {
     assert.deepEqual(JSON.parse(h.requests[1].body), {credential:syntheticCredential});
     assert.equal(h.elements.get("status").attributes.get("data-i18n"), "replacement.recorded");
     assert.match(h.elements.get("status").textContent, /does not establish physical execution or success/);
+  });
+  test("device review shows the terminal step beside approval, then brings it into view", async () => {
+    assert.match(html, /id="handoff"[^<]*<\/strong><\/p>\s*<label><input id="ack"/);
+    const ready = deviceReady();
+    let pending;
+    const h = await simulate(ready, {finish:async h => {
+      pending = h.elements.get("handoff").attributes.get("data-i18n");
+      return {schema:2, status:"device_replacement_recorded", proposal_digest:ready.proposal_digest};
+    }});
+    const hint = h.elements.get("handoff");
+    assert.equal(hint.attributes.get("data-i18n"), "replacement.device.prepare");
+    assert.match(hint.textContent, /Terminal.*passkey.*automatically/i);
+    h.acknowledge(); await h.click();
+    assert.equal(pending, "replacement.device.sending");
+    assert.equal(hint.attributes.get("data-i18n"), "replacement.device.return");
+    assert.equal(hint.scrolled, true);
+    assert.match(hint.textContent, /Terminal now.*device_input[.]prompt.*Return/);
+    assert.match(hint.textContent, /hidden.*at most 30 seconds/i);
+    assert.match(hint.textContent, /do not retry/i);
+    assert.equal(h.requests.length, 2);
+    assert.equal(h.elements.get("approve").disabled, true);
+  });
+  test("a delayed device receipt cannot restart the prompt window or resubmit", async () => {
+    const ready = deviceReady();
+    let release;
+    const receipt = new Promise(resolve => { release = resolve; });
+    let arrived;
+    const submitted = new Promise(resolve => { arrived = resolve; });
+    const h = await simulate(ready, {finish:async () => { arrived(); return receipt; }});
+    const hint = h.elements.get("handoff");
+    h.acknowledge();
+    const pending = h.click();
+    await submitted;
+    assert.equal(hint.attributes.get("data-i18n"), "replacement.device.sending");
+    assert.equal(h.elements.get("approve").disabled, true);
+    h.setTime((ready.expires_at_utc_seconds + 60) * 1000);
+    h.setMonotonic(3600000);
+    await h.click();
+    release({schema:2, status:"device_replacement_recorded", proposal_digest:ready.proposal_digest});
+    await pending;
+    assert.match(hint.textContent, /Only at device_input[.]prompt.*from the prompt.*session ended.*do not retry/i);
+    assert.equal(h.elements.get("approve").disabled, true);
+    assert.equal(h.prompts, 1);
+    assert.deepEqual(h.requests.map(request => request.path), ["/ceremony", "/finish"]);
+  });
+  test("rehearsal never instructs terminal entry", async () => {
+    const h = await simulate(syntheticReady());
+    assert.equal(h.elements.get("handoff").textContent, "");
+    h.acknowledge(); await h.click();
+    assert.equal(h.elements.get("handoff").textContent, "");
+  });
+  for (const phase of ["before prompt", "after prompt"]) test("rejects altered device handoff " + phase, async () => {
+    const change = h => { h.elements.get("handoff").textContent = "changed"; };
+    const h = await simulate(deviceReady(), phase === "after prompt" ? {prompt:async h => {
+      change(h); return browserCredential(syntheticCredential);
+    }} : {});
+    h.acknowledge();
+    if (phase === "before prompt") change(h);
+    await h.click(); stopped(h);
+    assert.equal(h.requests.length, 1);
+    assert.equal(h.elements.get("handoff").textContent, "");
+    assert.equal(h.elements.get("status").scrolled, true);
+  });
+  for (const fault of ["passkey", "reply", "digest"]) test("no entry instruction after failed device " + fault, async () => {
+    const reject = async () => { throw new Error("private"); };
+    const h = await simulate(deviceReady(), fault === "passkey" ? {prompt:reject}
+      : {finish:fault === "reply" ? reject : async () => ({schema:2, status:"device_replacement_recorded", proposal_digest:"0".repeat(64)})});
+    h.acknowledge(); await h.click();
+    assert.equal(h.elements.get("handoff").textContent, "");
+    assert.equal(h.elements.get("status").scrolled, true);
+    assert.equal(h.elements.get("status").attributes.get("data-i18n"),
+      fault === "passkey" ? "replacement.rejected" : "replacement.uncertain");
   });
   test("physical proposal requires explicit device review and a matching receipt", async () => {
     const ready = deviceReady();

@@ -1776,6 +1776,14 @@ python3 -B experiments/task166-download-review/verify_connected.py --terminal-on
 
 ### One-use replacement browser
 
+[Task-227](../tasks/Task-227.md) shows the physical handoff next to
+approval. The passkey response submits automatically. A matching receipt
+directs the operator to Terminal. Enter the hidden value only at
+`device_input.prompt`. The host allows at most 30 seconds from that
+prompt, including any delay before the browser displays the receipt.
+If the prompt is absent or the session has ended, stop and reconcile.
+Rehearsals never request terminal input.
+
 [Task-169](../tasks/Task-169.md) builds a separate macOS client inside
 the temporary proof. The offline build uses the ordinary product
 dependency without management writes. The connected build adds only

@@ -11,7 +11,8 @@
 <h2 data-i18n="replacement.digest">Proposal SHA-256</h2><pre id="digest"></pre>
 <h2 data-i18n="replacement.deadline">Submit the review before this time (UTC epoch seconds)</h2><pre id="deadline"></pre>
 <p id="deadline-utc"></p>
+<p role="status" aria-atomic="true"><strong id="handoff"></strong></p>
 <label><input id="ack" type="checkbox" disabled><span id="ack-text"></span></label>
-<button id="approve" disabled data-i18n="replacement.pending_button">Waiting for the review</button>
+<button id="approve" aria-describedby="handoff" disabled data-i18n="replacement.pending_button">Waiting for the review</button>
 <p data-i18n="replacement.notice">The passkey dialog does not display this proposal. Recording a review does not establish physical execution or success.</p>
 </body></html>
