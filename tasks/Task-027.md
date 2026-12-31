@@ -2392,3 +2392,25 @@ Report SHA-256 `58c1ca8f5961aeba1ea594fcde85d98df355c1725e7d9c77acf281844e3e17cf
 Offline verifier SHA-256 `a26425ede71215ef7f874b033e2b48e5b6d469ec3bb77b3ad1cff27b72eb9846`.
 Task-027 remains Blocked pending the separately approved physical
 download, independent After comparison and observed switching.
+
+## Local handoff with the corrected host · 2026-12-31
+
+The owner approved fresh preparation, placement, verification and one
+local exchange. The six-file inspection matched the generated preview
+and all 54 steps. The protected placement and verification returned
+zero and matched their expected outputs. The operator and host both
+exited zero with empty stderr. Their separate receipts were identical.
+The unprivileged diagnostic inspection and independent comparison
+agreed on the proposal and the digest of both receipts and socket
+metadata. Under separate owner approval the archive helper returned
+zero at 12:05:19 UTC. The archived socket retained its device and inode,
+owner and mode. The previous name was absent. No device contact occurred
+in this exchange. No credentials or timed inputs are published here.
+
+Private evidence under the Task-027 evidence root includes
+`diagnostic-control220-027` and `closed-control220-027`.
+Archive receipt SHA-256
+`c6a37c0f8b9035f765b94b43269a8fb5f0f40873189cef439efc3fc9b52203ee`.
+The pre-execution check `python3 -IB collect.py --offline` passed in
+`live-control220-027` before any launch. It requires a current window
+and an unused destination. This local check confers no live approval.
