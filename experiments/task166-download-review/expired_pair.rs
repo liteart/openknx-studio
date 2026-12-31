@@ -4,6 +4,8 @@
 #![forbid(unsafe_code)]
 #[path = "checked_preservation.rs"]
 pub(crate) mod preservation;
+#[path = "unused_preservation.rs"]
+pub(crate) mod unused;
 use super::{Failure, Pair, checked_hex, clock, socket, source, source_error, store_path};
 use nix::unistd::geteuid;
 use sha2::{Digest, Sha256};
@@ -31,6 +33,26 @@ const ABSENT: [&str; 4] = [
     "activation.pending",
     "replacement-execution.staging",
 ];
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub(crate) enum Profile {
+    Archived,
+    Unused,
+}
+impl Profile {
+    fn names(self) -> Vec<&'static str> {
+        let mut names = NAMES.to_vec();
+        if self == Self::Unused {
+            names[3] = "replacement.sock";
+            names.extend([
+                "replacement-checked",
+                "replacement-stopped",
+                "replacement-interrupted",
+                "replacement-refused-control",
+            ]);
+        }
+        names
+    }
+}
 const REFUSE: Failure = Failure::Source;
 type Time = (i64, i64);
 
@@ -118,11 +140,12 @@ fn observations(
     directory: &Path,
     account: (u32, u32),
     now: u64,
-) -> Result<[Observation; 8], Failure> {
+    profile: Profile,
+) -> Result<Vec<Observation>, Failure> {
     // Only these exact paths are inspected. ENOENT is required for each fence;
     // a dangling symlink is present, and permission errors are not absence.
-    let mut observed = Vec::with_capacity(NAMES.len());
-    for (index, name) in NAMES.into_iter().enumerate() {
+    let mut observed = Vec::with_capacity(profile.names().len());
+    for (index, name) in profile.names().into_iter().enumerate() {
         let path = if index == 0 {
             directory.to_path_buf()
         } else {
@@ -130,18 +153,23 @@ fn observations(
         };
         observed.push(Observation::read(
             fs::symlink_metadata(path).map_err(|_| REFUSE)?,
-            index,
+            if index >= 8 { 1 } else { index },
             account,
             now,
         )?);
     }
-    for name in ABSENT {
+    let mut absent = ABSENT.to_vec();
+    if profile == Profile::Unused {
+        absent[0] = "replacement-diagnostic.sock";
+        absent.push("replacement-unused");
+    }
+    for name in absent {
         match fs::symlink_metadata(directory.join(name)) {
             Err(error) if error.raw_os_error() == Some(nix::libc::ENOENT) => {}
             _ => return Err(REFUSE),
         }
     }
-    observed.try_into().map_err(|_| REFUSE)
+    Ok(observed)
 }
 
 fn original_time(value: &OsStr) -> Result<Time, Failure> {
@@ -181,7 +209,8 @@ pub(super) struct Evidence {
     pair: Pair,
     invoker: u32,
     account: (u32, u32),
-    observed: [Observation; 8],
+    observed: Vec<Observation>,
+    profile: Profile,
     recorded: String,
 }
 
@@ -194,6 +223,29 @@ impl Evidence {
         original: Time,
         expected: &str,
         now: u64,
+    ) -> Result<Self, Failure> {
+        Self::load_profile(
+            operator,
+            directory,
+            accounts,
+            files,
+            original,
+            expected,
+            now,
+            Profile::Archived,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn load_profile(
+        operator: &File,
+        directory: &Path,
+        accounts: Accounts,
+        files: &str,
+        original: Time,
+        expected: &str,
+        now: u64,
+        profile: Profile,
     ) -> Result<Self, Failure> {
         let invoker = geteuid().as_raw();
         let Accounts {
@@ -223,10 +275,13 @@ impl Evidence {
         }) {
             return Err(REFUSE);
         }
-        let observed = observations(directory, account, now)?;
+        let observed = observations(directory, account, now, profile)?;
         let root = &observed[0];
         let archived = &observed[3];
-        if original > archived.changed || original < archived.modified {
+        if original > archived.changed
+            || original < archived.modified
+            || (profile == Profile::Unused && original != archived.changed)
+        {
             return Err(REFUSE);
         }
         // Pair::read binds the CURRENT archived inode to the ORIGINAL ctime.
@@ -248,7 +303,11 @@ impl Evidence {
                 || !sane(file.stamp.ctime, now)
                 || file.stamp.mtime > file.stamp.ctime
                 || file.stamp.mtime < original
-                || file.stamp.ctime > archived.changed
+                || if profile == Profile::Unused {
+                    file.stamp.ctime >= (pair.review.input.expires_at_utc_seconds as i64, 0)
+                } else {
+                    file.stamp.ctime > archived.changed
+                }
             {
                 return Err(REFUSE);
             }
@@ -259,10 +318,18 @@ impl Evidence {
             "openknx-studio.expired-pair.v1\nfiles_sha256={}\ninspection_sha256={}\nbefore_sha256={}\npreservation_sha256={}\n",
             pair.review.pin,
             hash(receipt_text(&pair, false)),
-            hash(before),
+            hash(&before),
             hash(receipt_text(&pair, true)),
         );
-        for (name, observation) in NAMES.into_iter().zip(&observed) {
+        if profile == Profile::Unused {
+            canonical = format!(
+                "openknx-studio.unused-pair.v1\nfiles_sha256={}\ninspection_sha256={}\nbefore_sha256={}\n",
+                pair.review.pin,
+                hash(receipt_text(&pair, false)),
+                hash(&before),
+            );
+        }
+        for (name, observation) in profile.names().into_iter().zip(&observed) {
             canonical.push_str(&observation.line(name));
         }
         let recorded = hash(canonical);
@@ -274,6 +341,7 @@ impl Evidence {
             invoker,
             account,
             observed,
+            profile,
             recorded,
         };
         evidence.recheck(operator, directory, now)?;
@@ -288,12 +356,12 @@ impl Evidence {
     ) -> Result<(), Failure> {
         if geteuid().as_raw() != self.invoker
             || now < self.pair.review.input.expires_at_utc_seconds
-            || observations(directory, self.account, now)? != self.observed
+            || observations(directory, self.account, now, self.profile)? != self.observed
         {
             return Err(REFUSE);
         }
         self.pair.check(operator)?;
-        if observations(directory, self.account, now)? != self.observed {
+        if observations(directory, self.account, now, self.profile)? != self.observed {
             return Err(REFUSE);
         }
         Ok(())

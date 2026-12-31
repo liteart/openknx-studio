@@ -5,7 +5,8 @@
 use super::super::super::{PRIOR, history, host_binding, identity, snapshot};
 use super::super::failed_store::{Attempt, Original};
 use super::{
-    Accounts, Evidence, Failure, Observation, RECORDED, Receipt, Time, checked_hex, original_time,
+    Accounts, Evidence, Failure, Observation, Profile, RECORDED, Receipt, Time, checked_hex,
+    original_time,
 };
 use nix::unistd::{getegid, geteuid};
 use sha2::{Digest, Sha256};
@@ -25,17 +26,18 @@ fn identity_at(observed: &Observation) -> Original {
     }
 }
 
-struct Request<'a> {
-    parent: &'a File,
-    directory: &'a Path,
-    operator: &'a File,
-    files: &'a str,
-    original: Time,
-    recorded: &'a str,
+pub(super) struct Request<'a> {
+    pub(super) profile: Profile,
+    pub(super) parent: &'a File,
+    pub(super) directory: &'a Path,
+    pub(super) operator: &'a File,
+    pub(super) files: &'a str,
+    pub(super) original: Time,
+    pub(super) recorded: &'a str,
 }
 
 impl Request<'_> {
-    fn preserve(
+    pub(super) fn preserve(
         self,
         mut clock: impl FnMut() -> Result<u64, Failure>,
         mut observe: impl FnMut(&[u8], &[u8]) -> Result<identity::Observed, Failure>,
@@ -47,7 +49,7 @@ impl Request<'_> {
         let uid = identity::operator(&previous).map_err(|_| PRIOR_REFUSAL)?;
         let account = (geteuid().as_raw(), getegid().as_raw());
         let mut last = clock()?;
-        let evidence = Evidence::load(
+        let evidence = Evidence::load_profile(
             self.operator,
             self.directory,
             Accounts {
@@ -58,6 +60,7 @@ impl Request<'_> {
             self.original,
             self.recorded,
             last,
+            self.profile,
         )?;
         let initial_time = last;
         let review = &evidence.pair.review;
@@ -94,27 +97,44 @@ impl Request<'_> {
         };
         let acl = validate()?;
         quiet()?;
-        let [_, failed, execution, socket, ..] = &evidence.observed;
-        Attempt {
+        let observed = &evidence.observed;
+        let (failed, execution, socket) = (&observed[1], &observed[2], &observed[3]);
+        let attempt = Attempt {
             parent,
             directory: self.directory,
             acl: &acl,
             execution: identity_at(execution),
             socket: identity_at(socket),
             files: review.protected(),
-        }
-        .preserve_checked(
-            identity_at(failed),
+        };
+        let initial =
             // Compare all original names again while the store holds each
             // descriptor. After the first move it tracks their new locations.
             || {
                 evidence
                     .recheck(self.operator, self.directory, initial_time)
                     .is_ok()
-            },
-            || validate().is_ok_and(|actual| actual == acl),
-            || quiet().is_ok(),
-        )?;
+            };
+        match self.profile {
+            Profile::Archived => attempt.preserve_checked(
+                identity_at(failed),
+                initial,
+                || validate().is_ok_and(|actual| actual == acl),
+                || quiet().is_ok(),
+            ),
+            Profile::Unused => attempt.preserve_unused(
+                [
+                    identity_at(failed),
+                    identity_at(&observed[8]),
+                    identity_at(&observed[9]),
+                    identity_at(&observed[10]),
+                    identity_at(&observed[11]),
+                ],
+                initial,
+                || validate().is_ok_and(|actual| actual == acl),
+                || quiet().is_ok(),
+            ),
+        }?;
         Ok(evidence.receipt())
     }
 }
@@ -125,6 +145,7 @@ fn preserve(original: Time, image: &str, code: &str) -> Result<Receipt, Failure>
     let (parent, id) = installed(Tool::CheckedPreservation, image, code)?;
     let operator = operator_directory()?;
     let request = Request {
+        profile: Profile::Archived,
         parent: &parent,
         directory: super::store_path()?,
         operator: &operator,
@@ -193,10 +214,21 @@ impl Fixture<'_> {
     pub(crate) fn preserve(
         self,
         clock: impl FnMut() -> Result<u64, Failure>,
+        observe: impl FnMut() -> Result<identity::Observed, Failure>,
+        quiet: impl FnMut() -> Result<(), Failure>,
+    ) -> Result<Receipt, Failure> {
+        self.preserve_profile(Profile::Archived, clock, observe, quiet)
+    }
+
+    pub(crate) fn preserve_profile(
+        self,
+        profile: Profile,
+        clock: impl FnMut() -> Result<u64, Failure>,
         mut observe: impl FnMut() -> Result<identity::Observed, Failure>,
         quiet: impl FnMut() -> Result<(), Failure>,
     ) -> Result<Receipt, Failure> {
         Request {
+            profile,
             parent: self.store,
             directory: self.path,
             operator: self.operator,

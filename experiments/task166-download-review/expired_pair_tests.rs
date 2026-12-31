@@ -142,6 +142,10 @@ impl ExpiredPairFixture {
     }
 
     fn preserved() -> Self {
+        Self::preserved_profile(true)
+    }
+
+    fn preserved_profile(archive_diagnostic: bool) -> Self {
         use nix::unistd::{fchown, getegid, geteuid};
         use std::{
             fs,
@@ -219,7 +223,9 @@ impl ExpiredPairFixture {
         }
         let archive = ArchiveFixture { sample, files, acl };
         let diagnostic = archive.inspect().unwrap().diagnostic_sha256;
-        assert!(archive.preserve(&diagnostic).unwrap().archived);
+        if archive_diagnostic {
+            assert!(archive.preserve(&diagnostic).unwrap().archived);
+        }
         let failed = archive.store().join("replacement-failed");
         fs::create_dir(&failed).unwrap();
         fs::set_permissions(&failed, fs::Permissions::from_mode(0o700)).unwrap();
@@ -238,7 +244,9 @@ impl ExpiredPairFixture {
             expected: String::new(),
             expires,
         };
-        fixture.expected = fixture.independent_digest();
+        if archive_diagnostic {
+            fixture.expected = fixture.independent_digest();
+        }
         fixture
     }
 
@@ -252,7 +260,9 @@ impl ExpiredPairFixture {
         let mut bytes = b"openknx-studio.closed-diagnostic.v1\0".to_vec();
         bytes.extend(self.files.bytes());
         let root = fs::symlink_metadata(self.store.as_path()).unwrap();
-        let sock = fs::symlink_metadata(self.path("replacement-diagnostic.sock")).unwrap();
+        let sock = fs::symlink_metadata(self.path("replacement-diagnostic.sock"))
+            .or_else(|_| fs::symlink_metadata(self.path("replacement.sock")))
+            .unwrap();
         let ns: u64 = self.original.parse().unwrap();
         for value in [
             root.dev(),

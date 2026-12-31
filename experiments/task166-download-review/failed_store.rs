@@ -143,6 +143,7 @@ struct Leaf {
 enum Preservation<'a> {
     Failed,
     Checked(Original),
+    Unused([Original; 5]),
     Stopped {
         archives: [Original; 2],
         diagnostic: Original,
@@ -163,7 +164,7 @@ enum Preservation<'a> {
 impl Preservation<'_> {
     fn sockets(self) -> &'static [&'static str] {
         match self {
-            Self::Failed => &[SOCKET],
+            Self::Failed | Self::Unused(_) => &[SOCKET],
             Self::Checked(_) => &[CHECKED_SOCKET],
             Self::Stopped { .. } | Self::Interrupted { .. } | Self::RefusedControl { .. } => {
                 &[SOCKET, CHECKED_SOCKET]
@@ -183,6 +184,7 @@ impl Preservation<'_> {
     fn archive(self) -> &'static str {
         match self {
             Self::Failed => ARCHIVE,
+            Self::Unused(_) => "replacement-unused",
             Self::Checked(_) => CHECKED_ARCHIVE,
             Self::Stopped { .. } => STOPPED_ARCHIVE,
             Self::Interrupted { .. } => INTERRUPTED_ARCHIVE,
@@ -396,6 +398,22 @@ impl Attempt<'_> {
         )
     }
 
+    pub(in super::super) fn preserve_unused(
+        &self,
+        archives: [Original; 5],
+        initial: impl FnOnce() -> bool,
+        recheck: impl FnMut() -> bool,
+        confirm: impl FnOnce() -> bool,
+    ) -> Result<(), Failure> {
+        self.preserve_mode(
+            Preservation::Unused(archives),
+            initial,
+            recheck,
+            confirm,
+            |_| true,
+        )
+    }
+
     // The separate caller is integrated only after this store proof.
     #[allow(dead_code)]
     pub(in super::super) fn preserve_stopped(
@@ -519,6 +537,13 @@ impl Attempt<'_> {
             let originals = match preservation {
                 Preservation::Failed => vec![],
                 Preservation::Checked(original) => vec![(ARCHIVE, original)],
+                Preservation::Unused(archives) => vec![
+                    (ARCHIVE, archives[0]),
+                    (CHECKED_ARCHIVE, archives[1]),
+                    (STOPPED_ARCHIVE, archives[2]),
+                    (INTERRUPTED_ARCHIVE, archives[3]),
+                    (REFUSED_CONTROL_ARCHIVE, archives[4]),
+                ],
                 Preservation::Stopped { archives, .. } => {
                     vec![(ARCHIVE, archives[0]), (CHECKED_ARCHIVE, archives[1])]
                 }
