@@ -607,13 +607,17 @@ The two preflight negatives detach the grid or clear the disabled
 setting. Neither may enter the query or reach a callback.
 
 The Windows comparison requires one disabled-route witness and three
-case markers in addition to the original 19 cases. The complete
-30-line UTF-8 receipt occupies 3,297 bytes with Windows line endings.
-The output limit remains 4,096 bytes. The local PowerShell self-test
-checks the expected receipt with synthetic inputs. Only a separate
-Windows run can establish actual routing on this framework. No fixture
-establishes that the original group tree exists or that its handler
-reaches the host.
+case markers in addition to the original 19 cases. The disabled-route
+checkpoint used a 30-line receipt. The current comparison also includes
+the binding and retained-query records. The complete 34-line UTF-8
+receipt occupies 3,951 of 4,096 bytes with CRLF after every line.
+The limit applies to the owned WPF receipt inside the 57-line Windows
+run record. Preserve the final CRLF when comparing bytes.
+
+The [Windows run](../tasks/Task-013.md#retained-query-on-windows--2026-12-31)
+verified routing on the owned fixture. The local PowerShell self-test
+uses synthetic inputs. Neither establishes that the original group
+tree exists or that its handler reaches the host.
 
 ## Interpretation references
 
