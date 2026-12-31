@@ -38,8 +38,8 @@ Prove the end-to-end KNXPROD-to-device chain on the approved reference device, w
 ## Acceptance Criteria
 
 - [ ] AC-001: The selected device runs the compiled application/configuration and responds to the intended group binding.
-- [ ] AC-002: Evidence links the original KNXPROD hash, editor/fork commits and plan/image hashes.
-- [ ] AC-003: Failed/uncertain steps are reflected in the result and do not count as a verified download.
+- [x] AC-002: Evidence links the original KNXPROD hash, editor/fork commits and plan/image hashes.
+- [x] AC-003: Failed/uncertain steps are reflected in the result and do not count as a verified download.
 
 ## Dependencies to Other Tasks
 
@@ -133,16 +133,21 @@ See [RISKS-AND-INPUTS.md](../docs/RISKS-AND-INPUTS.md). Do not guess missing app
 
 ### Current decision · 2026-12-31
 
-**Blocked after a partial hardware download.** TEST-001 failed at
-zero-based step 15 after three accepted unload operations. TEST-002
-has no successful download to verify. TEST-003 passed in simulation.
-See the [interruption record](#interrupted-hardware-download--2026-12-31).
-Keep the protected journal, spent assertion and both socket records.
-The Task-218 helper is specific to the earlier pre-dispatch refusal.
-Never use it for this attempt. Do not resume, replay, or overwrite it.
+**Blocked pending a successful independent download and verification.**
+The earlier [step 15 interruption](#interrupted-hardware-download--2026-12-31)
+was followed by [manual recovery and six checks](#independent-recovery-check--2026-12-31).
+The corrected plan was qualified offline. Its [approved attempt](#corrected-plan-stopped-before-dispatch--2026-12-31)
+stopped before dispatch at index zero. No write or restart resulted from
+that attempt. Preserve the spent records under the [new profile](Task-229.md).
+Never replay an earlier operation. [Package qualification](Task-230.md)
+does not authorize installation or preservation.
 
-Resolve the Device Control mismatch against independent evidence before
-qualifying any new plan. A fresh starting image, recovery check, locked
+[AC-002 and AC-003](#corrected-review-evidence-chain--2026-12-31)
+hold for the recorded attempts. AC-001 remains open. TEST-001 has
+no successful hardware download, TEST-002 has no deployed test image
+to verify and TEST-003 passed in simulation.
+
+A fresh starting image, recovery check, locked
 identity and separate human approval are required. After a successful
 download and confirmed writer retirement, require [independent image
 readback](../docs/POC-C-DOWNLOAD-PLAN.md#independent-image-readback),
@@ -2450,3 +2455,40 @@ The local comparison controls and synthetic status tests passed.
 passed 73 simulated page tests. These do not exercise Safari focus.
 No further bus operation, new approval, archive move or retry occurred.
 Task-027 remains Blocked.
+
+## Corrected review evidence chain · 2026-12-31
+
+AC-002 PASS for the consumed corrected selection. The private verifier
+matched the candidate inventory to editor
+`8ffef54d9f3ccfd8201c5ce39a4b845249d1b576` and fork
+`a494c9e1d3c4fcf6ca27aa04cdf2f898380061f0`. It checked the foreground
+host SHA-256 and CDHash, selection and material hashes, and the same
+target parameters in the independent Before input. Both measured
+product copies matched SHA-256
+`c8feaa000ca891df90b455a4ae27de9e1c0e3d3e5cf53e63cf944807f755c7e9`.
+
+The verifier checked the published preview hash and recomputed the
+proposal digest from the unescaped full proposal. It matched the
+selection, publication and recorded start. The proposal fields matched
+the product, corrected plan, observed Before and distinct planned image
+digests. Substituting any one of the four failed. The private report
+retains the exact digests. Repeat these checks with fresh evidence for
+any future selection.
+
+AC-003 PASS for failure accounting. The [interrupted attempt](#interrupted-hardware-download--2026-12-31)
+remains unsuccessful after ETS recovery. The separately verified
+[pre-dispatch refusal](#corrected-plan-stopped-before-dispatch--2026-12-31)
+contains no attempted step and no physical success. Neither result
+satisfies AC-001. No new device contact or privileged read occurred.
+
+Offline commands from the private Task-027 evidence root on macOS 27.2.1
+with Python 3.14.6 follow. The chain check needs the retained selection.
+
+```sh
+python3 -IB check_control_before.py
+python3 -IB verify_control_chain.py --offline
+python3 -IB live-control220-027/verify_refusal.py
+```
+
+Verifier SHA-256 `20369991e54178e6b4e36554dc9dd6ba8e478062c60eb7f75882b712cf66c465`.
+Report SHA-256 `2e2afb841babfd413a666cad8ba5609492704e2d05e1edea479c8d28022945fb`.
