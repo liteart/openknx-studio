@@ -2572,3 +2572,18 @@ earlier archive directories, and absence of both socket names, staging,
 the execution directory and the four files at their working paths.
 Private evidence is in `unused-preservation-027`. No service, browser,
 device operation or new authorization occurred. AC-001 remains open.
+
+### Fresh baseline after unused review preservation · 2026-12-31
+
+The owner confirmed unchanged firmware and authorized one continuous
+read. The offline input check and the single read both passed using
+the same pinned Task-180 binary and corrected plan. The private
+`continuous-control-3` report SHA-256 is
+`e5c3dace7a6a106a8831b43cc37108c7a557c17c1f62fe4be7a8ed69736bfc2c`.
+The independent `python3 -IB check_control_before3.py` comparison
+verified both events, stable inputs, the reference image, the distinct
+planned image, the deadline and both connection closures. All 76
+memory reads succeeded across 868 bytes. The session took 12,645 ms.
+The result was `different_before`, as expected for the original
+configuration. No device authorization, write or restart occurred.
+This observation does not establish download success.
