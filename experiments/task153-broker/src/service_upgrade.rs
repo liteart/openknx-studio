@@ -199,6 +199,7 @@ pub(crate) fn check_service_image_path(image: &str) -> Result<(), Error> {
             | "/Library/PrivilegedHelperTools/org.openknxstudio.replacement"
             | "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-next"
             | "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-next220"
+            | "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-next233"
     ) {
         return Err(Error::ProcessInspectionInconclusive);
     }
@@ -492,3 +493,30 @@ pub fn run(args: Vec<OsString>) -> Result<(), Error> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+#[test]
+fn restart_diagnostic_image_path_is_an_exact_additive_selection() {
+    let path = "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-next233";
+    assert_eq!(check_service_image_path(path), Ok(()));
+    for invalid in [
+        format!("{path}0"),
+        format!("{path}/"),
+        path.replace("/org.openknxstudio", "/./org.openknxstudio"),
+        "org.openknxstudio.replacement-next233".to_owned(),
+        "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-update236".to_owned(),
+    ] {
+        assert_eq!(
+            check_service_image_path(&invalid),
+            Err(Error::ProcessInspectionInconclusive)
+        );
+    }
+    for previous in [
+        "/Library/PrivilegedHelperTools/org.openknxstudio.operator",
+        "/Library/PrivilegedHelperTools/org.openknxstudio.replacement",
+        "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-next",
+        "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-next220",
+    ] {
+        assert_eq!(check_service_image_path(previous), Ok(()));
+    }
+}

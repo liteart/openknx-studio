@@ -203,12 +203,7 @@ fn update_host_rejects_active_pending_unknown_or_missing_retired_state() {
         fixture.pair(false);
         assert_eq!(fs::read(fixture.data(name)).unwrap(), b"must remain");
     }
-    for name in [
-        "enrollment.lock",
-        "replacement-checked",
-        "replacement-stopped",
-        "replacement-interrupted",
-    ] {
+    for name in std::iter::once("enrollment.lock").chain(DIRECTORIES) {
         let fixture = Fixture::new();
         if name == "enrollment.lock" {
             fs::remove_file(fixture.data(name)).unwrap();
@@ -370,14 +365,37 @@ fn update_host_keeps_the_prior_rollback_pair_unmodified() {
         "org.openknxstudio.replacement-next",
         "org.openknxstudio.replacement-update",
         "org.openknxstudio.replacement-update220",
+        "org.openknxstudio.replacement-update226",
+        "org.openknxstudio.replacement-next220",
     ];
     for name in legacy {
         write(&fixture.helper(name), b"prior rollback", 0o755);
     }
+    let originals = legacy.map(|name| {
+        stamp(
+            &File::open(fixture.helper(name)).unwrap(),
+            geteuid().as_raw(),
+            getegid().as_raw(),
+            0o755,
+            false,
+        )
+        .unwrap()
+    });
     for action in [Action::Activate, Action::Restore] {
         fixture.run(action).unwrap();
-        for name in legacy {
+        for (name, original) in legacy.into_iter().zip(originals) {
             assert_eq!(fs::read(fixture.helper(name)).unwrap(), b"prior rollback");
+            assert_eq!(
+                stamp(
+                    &File::open(fixture.helper(name)).unwrap(),
+                    geteuid().as_raw(),
+                    getegid().as_raw(),
+                    0o755,
+                    false,
+                )
+                .unwrap(),
+                original
+            );
         }
     }
 }
@@ -411,4 +429,239 @@ fn update_host_checks_the_actual_pair_against_the_shared_inspection_policy() {
         .is_ok()
     );
     assert!(service_upgrade::check_service_image_path(EXECUTABLE).is_err());
+}
+
+#[test]
+fn update_host_restart_profile_pins_the_control_and_restart_diagnostic_inventories() {
+    assert_eq!(UPDATER, "org.openknxstudio.replacement-update236");
+    assert_eq!(NEXT, "org.openknxstudio.replacement-next233");
+    assert_eq!(EXECUTABLE, format!("{HELPERS}/{UPDATER}"));
+    assert_eq!(
+        OLD_SHA,
+        "3976555d5a75541c696ce84fabaefbb6413fceddda1064a927245b67d904cd0a"
+    );
+    assert_eq!(OLD_CODE, "d21698bc6e97c9cee1df574b0c764ea0b01295bd");
+    assert_eq!(
+        NEW_SHA,
+        "33028ed5ca06673bf69d207dede33b0e1702cc75fa799bf230b4db9ecd8b58cc"
+    );
+    assert_eq!(NEW_CODE, "8923ff99d48ba1c1d454856762b98e4804bf5477");
+    assert_eq!(
+        DIRECTORIES,
+        [
+            "execution",
+            "replacement-failed",
+            "replacement-checked",
+            "replacement-stopped",
+            "replacement-interrupted",
+            "replacement-refused-control",
+            "replacement-unused",
+            "replacement-restart-uncertain",
+        ]
+    );
+}
+
+#[test]
+fn update_host_restart_profile_refuses_missing_substituted_and_stale_state_in_both_directions() {
+    for action in [Action::Activate, Action::Restore] {
+        for name in DIRECTORIES {
+            for substitute in [false, true] {
+                let fixture = Fixture::new();
+                if action == Action::Restore {
+                    fixture.run(Action::Activate).unwrap();
+                }
+                fs::rename(
+                    fixture.data(name),
+                    fixture.root.path().join("retained-evidence"),
+                )
+                .unwrap();
+                if substitute {
+                    symlink(
+                        fixture.root.path().join("retained-evidence"),
+                        fixture.data(name),
+                    )
+                    .unwrap();
+                }
+                assert_eq!(
+                    fixture.run(action),
+                    Err(Error::State),
+                    "{action:?}/{name}/{substitute}"
+                );
+                fixture.pair(action == Action::Restore);
+                assert_eq!(
+                    fs::read(
+                        fixture
+                            .root
+                            .path()
+                            .join("retained-evidence/unopened-evidence")
+                    )
+                    .unwrap(),
+                    b"opaque\n"
+                );
+            }
+        }
+        for name in [CURRENT, NEXT] {
+            for stale in [false, true] {
+                let fixture = Fixture::new();
+                if action == Action::Restore {
+                    fixture.run(Action::Activate).unwrap();
+                }
+                let retained = fixture.root.path().join("retained-host");
+                fs::rename(fixture.helper(name), &retained).unwrap();
+                // A valid image under an older name must never substitute for
+                // the required current/next233 leaf. A stale fixed leaf also fails.
+                write(
+                    &fixture.helper("org.openknxstudio.replacement-next220"),
+                    NEW_BYTES,
+                    0o755,
+                );
+                if stale {
+                    write(&fixture.helper(name), b"stale candidate", 0o755);
+                }
+                assert_eq!(
+                    fixture.run(action),
+                    Err(Error::State),
+                    "{action:?}/{name}/{stale}"
+                );
+                assert_eq!(
+                    fs::read(retained).unwrap(),
+                    if (name == CURRENT) == (action == Action::Activate) {
+                        OLD_BYTES
+                    } else {
+                        NEW_BYTES
+                    }
+                );
+                assert_eq!(
+                    fs::read(fixture.helper("org.openknxstudio.replacement-next220")).unwrap(),
+                    NEW_BYTES
+                );
+                if stale {
+                    assert_eq!(fs::read(fixture.helper(name)).unwrap(), b"stale candidate");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn update_host_restart_profile_keeps_both_directions_locked_quiet_and_nonresuming() {
+    for action in [Action::Activate, Action::Restore] {
+        let setup = || {
+            let fixture = Fixture::new();
+            if action == Action::Restore {
+                fixture.run(Action::Activate).unwrap();
+            }
+            fixture
+        };
+        let fixture = setup();
+        let lock = existing_lock(&fixture.cx()).unwrap();
+        assert_eq!(fixture.run(action), Err(Error::Busy));
+        fixture.pair(action == Action::Restore);
+        drop(lock);
+        for stage in [Stage::Prepared, Stage::Exchanged, Stage::Synced] {
+            let fixture = setup();
+            let result = exchange(
+                &fixture.cx(),
+                action,
+                old(),
+                new(),
+                signature,
+                || Ok(()),
+                |seen| {
+                    if seen == stage {
+                        Err(Error::State)
+                    } else {
+                        Ok(())
+                    }
+                },
+            );
+            assert_eq!(
+                result,
+                Err(if stage == Stage::Prepared {
+                    Error::State
+                } else {
+                    Error::Uncertain
+                })
+            );
+            fixture.pair((action == Action::Restore) == (stage == Stage::Prepared));
+            if stage != Stage::Prepared {
+                assert_eq!(fixture.run(action), Err(Error::State));
+            }
+        }
+        for after in [false, true] {
+            let fixture = setup();
+            let calls = Cell::new(0);
+            let result = exchange(
+                &fixture.cx(),
+                action,
+                old(),
+                new(),
+                signature,
+                || {
+                    calls.set(calls.get() + 1);
+                    if calls.get() == if after { 2 } else { 1 } {
+                        Err(Error::Conflict)
+                    } else {
+                        Ok(())
+                    }
+                },
+                |_| Ok(()),
+            );
+            assert_eq!(
+                result,
+                Err(if after {
+                    Error::Uncertain
+                } else {
+                    Error::Conflict
+                })
+            );
+            fixture.pair((action == Action::Restore) != after);
+        }
+    }
+}
+
+#[test]
+fn update_host_restart_profile_keeps_all_archive_identities_through_exchange() {
+    for action in [Action::Activate, Action::Restore] {
+        for name in DIRECTORIES {
+            let fixture = Fixture::new();
+            if action == Action::Restore {
+                fixture.run(Action::Activate).unwrap();
+            }
+            let result = exchange(
+                &fixture.cx(),
+                action,
+                old(),
+                new(),
+                signature,
+                || Ok(()),
+                |stage| {
+                    if stage == Stage::Exchanged {
+                        fs::rename(
+                            fixture.data(name),
+                            fixture.root.path().join("retained-evidence"),
+                        )
+                        .unwrap();
+                        fs::create_dir(fixture.data(name)).unwrap();
+                        fs::set_permissions(fixture.data(name), fs::Permissions::from_mode(0o700))
+                            .unwrap();
+                    }
+                    Ok(())
+                },
+            );
+            assert_eq!(result, Err(Error::Uncertain), "{action:?}/{name}");
+            fixture.pair(action == Action::Activate);
+            assert_eq!(
+                fs::read(
+                    fixture
+                        .root
+                        .path()
+                        .join("retained-evidence/unopened-evidence")
+                )
+                .unwrap(),
+                b"opaque\n"
+            );
+            assert_eq!(fs::read_dir(fixture.data(name)).unwrap().count(), 0);
+        }
+    }
 }

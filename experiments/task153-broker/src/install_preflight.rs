@@ -69,6 +69,10 @@ fn destinations(arguments: &[std::ffi::OsString]) -> Result<&'static [&'static s
             "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-update",
             "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-next",
         ]),
+        [argument] if argument == "--replacement-update236" => Ok(&[
+            "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-update236",
+            "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-next233",
+        ]),
         [argument] if argument == "--replacement-update226" => {
             Ok(&["/Library/PrivilegedHelperTools/org.openknxstudio.replacement-update226"])
         }
@@ -447,6 +451,57 @@ mod tests {
     }
 
     #[test]
+    fn restart_diagnostic_update_is_an_independent_additive_pair() {
+        let mode = "--replacement-update236";
+        let expected = [
+            "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-update236",
+            "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-next233",
+        ];
+        assert_eq!(destinations(&[mode.into()]), Ok(&expected[..]));
+        for previous in [
+            "--helpers",
+            "--daemon",
+            "--provisioner",
+            "--recovery",
+            "--service-upgrade",
+            "--replacement",
+            "--replacement-retire",
+            "--replacement-checked",
+            "--replacement-stopped",
+            "--replacement-interrupted",
+            "--replacement-refused-control",
+            "--replacement-unused",
+            "--replacement-update",
+            "--replacement-update220",
+            "--replacement-update226",
+            "--replacement-place220",
+        ] {
+            assert!(
+                destinations(&[previous.into()])
+                    .unwrap()
+                    .iter()
+                    .all(|path| !expected.contains(path))
+            );
+            assert!(destinations(&[previous.into(), mode.into()]).is_err());
+            assert!(destinations(&[mode.into(), previous.into()]).is_err());
+        }
+        for invalid in [
+            vec![],
+            vec![mode, ""],
+            vec![mode, mode],
+            vec![mode, "/arbitrary"],
+            vec!["--replacement-update236="],
+            vec!["--replacement-update236 "],
+            vec![" --replacement-update236"],
+            vec!["--Replacement-update236"],
+            vec!["--replacement-next233"],
+        ] {
+            let args: Vec<_> = invalid.into_iter().map(std::ffi::OsString::from).collect();
+            assert!(destinations(&args).is_err());
+        }
+    }
+
+    #[test]
     fn control_update_component_checks_only_its_two_unused_names() {
         let expected = [
             "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-update220",
@@ -682,6 +737,7 @@ mod tests {
             .chain(destinations(&["--replacement-refused-control".into()]).unwrap())
             .chain(destinations(&["--replacement-unused".into()]).unwrap())
             .chain(destinations(&["--replacement-restart-uncertain".into()]).unwrap())
+            .chain(destinations(&["--replacement-update236".into()]).unwrap())
             .chain(destinations(&["--replacement-update220".into()]).unwrap())
             .chain(destinations(&["--replacement-place220".into()]).unwrap());
         for fixed in selected {

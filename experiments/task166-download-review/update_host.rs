@@ -21,21 +21,21 @@ use std::{
 
 const HELPERS: &str = "/Library/PrivilegedHelperTools";
 const STORE: &str = "/private/var/db/org.openknxstudio.operator";
-const UPDATER: &str = "org.openknxstudio.replacement-update226";
+const UPDATER: &str = "org.openknxstudio.replacement-update236";
 const CURRENT: &str = "org.openknxstudio.replacement";
-const NEXT: &str = "org.openknxstudio.replacement-next220";
-const EXECUTABLE: &str = "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-update226";
+const NEXT: &str = "org.openknxstudio.replacement-next233";
+const EXECUTABLE: &str = "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-update236";
 const SERVICE_IMAGES: [&str; 3] = [
     "/Library/PrivilegedHelperTools/org.openknxstudio.operator",
     "/Library/PrivilegedHelperTools/org.openknxstudio.replacement",
-    "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-next220",
+    "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-next233",
 ];
 const MAX_IMAGE: u64 = 128 * 1024 * 1024;
-// Task-216 review216 and Task-220 control220 foreground inventories, respectively.
-const OLD_SHA: &str = "c9502bac5d320edcfcb98d346c555c74b5a019ddf6107160d044b7af3432dbe4";
-const OLD_CODE: &str = "dadfa29445bb4bcf4999a0ae96e7ec3ee6e3dc7a";
-const NEW_SHA: &str = "3976555d5a75541c696ce84fabaefbb6413fceddda1064a927245b67d904cd0a";
-const NEW_CODE: &str = "d21698bc6e97c9cee1df574b0c764ea0b01295bd";
+// Task-220 control220 and Task-233 restart diagnostic foreground inventories, respectively.
+const OLD_SHA: &str = "3976555d5a75541c696ce84fabaefbb6413fceddda1064a927245b67d904cd0a";
+const OLD_CODE: &str = "d21698bc6e97c9cee1df574b0c764ea0b01295bd";
+const NEW_SHA: &str = "33028ed5ca06673bf69d207dede33b0e1702cc75fa799bf230b4db9ecd8b58cc";
+const NEW_CODE: &str = "8923ff99d48ba1c1d454856762b98e4804bf5477";
 const FILES: [&str; 5] = [
     "config.json",
     "service-manifest.json",
@@ -43,12 +43,15 @@ const FILES: [&str; 5] = [
     "verified-assertion.json",
     "enrollment.lock",
 ];
-const DIRECTORIES: [&str; 5] = [
+const DIRECTORIES: [&str; 8] = [
     "execution",
     "replacement-failed",
     "replacement-checked",
     "replacement-stopped",
     "replacement-interrupted",
+    "replacement-refused-control",
+    "replacement-unused",
+    "replacement-restart-uncertain",
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

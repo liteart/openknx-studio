@@ -3014,3 +3014,14 @@ Keep all six prior archives and reject an occupied destination, a changed
 credential or a live endpoint. Do not retry after a move error. Preserve
 the evidence for reconciliation. Archival neither releases a journal for
 After nor authorizes a new review or automatic device operation.
+
+### Restart diagnostic host selection
+
+[Task-235](../tasks/Task-235.md) qualifies only the incident helper.
+[Task-236](../tasks/Task-236.md) separately binds the reviewed Control
+and diagnostic host bytes to the reversible exchange. The updater
+requires all seven prior archives, the original enrollment files and
+the historical execution directory. Keep the service stopped and the
+operator session exclusive. A separate human decision is required for
+activation or restoration. On uncertainty preserve both files and
+reconcile before further action. The placement plan is unchanged.
