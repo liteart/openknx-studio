@@ -53,6 +53,9 @@ fn destinations(arguments: &[std::ffi::OsString]) -> Result<&'static [&'static s
         [argument] if argument == "--replacement-stopped" => {
             Ok(&["/Library/PrivilegedHelperTools/org.openknxstudio.replacement-stopped"])
         }
+        [argument] if argument == "--replacement-interrupted" => {
+            Ok(&["/Library/PrivilegedHelperTools/org.openknxstudio.replacement-interrupted"])
+        }
         [argument] if argument == "--replacement-update" => Ok(&[
             "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-update",
             "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-next",
@@ -159,6 +162,37 @@ mod tests {
             "--replacement-stopped=",
             "--replacement-stopped ",
             "--Replacement-stopped",
+        ] {
+            assert!(destinations(&[bad.into()]).is_err());
+        }
+        assert!(destinations(&[mode.into(), mode.into()]).is_err());
+    }
+
+    #[test]
+    fn interrupted_review_helper_checks_one_new_destination_only() {
+        let leaf = "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-interrupted";
+        let mode = "--replacement-interrupted";
+        assert_eq!(destinations(&[mode.into()]), Ok(&[leaf][..]));
+        for other in [
+            "--replacement",
+            "--replacement-retire",
+            "--replacement-checked",
+            "--replacement-stopped",
+            "--replacement-update",
+            "--helpers",
+            "--daemon",
+            "--provisioner",
+            "--service-upgrade",
+            "--recovery",
+        ] {
+            assert!(!destinations(&[other.into()]).unwrap().contains(&leaf));
+            assert!(destinations(&[other.into(), mode.into()]).is_err());
+            assert!(destinations(&[mode.into(), other.into()]).is_err());
+        }
+        for bad in [
+            "--replacement-interrupted=",
+            "--replacement-interrupted ",
+            "--Replacement-interrupted",
         ] {
             assert!(destinations(&[bad.into()]).is_err());
         }
@@ -393,7 +427,8 @@ mod tests {
             .iter()
             .chain(destinations(&["--replacement-retire".into()]).unwrap())
             .chain(destinations(&["--replacement-checked".into()]).unwrap())
-            .chain(destinations(&["--replacement-stopped".into()]).unwrap());
+            .chain(destinations(&["--replacement-stopped".into()]).unwrap())
+            .chain(destinations(&["--replacement-interrupted".into()]).unwrap());
         for fixed in selected {
             for kind in ["file", "directory", "symlink", "dangling"] {
                 let directory = tempfile::tempdir().unwrap();

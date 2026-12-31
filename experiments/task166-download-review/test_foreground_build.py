@@ -49,7 +49,7 @@ def metadata(base, profile=BUILD.FOREGROUND):
         for name, source in profile.commands.items()
     ]
     resolve = {"root": BUILD.BROKER}
-    if profile in (BUILD.ADMINISTRATION, BUILD.RETIREMENT, BUILD.CHECKED, BUILD.STOPPED, BUILD.UPDATE):
+    if profile in (BUILD.ADMINISTRATION, BUILD.RETIREMENT, BUILD.CHECKED, BUILD.STOPPED, BUILD.INTERRUPTED, BUILD.UPDATE):
         rev = "287bd5c94644688ac2eb93bf09f10a37bc509e0c"
         packages.append(
             {
@@ -516,6 +516,32 @@ class StoppedBuildTests(unittest.TestCase):
                 VERIFY.run(build_stopped=True, **{mode: True})
 
 
+class InterruptedBuildTests(unittest.TestCase):
+    def test_pinned_interrupted_commands(self):
+        self.assertEqual(
+            BUILD.INTERRUPTED.commands,
+            {
+                "task221-preserve-interrupted": "interrupted_main.rs",
+                "task153-install-preflight": "install_preflight.rs",
+            },
+        )
+        self.assertEqual(BUILD.INTERRUPTED.graph, BUILD.ADMINISTRATION.graph)
+        self.assertEqual(BUILD.INTERRUPTED.local, BUILD.ADMINISTRATION.local)
+        for mode in (
+            "connected",
+            "build_checked",
+            "build_stopped",
+            "build_retirement",
+            "build_administration",
+            "update_only",
+            "build_update",
+            "checked_archive_only",
+            "placement_only",
+        ):
+            with self.subTest(mode=mode), self.assertRaises(ValueError):
+                VERIFY.run(build_interrupted=True, **{mode: True})
+
+
 class CheckedBuildTests(unittest.TestCase):
     def test_checked_profile_selects_only_the_new_helper_and_preflight(self):
         profile = BUILD.CHECKED
@@ -599,6 +625,9 @@ class CheckedBuildTests(unittest.TestCase):
     def test_stopped_build_rejects_changed_origins_features_and_graph(self):
         self.check_archive_build(BUILD.STOPPED, "task218-preserve-stopped")
 
+    def test_interrupted_build_rejects_changed_origins_features_and_graph(self):
+        self.check_archive_build(BUILD.INTERRUPTED, "task221-preserve-interrupted")
+
     def check_archive_build(self, profile, helper):
         base = Path("/example")
         BUILD.check_commands(base, metadata(base, profile), profile)
@@ -640,7 +669,7 @@ class CheckedBuildTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             base = Path(directory).resolve()
             doc, cargo = metadata(base, profile), mock.Mock()
-            for other in ("administration", "retirement", "update", "checked", "stopped"):
+            for other in ("administration", "retirement", "update", "checked", "stopped", "interrupted"):
                 if other == profile.name:
                     continue
                 with (

@@ -93,6 +93,9 @@ Prove the end-to-end KNXPROD-to-device chain on the approved reference device, w
 - [Task-218](Task-218.md) qualifies offline preservation after a refused handoff.
 - [Task-219](Task-219.md) supplies the separate preservation package.
 - [Task-220](Task-220.md) is required before qualifying the corrected Device Control plan.
+- [Task-221](Task-221.md) covers preservation after the allocation interruption.
+- [Task-222](Task-222.md) checks the replacement timing in the independent reader.
+- [Task-223](Task-223.md) packages the separate interruption helper.
 
 **Required phase gate:** None; execute only satisfied prerequisites and approved lab actions.
 

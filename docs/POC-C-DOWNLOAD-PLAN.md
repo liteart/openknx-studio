@@ -2835,3 +2835,14 @@ retained locations on failure or lost output. Never repeat a move.
 
 The archived journal remains quarantined. Preservation cannot establish
 success, issue authority, reuse the plan or qualify a replacement host.
+
+### Local package for the interrupted allocation
+
+[Task-223](../tasks/Task-223.md) builds only the interruption helper
+and preflight with the offline graph. The preinstall checks the unused
+`org.openknxstudio.replacement-interrupted` destination. Before requesting
+installation verify the exact package digest and inventory, including
+the expanded preinstall, executable owner, mode and code identities.
+Only the owner opens the unsigned package. Stop on a macOS refusal.
+Recheck the installed image and obtain a separate preservation approval.
+No service, host upgrade or KNX action is included.

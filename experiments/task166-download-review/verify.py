@@ -372,10 +372,10 @@ def run(connected=False, *, terminal_only=False, device_only=False, after_reader
         connection_only=False, transfer_only=False, build_foreground=False, placement_only=False, archive_only=False,
         build_administration=False, failed_diagnostic_only=False, failed_archive_only=False,
         build_retirement=False, expired_pair_only=False, checked_archive_only=False, build_checked=False,
-        update_only=False, build_update=False, build_stopped=False):
+        update_only=False, build_update=False, build_stopped=False, build_interrupted=False):
     offline_proofs = sum((placement_only, archive_only, failed_diagnostic_only, failed_archive_only,
                           expired_pair_only, checked_archive_only, update_only))
-    offline_builds = sum((build_administration, build_retirement, build_checked, build_update, build_stopped))
+    offline_builds = sum((build_administration, build_retirement, build_checked, build_update, build_stopped, build_interrupted))
     offline_build = offline_builds != 0
     if offline_build and (connected or terminal_only or device_only or after_reader is not None or
                           connection_only or transfer_only or build_foreground or offline_proofs or
@@ -499,9 +499,9 @@ def run(connected=False, *, terminal_only=False, device_only=False, after_reader
             if not (build_administration or build_update):
                 stage_failed_diagnostic(broker, journal)
                 stage_failed_archive(broker, journal)
-                if not offline_build or build_checked or build_stopped:
+                if not offline_build or build_checked or build_stopped or build_interrupted:
                     stage_expired_pair(broker, journal)
-                    if not offline_build or build_stopped:
+                    if not offline_build or build_stopped or build_interrupted:
                         stage_stopped(broker, journal)
         if connected:
             import verify_connected
@@ -551,7 +551,8 @@ def run(connected=False, *, terminal_only=False, device_only=False, after_reader
             import foreground_build
             foreground_build.build(base, json.loads(result.stdout), cargo,
                                    administration=build_administration, retirement=build_retirement,
-                                   checked=build_checked, update=build_update, stopped=build_stopped)
+                                   checked=build_checked, update=build_update, stopped=build_stopped,
+                                   interrupted=build_interrupted)
             return
         if update_only:
             args = ("--locked", "--offline")
@@ -677,10 +678,10 @@ if __name__ == "__main__":
     if options not in ([], ["--placement-only"], ["--archive-only"], ["--failed-diagnostic-only"],
                        ["--failed-archive-only"], ["--expired-pair-only"], ["--checked-archive-only"],
                        ["--build-administration"], ["--build-retirement"], ["--build-checked"],
-                       ["--build-stopped"], ["--build-update"], ["--update-only"]):
+                       ["--build-stopped"], ["--build-interrupted"], ["--build-update"], ["--update-only"]):
         raise SystemExit("Expected no argument, --placement-only, --archive-only, "
                          "--failed-diagnostic-only, --failed-archive-only, --expired-pair-only, "
-                         "--checked-archive-only, --build-administration, --build-retirement, --build-checked, --build-stopped, --build-update or --update-only.")
+                         "--checked-archive-only, --build-administration, --build-retirement, --build-checked, --build-stopped, --build-interrupted, --build-update or --update-only.")
     run(placement_only=options == ["--placement-only"], archive_only=options == ["--archive-only"],
         failed_diagnostic_only=options == ["--failed-diagnostic-only"],
         failed_archive_only=options == ["--failed-archive-only"],
@@ -688,6 +689,7 @@ if __name__ == "__main__":
         checked_archive_only=options == ["--checked-archive-only"],
         build_administration=options == ["--build-administration"],
         build_retirement=options == ["--build-retirement"],
+        build_interrupted=options == ["--build-interrupted"],
         build_stopped=options == ["--build-stopped"],
         build_checked=options == ["--build-checked"],
         update_only=options == ["--update-only"], build_update=options == ["--build-update"])
