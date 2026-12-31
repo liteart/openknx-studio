@@ -239,7 +239,7 @@ pub(crate) enum Failure {
     Selection,
     Exchange,
     MemoryDeadline,
-    Restart,
+    Restart(RestartFailure),
     Cleanup,
     Cancelled,
     Expired,
@@ -262,12 +262,70 @@ impl Failure {
             Self::Selection => "download_link.selection",
             Self::Exchange => "download_link.exchange",
             Self::MemoryDeadline => "download_link.memory_deadline",
-            Self::Restart => "download_link.restart",
+            Self::Restart(reason) => reason.key(),
             Self::Cleanup => "download_link.cleanup",
             Self::Cancelled => "download_link.cancelled",
             Self::Expired => "download_link.expired",
             Self::Budget => "download_link.insufficient_window",
             Self::Journal(error) => error.key(),
+        }
+    }
+
+    pub(crate) fn restart(error: ManagementSessionError) -> Self {
+        Self::Restart(match error {
+            ManagementSessionError::Deadline => RestartFailure::Deadline,
+            ManagementSessionError::Budget => RestartFailure::Budget,
+            ManagementSessionError::GatewayRejected(_) => RestartFailure::GatewayRejected,
+            ManagementSessionError::NetworkRejected => RestartFailure::NetworkRejected,
+            ManagementSessionError::PeerDisconnected => RestartFailure::PeerDisconnected,
+            ManagementSessionError::TargetSequence => RestartFailure::TargetSequence,
+            ManagementSessionError::TargetNak => RestartFailure::TargetNak,
+            ManagementSessionError::TargetAckTimeout => RestartFailure::TargetAckTimeout,
+            ManagementSessionError::IdleExpired => RestartFailure::IdleExpired,
+            ManagementSessionError::InvalidState => RestartFailure::InvalidState,
+            ManagementSessionError::InvalidRestartTimeout => RestartFailure::InvalidRestartTimeout,
+            ManagementSessionError::Transport(_) => RestartFailure::Transport,
+            _ => RestartFailure::Other,
+        })
+    }
+}
+
+// Categories describe only the error returned by the pinned combined restart,
+// disconnect and retirement API. They identify neither the failing phase nor
+// an earlier error masked by cleanup. Never retain payloads or raw error text.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum RestartFailure {
+    Deadline,
+    Budget,
+    GatewayRejected,
+    NetworkRejected,
+    PeerDisconnected,
+    TargetSequence,
+    TargetNak,
+    TargetAckTimeout,
+    IdleExpired,
+    InvalidState,
+    InvalidRestartTimeout,
+    Transport,
+    Other,
+}
+
+impl RestartFailure {
+    fn key(&self) -> &'static str {
+        match self {
+            Self::Deadline => "download_link.restart_deadline",
+            Self::Budget => "download_link.restart_budget",
+            Self::GatewayRejected => "download_link.restart_gateway_rejected",
+            Self::NetworkRejected => "download_link.restart_network_rejected",
+            Self::PeerDisconnected => "download_link.restart_peer_disconnected",
+            Self::TargetSequence => "download_link.restart_target_sequence",
+            Self::TargetNak => "download_link.restart_target_nak",
+            Self::TargetAckTimeout => "download_link.restart_target_ack_timeout",
+            Self::IdleExpired => "download_link.restart_idle_expired",
+            Self::InvalidState => "download_link.restart_invalid_state",
+            Self::InvalidRestartTimeout => "download_link.restart_invalid_timeout",
+            Self::Transport => "download_link.restart_transport",
+            Self::Other => "download_link.restart",
         }
     }
 }
@@ -654,7 +712,7 @@ impl Driver<'_> {
                 let BasicRestartObservation::TransportAcknowledgedUnverified = self
                     .rt
                     .block_on(session.restart_basic(&mut request, RETIRE))
-                    .map_err(|_| Failure::Restart)?;
+                    .map_err(Failure::restart)?;
                 Ok(StepOutcome::RestartRetired {
                     acknowledged: true,
                     disconnected: session.status() == ManagementSessionStatus::Closed,
@@ -934,22 +992,12 @@ impl StepJournal<'_> {
             }
             let mut bytes = Vec::new();
             let observed = driver.exchange(session, sequence, self, attempt, &mut bytes);
-            let (evidence, error) = match observed {
-                Ok(outcome) => (outcome, None),
-                Err(reason) => (StepOutcome::Unknown, Some(reason)),
-            };
-            let result = self.record(
+            self.record_exchange(
                 index,
-                evidence,
+                observed,
                 now(),
                 driver.cancel.load(Ordering::Acquire),
-            );
-            if let Some(reason) = error
-                && matches!(result, Err(JournalError::InvalidOutcome))
-            {
-                return Err(reason);
-            }
-            result?;
+            )?;
             driver.last_time = self.last_time;
             driver.deadline = self.deadline;
             driver.budget(JOURNAL_MARGIN)?;
@@ -959,6 +1007,42 @@ impl StepJournal<'_> {
                 sequence.verify_echo = true;
             }
         }
+    }
+
+    fn record_exchange(
+        &mut self,
+        index: usize,
+        observed: Result<StepOutcome<'_>, Failure>,
+        at: u64,
+        cancelled: bool,
+    ) -> Result<(), Failure> {
+        let (evidence, error) = match observed {
+            Ok(outcome) => (outcome, None),
+            Err(reason) => (StepOutcome::Unknown, Some(reason)),
+        };
+        let result = self.record(index, evidence, at, cancelled);
+        if let Some(reason) = error
+            && matches!(result, Err(JournalError::InvalidOutcome))
+        {
+            return Err(reason);
+        }
+        result.map_err(Failure::from)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn record_exchange_for_fixture(
+        &mut self,
+        index: usize,
+        observed: Result<StepOutcome<'_>, Failure>,
+        at: u64,
+        cancelled: bool,
+    ) -> Result<(), Failure> {
+        self.record_exchange(index, observed, at, cancelled)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn finish_for_fixture(&self, report: &Report) -> Result<(), JournalError> {
+        self.finish(report)
     }
 
     fn after(

@@ -1897,6 +1897,22 @@ There is no resume path. Keep journal I/O off the async executor. A real
 dispatcher must still own the route, enforce trusted time, check cancellation
 and collect qualified evidence for the connection and each operation.
 
+### Basic restart failure evidence
+
+[Task-233](../tasks/Task-233.md) scopes a terminal diagnostic to the
+single error returned by the pinned public `restart_basic` call. At
+knust revision `a494c9e1d3c4fcf6ca27aa04cdf2f898380061f0`,
+`src/transport/management_session/basic_restart.rs` awaits retirement
+before returning the acknowledgement result. A retirement error can
+therefore obscure an earlier error. A deadline alone cannot identify
+the phase. Separate cleanup flags describe the outer session only.
+
+Keep the grouped outcome unknown and the device quarantined on failure.
+Preserve the original generic `download_link.restart` in historical
+records. Neither elapsed time nor a later matching memory sample can
+reconstruct missing transport evidence. Changes to the adapter require
+a separately reviewed host build before they apply to hardware.
+
 ### Protected device journal
 
 [Task-186](../tasks/Task-186.md) keeps the original route lease,

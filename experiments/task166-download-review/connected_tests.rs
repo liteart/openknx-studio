@@ -6,6 +6,193 @@ use super::replacement::{
 };
 use std::io::{BufRead as _, Read as _};
 
+#[test]
+fn connected_restart_categories_retain_only_the_returned_public_error() {
+    use knust::transport::management_session::ManagementSessionError as Error;
+    let cases = [
+        (Error::Deadline, "download_link.restart_deadline"),
+        (Error::Budget, "download_link.restart_budget"),
+        (
+            Error::GatewayRejected(0x21),
+            "download_link.restart_gateway_rejected",
+        ),
+        (
+            Error::GatewayRejected(0xff),
+            "download_link.restart_gateway_rejected",
+        ),
+        (
+            Error::NetworkRejected,
+            "download_link.restart_network_rejected",
+        ),
+        (
+            Error::PeerDisconnected,
+            "download_link.restart_peer_disconnected",
+        ),
+        (
+            Error::TargetSequence,
+            "download_link.restart_target_sequence",
+        ),
+        (Error::TargetNak, "download_link.restart_target_nak"),
+        (
+            Error::TargetAckTimeout,
+            "download_link.restart_target_ack_timeout",
+        ),
+        (Error::IdleExpired, "download_link.restart_idle_expired"),
+        (Error::InvalidState, "download_link.restart_invalid_state"),
+        (
+            Error::InvalidRestartTimeout,
+            "download_link.restart_invalid_timeout",
+        ),
+        (
+            Error::Transport(knust::KnxError::Protocol(
+                knust::error::ProtocolError::InvalidFrame {
+                    details: "private-payload-must-not-escape".to_owned(),
+                },
+            )),
+            "download_link.restart_transport",
+        ),
+        (Error::InvalidResponse, "download_link.restart"),
+        (Error::InvalidTimeout, "download_link.restart"),
+    ];
+    for (error, expected) in cases {
+        let failure = LinkFailure::restart(error);
+        assert_eq!(failure.key(), expected);
+        assert!(!format!("{failure:?}").contains("private-payload"));
+    }
+}
+
+#[test]
+fn connected_restart_failure_stops_at_unknown_and_survives_terminal_filing() {
+    use super::replacement::step_journal::connected::{Cleanup, Report};
+    use knust::transport::management_session::ManagementSessionError as Error;
+    let plan = replacement_plan(3);
+    for (error, expected) in [
+        (Error::Deadline, "download_link.restart_deadline"),
+        (
+            Error::TargetAckTimeout,
+            "download_link.restart_target_ack_timeout",
+        ),
+        (
+            Error::GatewayRejected(0x21),
+            "download_link.restart_gateway_rejected",
+        ),
+        (Error::InvalidResponse, "download_link.restart"),
+    ] {
+        let directory = private_journal_directory();
+        let parent = std::fs::File::open(directory.path()).unwrap();
+        let mut journal = synthetic_journal(&plan, &parent, None).unwrap();
+        // Reuse the existing synthetic outcomes; this is a filing test with
+        // no transport, device effect or newly inferred restart phase.
+        for index in 0..50 {
+            let attempt = journal.next(104, false).unwrap().unwrap();
+            assert_eq!(attempt.index, index);
+            journal
+                .record(index, exact_outcome(attempt.step), 104, false)
+                .unwrap();
+            if index == 16 {
+                journal.confirm_control(&[4], 104, false).unwrap();
+            }
+        }
+        let attempt = journal.next(104, false).unwrap().unwrap();
+        assert_eq!(attempt.index, 50);
+        assert!(matches!(attempt.step, Step::Restart));
+        let result =
+            journal.record_exchange_for_fixture(50, Err(LinkFailure::restart(error)), 104, false);
+        assert_eq!(result.as_ref().unwrap_err().key(), expected);
+        assert!(matches!(
+            journal.next(104, false),
+            Err(JournalError::Stopped)
+        ));
+        let records = journal_records(directory.path());
+        let outcome = records
+            .iter()
+            .rev()
+            .find(|r| r["kind"] == "outcome")
+            .unwrap();
+        assert_eq!(outcome["index"], 50);
+        assert_eq!(outcome["through_index"], 52);
+        assert_eq!(outcome["matches"], false);
+        assert_eq!(outcome["evidence"], serde_json::json!({"type":"unknown"}));
+        assert_eq!(records.last().unwrap()["kind"], "stopped");
+        assert_eq!(
+            records
+                .iter()
+                .filter(|r| r["kind"] == "attempted" && r["index"] == 50)
+                .count(),
+            1
+        );
+        assert!(!records.iter().any(|r| matches!(
+            r["kind"].as_str(),
+            Some(
+                "cleanup_accounted" | "independent_postconditions_pending" | "independent_readback"
+            )
+        )));
+        // Model cleanup evidence supplied by with_session. Filing must retain
+        // it, keep session two absent and preserve quarantine after unload.
+        let report = Report {
+            result: result.map(|_| unreachable!()),
+            sessions: [
+                Cleanup {
+                    device_close: Some(false),
+                    gateway_close: Some(true),
+                },
+                Cleanup::default(),
+            ],
+            quarantine: true,
+        };
+        journal.finish_for_fixture(&report).unwrap();
+        let terminal: serde_json::Value = serde_json::from_slice(
+            &std::fs::read(directory.path().join("loopback-terminal.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(terminal["result"], expected);
+        assert_eq!(terminal["index"], 50);
+        assert_eq!(terminal["quarantine"], true);
+        assert_eq!(terminal["physical_success"], false);
+        assert_eq!(terminal["functional_effect"], "not_tested");
+        assert_eq!(
+            terminal["sessions"],
+            serde_json::to_value(&report.sessions).unwrap()
+        );
+        assert!(report.result.is_err());
+    }
+}
+
+#[test]
+fn connected_restart_error_keeps_journal_cancellation_expiry_and_persistence_precedence() {
+    use knust::transport::management_session::ManagementSessionError as Error;
+    let plan = replacement_plan(3);
+    for mode in ["cancelled", "expired", "persistence"] {
+        let directory = private_journal_directory();
+        let parent = std::fs::File::open(directory.path()).unwrap();
+        let mut journal =
+            synthetic_journal(&plan, &parent, (mode == "persistence").then_some(6)).unwrap();
+        journal.next(104, false).unwrap().unwrap();
+        if mode == "expired" {
+            journal.expire_monotonic();
+        }
+        let result = journal.record_exchange_for_fixture(
+            0,
+            Err(LinkFailure::restart(Error::TargetAckTimeout)),
+            104,
+            mode == "cancelled",
+        );
+        assert_eq!(
+            result,
+            Err(LinkFailure::Journal(match mode {
+                "cancelled" => JournalError::Cancelled,
+                "expired" => JournalError::Expired,
+                "persistence" => JournalError::Persistence,
+                _ => unreachable!(),
+            }))
+        );
+        assert!(matches!(
+            journal.next(104, false),
+            Err(JournalError::Stopped)
+        ));
+    }
+}
+
 struct SyntheticPeer(std::process::Child);
 impl Drop for SyntheticPeer {
     fn drop(&mut self) {
