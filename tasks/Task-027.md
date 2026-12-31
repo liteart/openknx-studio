@@ -2554,3 +2554,21 @@ at this point. No live launch or device access occurred.
 [Task-231](Task-231.md) covers this distinct state. Do not reuse the
 expired review. A new placement requires confirmed preservation and
 a fresh review.
+
+### Unused review preserved · 2026-12-31
+
+The owner installed the [Task-232 package](Task-232.md). The installed
+helper matched its pinned SHA-256, strict signature, CDHash, owner and
+mode. The ordinary account repeated the [Task-231](Task-231.md) comparison
+and verified the original metadata digest. After separate owner approval
+the single launcher started at 15:54:32 UTC. The helper exited zero with
+empty stderr. Its seven-line receipt matched the independently prepared
+expectation byte for byte, SHA-256
+`5883af66f9146c15b6c3d4276e5cf147393b752306ddeb925e32fbc0a3a4fcf9`.
+
+The ordinary account confirmed the original execution directory identity
+at `replacement-unused`, unchanged identities and metadata of all five
+earlier archive directories, and absence of both socket names, staging,
+the execution directory and the four files at their working paths.
+Private evidence is in `unused-preservation-027`. No service, browser,
+device operation or new authorization occurred. AC-001 remains open.
