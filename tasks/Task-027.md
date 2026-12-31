@@ -2820,3 +2820,23 @@ The helper stdout SHA-256 is
 `4c55dea96755d96668d238f79cd1dc2c1e1f4ea4ae6f4a8cd7673ed735614b71`.
 The pre-move checks and command are spent. No KNX access occurred.
 The historical execution remains quarantined. AC-001 is still open.
+
+### Restart diagnostic host activated · 2026-12-31
+
+The owner installed the [Task-236](Task-236.md) candidate on macOS
+arm64. Both host images and the updater matched the expected SHA-256,
+CDHash, runtime signature, permissions and ownership. Before use the
+operator script was corrected to pin the new local checker. The owner
+separately authorized and authenticated one activation at editor
+`49279e2`. The updater exited zero with empty stderr. It exchanged
+the two expected inodes and retained the previous Control host. Both
+older rollback identities and all seven archive directory stamps were
+unchanged. No service start, device operation or new grant resulted.
+
+The private `host-update-236` checks used `python3 -IB check.py before`
+and `python3 -IB check.py after` from the repository root with the
+checker path qualified. The latter matched the activation transcript.
+The executed script SHA-256 was
+`36fa3cc637d134d73ad20ba119e64487ef6f654e80738fd7c8daceadee37bfb3`.
+Never replay this exchange. The new diagnostic cannot change the old
+incident or release a physical success claim.
