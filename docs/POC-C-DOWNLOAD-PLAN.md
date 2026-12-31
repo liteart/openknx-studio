@@ -3037,3 +3037,10 @@ identities in order, ending with the preserved uncertain restart.
 Move only to the unused `replacement-refused-restart` directory after
 expiry and explicit operator approval. Leave earlier profiles unchanged.
 This grants no authority to publish another plan or start a device session.
+
+[Task-238](../tasks/Task-238.md) selects only the Task-237 helper and
+the single-destination preflight. The local installer adds
+`org.openknxstudio.replacement-refused-restart` to the privileged
+helper directory. It cannot replace an existing entry. The operator
+must approve installation separately from archival. Verify the installed
+bytes, signature and original directory stamps before moving anything.

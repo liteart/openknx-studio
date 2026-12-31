@@ -585,10 +585,10 @@ def run(connected=False, *, terminal_only=False, device_only=False, after_reader
         connection_only=False, transfer_only=False, build_foreground=False, placement_only=False, archive_only=False,
         build_administration=False, failed_diagnostic_only=False, failed_archive_only=False,
         build_retirement=False, expired_pair_only=False, checked_archive_only=False, unused_archive_only=False, restart_archive_only=False, refused_restart_archive_only=False, build_checked=False,
-        update_only=False, build_update=False, build_stopped=False, build_interrupted=False, build_refused_control=False, build_unused=False, build_restart_uncertain=False):
+        update_only=False, build_update=False, build_stopped=False, build_interrupted=False, build_refused_control=False, build_unused=False, build_restart_uncertain=False, build_refused_restart=False):
     offline_proofs = sum((placement_only, archive_only, failed_diagnostic_only, failed_archive_only,
                           expired_pair_only, checked_archive_only, unused_archive_only, restart_archive_only, refused_restart_archive_only, update_only))
-    offline_builds = sum((build_administration, build_retirement, build_checked, build_update, build_stopped, build_interrupted, build_refused_control, build_unused, build_restart_uncertain))
+    offline_builds = sum((build_administration, build_retirement, build_checked, build_update, build_stopped, build_interrupted, build_refused_control, build_unused, build_restart_uncertain, build_refused_restart))
     offline_build = offline_builds != 0
     if offline_build and (connected or terminal_only or device_only or after_reader is not None or
                           connection_only or transfer_only or build_foreground or offline_proofs or
@@ -712,9 +712,9 @@ def run(connected=False, *, terminal_only=False, device_only=False, after_reader
             if not (build_administration or build_update):
                 stage_failed_diagnostic(broker, journal)
                 stage_failed_archive(broker, journal)
-                if not offline_build or build_checked or build_stopped or build_interrupted or build_refused_control or build_unused or build_restart_uncertain:
+                if not offline_build or build_checked or build_stopped or build_interrupted or build_refused_control or build_unused or build_restart_uncertain or build_refused_restart:
                     stage_expired_pair(broker, journal)
-                    if not offline_build or build_stopped or build_interrupted or build_refused_control or build_restart_uncertain:
+                    if not offline_build or build_stopped or build_interrupted or build_refused_control or build_restart_uncertain or build_refused_restart:
                         stage_stopped(broker, journal)
         if connected:
             import verify_connected
@@ -766,7 +766,8 @@ def run(connected=False, *, terminal_only=False, device_only=False, after_reader
                                    administration=build_administration, retirement=build_retirement,
                                    checked=build_checked, update=build_update, stopped=build_stopped,
                                    interrupted=build_interrupted,
-                                   refused_control=build_refused_control, unused=build_unused, restart_uncertain=build_restart_uncertain)
+                                   refused_control=build_refused_control, unused=build_unused, restart_uncertain=build_restart_uncertain,
+                                   refused_restart=build_refused_restart)
             return
         if update_only:
             args = ("--locked", "--offline")
@@ -922,10 +923,10 @@ if __name__ == "__main__":
     if options not in ([], ["--placement-only"], ["--archive-only"], ["--failed-diagnostic-only"],
                        ["--failed-archive-only"], ["--expired-pair-only"], ["--checked-archive-only"], ["--unused-archive-only"], ["--restart-archive-only"], ["--refused-restart-archive-only"],
                        ["--build-administration"], ["--build-retirement"], ["--build-checked"],
-                       ["--build-stopped"], ["--build-interrupted"], ["--build-refused-control"], ["--build-unused"], ["--build-restart-uncertain"], ["--build-update"], ["--update-only"]):
+                       ["--build-stopped"], ["--build-interrupted"], ["--build-refused-control"], ["--build-unused"], ["--build-restart-uncertain"], ["--build-refused-restart"], ["--build-update"], ["--update-only"]):
         raise SystemExit("Expected no argument, --placement-only, --archive-only, "
                          "--failed-diagnostic-only, --failed-archive-only, --expired-pair-only, "
-                         "--checked-archive-only, --unused-archive-only, --restart-archive-only, --refused-restart-archive-only, --build-administration, --build-retirement, --build-checked, --build-stopped, --build-interrupted, --build-refused-control, --build-unused, --build-restart-uncertain, --build-update or --update-only.")
+                         "--checked-archive-only, --unused-archive-only, --restart-archive-only, --refused-restart-archive-only, --build-administration, --build-retirement, --build-checked, --build-stopped, --build-interrupted, --build-refused-control, --build-unused, --build-restart-uncertain, --build-refused-restart, --build-update or --update-only.")
     run(placement_only=options == ["--placement-only"], archive_only=options == ["--archive-only"],
         failed_diagnostic_only=options == ["--failed-diagnostic-only"],
         failed_archive_only=options == ["--failed-archive-only"],
@@ -936,6 +937,7 @@ if __name__ == "__main__":
         refused_restart_archive_only=options == ["--refused-restart-archive-only"],
         build_administration=options == ["--build-administration"],
         build_retirement=options == ["--build-retirement"],
+        build_refused_restart=options == ["--build-refused-restart"],
         build_restart_uncertain=options == ["--build-restart-uncertain"],
         build_unused=options == ["--build-unused"],
         build_refused_control=options == ["--build-refused-control"],

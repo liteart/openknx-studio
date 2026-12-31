@@ -1,6 +1,6 @@
 # Task Index
 
-This backlog contains **237 individually specified tasks**, numbered Task-001 through Task-237. Every task has its own Markdown file. IDs above Task-237 are unallocated.
+This backlog contains **238 individually specified tasks**, numbered Task-001 through Task-238. Every task has its own Markdown file. IDs above Task-238 are unallocated.
 
 All implementation/report statuses initially are **Not started**. This kit specifies work; it does not assert that tests, forks, code or releases already exist. Task dependencies and explicit phase-gate outcomes both govern readiness. A NO-GO report does not unlock the next stage.
 
@@ -17,7 +17,7 @@ Start with Task-001 through Task-004 and obtain the actual fixture/rights/enviro
 | Stage | Task IDs | Count | Gate |
 |---|---|---:|---|
 | PoCs and feasibility gate | Task-001 to Task-028 | 28 | Task-028 |
-| Additional PoC investigations, protocol work and test reliability | Task-139 to Task-149, Task-151 to Task-237 | 98 | No gate unlocked. Task-005 still governs provisioning |
+| Additional PoC investigations, protocol work and test reliability | Task-139 to Task-149, Task-151 to Task-238 | 99 | No gate unlocked. Task-005 still governs provisioning |
 | Alpha integration | Task-029 to Task-092 | 64 | Task-092 |
 | Beta functionality | Task-093 to Task-112 | 20 | Task-112 |
 | Release candidate | Task-113 to Task-125 | 13 | Task-125 |
@@ -299,6 +299,7 @@ Start with Task-001 through Task-004 and obtain the actual fixture/rights/enviro
 | [Task-235](tasks/Task-235.md) | Qualify the uncertain restart preservation package | knx-editor / temporary operator broker | Task-232, Task-234 |
 | [Task-236](tasks/Task-236.md) | Qualify the reversible restart diagnostic host update | knx-editor / temporary operator broker | Task-226, Task-233 |
 | [Task-237](tasks/Task-237.md) | Preserve the refused restart host review | knx-editor / temporary operator broker | Task-229, Task-234, Task-236 |
+| [Task-238](tasks/Task-238.md) | Qualify the refused restart review package | knx-editor / temporary operator broker | Task-235, Task-237 |
 
 ## Project identity and repository workflow
 
