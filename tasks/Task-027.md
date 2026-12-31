@@ -2364,3 +2364,31 @@ matched the Task-225 SHA-256 and CDHash values. Strict signature checks
 passed. Both were single-link root-owned executables with mode 0755 and
 no ACL entries. Neither placement nor diagnostic archival was invoked
 by this installation.
+
+## Recovered baseline with the corrected plan · 2026-12-31
+
+The owner confirmed unchanged firmware and approved one read. The
+corrected reader identified above ran once at 09:05:30 UTC. Its offline
+check accepted the fresh input before contact. The 12,652 ms observation
+returned 76 of 76 memory reads across five spans totalling 868 bytes.
+The observed digest matched the historical Before and differed from
+the planned image. The device and gateway closed successfully.
+Independent offline verification checked both events, scope, times,
+digests, process result, span lengths and terminal flags. No device
+authorization, write or restart took place. This sample cannot replace
+the immediate comparison inside an explicitly approved execution.
+
+Historical commands in the private Task-027 evidence directory follow.
+Do not replay the consumed selection. Only the last command verifies
+existing records without creating a selection or contacting a device.
+
+```sh
+python3 -IB measure_control.py --offline
+/opt/homebrew/bin/python3 -IB measure_control.py --one-continuous-read 28d7a15f9b26bdb8d3f6ed153450fbe2472111b72162acbaa1daa3ba90ce248c
+python3 -IB check_control_before.py
+```
+
+Report SHA-256 `58c1ca8f5961aeba1ea594fcde85d98df355c1725e7d9c77acf281844e3e17cf`.
+Offline verifier SHA-256 `a26425ede71215ef7f874b033e2b48e5b6d469ec3bb77b3ad1cff27b72eb9846`.
+Task-027 remains Blocked pending the separately approved physical
+download, independent After comparison and observed switching.
