@@ -2754,3 +2754,48 @@ single event. This passively confirms resumed reporting at that address.
 It does not measure accuracy or authenticate the sender. No poll was
 sent. The private metadata-only record `restored-temperature.json` has
 SHA-256 `e052a5a2369d3566b015ae8739aea79fc0ef8b318c26b65615723fa301c46600`.
+
+### Restart incident reconciliation and candidate · 2026-12-31
+
+The operator approved one local comparison of the protected public
+receipts. The predecessor and proposal matched, and the public credential
+state was identical. Only the digest and comparison flags were retained.
+The private `live-control220c-027/state.result` SHA-256 is
+`0dcb27744e7233ecdf78cfed7da3760e793deb4c93452e7b65705ff5c910b178`.
+Do not repeat the comparison. No device or archive operation was made.
+
+The independent review found no basis for completing the stopped journal.
+The pinned fork passed five restart tests with local peers, including
+missing receipt, lost ACK, rejection and cancellation. These results
+cannot diagnose the historical timeout. A fresh approved run must still
+complete the combined operation and independent checks.
+
+On macOS arm64 the private Task-197 build used editor
+`de42816e4e90816fd636a707b071a17a9665d466` and the Task-233 fork pin.
+In the Task-220 environment run the following checks with the private
+pinned adapters. The staging command is historical and requires a fresh
+exclusive destination.
+
+```sh
+cargo test --manifest-path "$PLAN_FORK/Cargo.toml" --locked --offline --features experimental-management-writes --test test_management_session basic_restart::
+Y233="$W/restart-review"
+G233=83cb7875f6595d164c12d7f3cd8cdc2271860d2360360a32242c4bdc13e5bfbe
+python3 -IB "$Y233/test_foreground_candidate.py"
+python3 -IB "$Y233/foreground_candidate.py" --stage-foreground restart233
+python3 -IB "$Y233/foreground_candidate.py" --check-foreground restart233 "$G233"
+python3 -IB "$Y233/test_foreground_candidate.py" --with-candidate restart233 "$G233"
+python3 -IB "$Y233/foreground_candidate.py" --check-foreground restart233 "$G233"
+python3 -IB "$W/trial233_preview.py" restart233 "$G233"
+```
+
+PASS for five staging tests, 29 mutation refusals, both clean checks
+and the offline 54-step preview on a synthetic route. Git emitted
+temporary directory fallback warnings. The signed host SHA-256 is
+`33028ed5ca06673bf69d207dede33b0e1702cc75fa799bf230b4db9ecd8b58cc`.
+The currently installed host was unchanged during this rehearsal.
+
+The existing independent reader passed the 25 simulated journal cases
+again. The observer passed all 32 synthetic handoff cases and the four
+publication refusals. Commands were
+`python3 -IB "$W/control-review/check_export.py"` and
+`python3 -IB "$W/control-review/trial.py"`. No hardware receipt resulted.
