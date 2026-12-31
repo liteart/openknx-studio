@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Task ID | Task-233 |
-| Status | In progress |
+| Status | Done |
 | Stage / required gate | PoC / none |
 | Component | knx-editor / temporary operator broker |
 | Requirement references | [R-010, R-022, R-023](../docs/REQUIREMENTS.md) |
@@ -60,3 +60,10 @@ inputs. Independent source review found no blocking issues. The workspace
 passed 58 tests and the separately selected archived case. All 34 script
 tests passed. The new host was neither installed nor run on hardware.
 Windows was NOT RUN. Historical evidence remains unchanged.
+
+PASS for the offline scope at editor `21cbd1c387d063054be295683de19b96ffc85cd2`.
+The connected suite passed 149 selected tests across six groups
+plus the signal, browser and terminal checks. Private evidence in
+`diagnosis233/connected1.log` has SHA-256
+`2cd963444486dda5fd996c8a76448f7080718989666569edf5532befaa45d8bd`.
+Task-027 remains blocked.
