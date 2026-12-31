@@ -2998,3 +2998,19 @@ refusal probes and durable no-replace moves as Task-214, with the original
 socket included in the final `replacement-unused` directory. Keep all
 records after any interruption and stop for reconciliation. This operation
 grants no permission for a new placement or any device access.
+
+### Preserve the uncertain restart review
+
+[Task-234](../tasks/Task-234.md) applies only to the expired, recovered
+review that stopped on the grouped restart. Require the exact publication,
+metadata, archived diagnostic, spent assertion and complete incident file
+digests. The 106 records include the control confirmation in the intent
+at 17, the failed group at 50 through 52 and the quarantined terminal.
+The later manual sample and recovery stay separate from the writer record.
+
+Only the separately installed and approved helper may use the existing
+store lock to preserve this review as `replacement-restart-uncertain`.
+Keep all six prior archives and reject an occupied destination, a changed
+credential or a live endpoint. Do not retry after a move error. Preserve
+the evidence for reconciliation. Archival neither releases a journal for
+After nor authorizes a new review or automatic device operation.

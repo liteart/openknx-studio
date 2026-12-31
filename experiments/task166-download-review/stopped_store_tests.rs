@@ -1319,3 +1319,6 @@ fn refused_control_store_keeps_earlier_modes_strict() {
     assert!(!f.path().join(STAGING).exists());
     f.refused_control_untouched(archives);
 }
+
+#[path = "restart_store_tests.rs"]
+mod restart_tests;

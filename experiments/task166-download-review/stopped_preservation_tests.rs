@@ -9,6 +9,7 @@ impl ExpiredPairFixture {
             stopped::Incident::Refused => "openknx-studio.stopped.v1\n",
             stopped::Incident::Interrupted => "openknx-studio.interrupted.v1\n",
             stopped::Incident::RefusedControl => "openknx-studio.refused-control.v1\n",
+            stopped::Incident::RestartUncertain => "openknx-studio.restart-uncertain.v1\n",
         });
         for name in [
             ".",
@@ -16,6 +17,8 @@ impl ExpiredPairFixture {
             "replacement-checked",
             "replacement-stopped",
             "replacement-interrupted",
+            "replacement-refused-control",
+            "replacement-unused",
             "replacement-execution",
             "replacement-diagnostic.sock",
             "replacement.sock",
@@ -26,7 +29,12 @@ impl ExpiredPairFixture {
         ] {
             if (name == "replacement-stopped" && incident == stopped::Incident::Refused)
                 || (name == "replacement-interrupted"
-                    && incident != stopped::Incident::RefusedControl)
+                    && !matches!(
+                        incident,
+                        stopped::Incident::RefusedControl | stopped::Incident::RestartUncertain
+                    ))
+                || (["replacement-refused-control", "replacement-unused"].contains(&name)
+                    && incident != stopped::Incident::RestartUncertain)
             {
                 continue;
             }
@@ -85,11 +93,22 @@ impl ExpiredPairFixture {
             fs::set_permissions(&old, fs::Permissions::from_mode(0o700)).unwrap();
             fchown(fs::File::open(old).unwrap(), None, Some(getegid())).unwrap();
         }
-        if incident == stopped::Incident::RefusedControl {
+        if matches!(
+            incident,
+            stopped::Incident::RefusedControl | stopped::Incident::RestartUncertain
+        ) {
             let old = self.path("replacement-interrupted");
             fs::create_dir(&old).unwrap();
             fs::set_permissions(&old, fs::Permissions::from_mode(0o700)).unwrap();
             fchown(fs::File::open(old).unwrap(), None, Some(getegid())).unwrap();
+        }
+        if incident == stopped::Incident::RestartUncertain {
+            for name in ["replacement-refused-control", "replacement-unused"] {
+                let old = self.path(name);
+                fs::create_dir(&old).unwrap();
+                fs::set_permissions(&old, fs::Permissions::from_mode(0o700)).unwrap();
+                fchown(fs::File::open(old).unwrap(), None, Some(getegid())).unwrap();
+            }
         }
         let path = self.path("replacement.sock");
         let listener = UnixListener::bind(&path).unwrap();
@@ -141,7 +160,13 @@ impl ExpiredPairFixture {
         if (incident == stopped::Incident::Interrupted && change != "refused")
             || change == "interrupted"
         {
-            journal = interrupted_fixture(header, now, change);
+            journal = interrupted_fixture(header.clone(), now, change);
+        }
+        if (incident == stopped::Incident::RestartUncertain
+            && !matches!(change, "refused" | "interrupted"))
+            || change == "restart"
+        {
+            journal = restart_fixture(header, now, change);
         }
         if change == "extra" {
             journal.push_str("{}\n")
@@ -153,6 +178,13 @@ impl ExpiredPairFixture {
             let path = self.path("replacement-execution").join(name);
             FailedDiagnosticFixture::write(&path, bytes);
             fchown(fs::File::open(path).unwrap(), None, Some(getegid())).unwrap();
+        }
+        if change == "lock-missing" {
+            fs::rename(
+                self.path("enrollment.lock"),
+                self.operator.join("retained-lock"),
+            )
+            .unwrap();
         }
         let ns = self.original.parse::<i64>().unwrap();
         let sha = knx_selected_product_parser::sha256;

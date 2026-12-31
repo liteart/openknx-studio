@@ -110,7 +110,7 @@ def stage_failed_diagnostic(broker, journal):
 
 def stage_failed_archive(broker, journal):
     for name in ("failed_preservation.rs", "failed_preservation_tests.rs",
-                 "failed_store.rs", "failed_store_tests.rs", "stopped_store_tests.rs"):
+                 "failed_store.rs", "failed_store_tests.rs", "stopped_store_tests.rs", "restart_store_tests.rs"):
         copy_review_source(name, journal / name)
     with (journal / "archive.rs").open("a") as source:
         source.write('\n#[path = "failed_store.rs"] pub(super) mod failed_store;\n')
@@ -159,7 +159,7 @@ def stage_expired_pair(broker, journal):
 
 
 def stage_stopped(broker, journal):
-    for name in ("stopped_preservation.rs", "stopped_preservation_tests.rs", "interrupted.rs", "refused_control.rs"):
+    for name in ("stopped_preservation.rs", "stopped_preservation_tests.rs", "interrupted.rs", "refused_control.rs", "restart_uncertain.rs", "restart_preservation_tests.rs"):
         copy_review_source(name, journal / name)
     with (journal / "expired_pair.rs").open("a") as source:
         source.write('\n#[path = "stopped_preservation.rs"] pub(crate) mod stopped;\n')
@@ -170,8 +170,11 @@ def stage_stopped(broker, journal):
                      "stopped::run_interrupted as run_interrupted_preservation;\n")
         source.write("pub use replacement::successor::preparation::placement::archive::expired_pair::"
                      "stopped::run_refused_control as run_refused_control_preservation;\n")
+        source.write("pub use replacement::successor::preparation::placement::archive::expired_pair::"
+                     "stopped::run_restart_uncertain as run_restart_uncertain_preservation;\n")
     with (journal.parent / "tests.rs").open("a") as source:
         source.write('include!("replacement/stopped_preservation_tests.rs");\n')
+        source.write('include!("replacement/restart_preservation_tests.rs");\n')
     copy_review_source("stopped_preservation_main.rs", broker / "src/stopped_preservation_main.rs")
     with (broker / "Cargo.toml").open("a") as manifest:
         manifest.write('\n[[bin]]\nname = "task218-preserve-stopped"\n'
@@ -183,7 +186,10 @@ def stage_stopped(broker, journal):
     with (broker / "Cargo.toml").open("a") as manifest:
         manifest.write('\n[[bin]]\nname = "task229-preserve-refused-control"\n'
                        'path = "src/refused_control_main.rs"\n')
-
+    copy_review_source("restart_uncertain_main.rs", broker / "src/restart_uncertain_main.rs")
+    with (broker / "Cargo.toml").open("a") as manifest:
+        manifest.write('\n[[bin]]\nname = "task234-preserve-restart-uncertain"\n'
+                       'path = "src/restart_uncertain_main.rs"\n')
 
 
 def check_expired_pair_command(base, broker):
@@ -333,6 +339,55 @@ def check_expired_pair_command(base, broker):
             raise ValueError("An earlier archive command accepted the new profile")
 
 
+def check_restart_command(base, broker):
+    target = Path(os.environ.get("CARGO_TARGET_DIR", broker / "target"))
+    if not target.is_absolute():
+        target = broker / target
+    command = target / "debug/task234-preserve-restart-uncertain"
+    empty = base / "restart-empty"
+    empty.mkdir(mode=0o700)
+    files = "bd1e4449998cebaa3c378bfde027f267b83e4c91bb752e81f2721028e6f06084"
+    metadata = "afd87bed073968c45707797d36a1e2f8bb20d5765befcfe4f7c9cf252acafbff"
+    diagnostic = "85003c10b6bca5cad1b6ed997a9563b291d54a564fc14cf56a5d25d2f6456ca9"
+    spent = "b1ee12d5e6e8cf6f2877903ccc39da72b5af3713dc594300d496e6d34c61f391"
+    journal = "a979658dd7c8663a8c05ec0b0a36b9ec254899f1a539c2551fb2e0fd598941d5"
+    original = "1700000000123456789"
+    valid = ["--preserve-restart-uncertain-review", files, original, metadata, "3" * 64, "4" * 40]
+    cases = [([], "Arguments"), (valid[:-1], "Arguments"),
+             (valid + ["extra"], "Arguments"), (valid, "RootRequired")]
+    for index, invalid in enumerate((
+            ("--approve", "--preserve-stopped-review", "--preserve-interrupted-review",
+             "--preserve-refused-control-review", "--preserve-unused-review"),
+            (files.upper(), "1" * 64, "3ab2eb0122f93cb50567f8302ae6296b2547c0579e61611edfa449a6868a9b13"),
+            (original[:-1], "+" + original, "0" * 19),
+            (metadata.upper(), "1" * 64, "3b3aa20ff66968f3cc6671364bf0c252e75a21472f4c4187c7c8ab541ea5a721"),
+            (files, metadata, diagnostic, spent, journal, "0" * 64, "A" * 64),
+            ("A" * 40, "0" * 40, "1" * 39))):
+        for bad in invalid:
+            args = valid.copy()
+            args[index] = bad
+            cases.append((args, "Arguments"))
+    message = "restart_uncertain_archive.refused: The uncertain restart review could not be preserved."
+    for args, reason in cases:
+        result = subprocess.run([command, *args], cwd=empty, stdin=subprocess.DEVNULL,
+                                capture_output=True, timeout=15)
+        if (result.returncode != 1 or result.stdout or any(empty.iterdir()) or
+                result.stderr != f"{message} ({reason})\n".encode()):
+            raise ValueError("Unexpected restart archive command result")
+    print(f"RESTART_UNCERTAIN_ARCHIVE refusals={len(cases)}", flush=True)
+    for name, message in (
+            ("task214-preserve-expired-pair", "checked_archive.refused: The expired review could not be preserved."),
+            ("task218-preserve-stopped", "stopped_archive.refused: The stopped review could not be preserved."),
+            ("task221-preserve-interrupted", "interrupted_archive.refused: The interrupted review could not be preserved."),
+            ("task229-preserve-refused-control", "refused_control_archive.refused: The refused Device Control review could not be preserved."),
+            ("task231-preserve-unused", "unused_archive.refused: The expired review could not be preserved.")):
+        result = subprocess.run([target / "debug" / name, *valid], cwd=empty,
+                                stdin=subprocess.DEVNULL, capture_output=True, timeout=15)
+        if (result.returncode != 1 or result.stdout or any(empty.iterdir()) or
+                result.stderr != f"{message} (Arguments)\n".encode()):
+            raise ValueError("An earlier archive command accepted the restart profile")
+
+
 def check_unused_command(base, broker):
     target = Path(os.environ.get("CARGO_TARGET_DIR", broker / "target"))
     if not target.is_absolute():
@@ -471,10 +526,10 @@ def check_placement_command(base, broker):
 def run(connected=False, *, terminal_only=False, device_only=False, after_reader=None,
         connection_only=False, transfer_only=False, build_foreground=False, placement_only=False, archive_only=False,
         build_administration=False, failed_diagnostic_only=False, failed_archive_only=False,
-        build_retirement=False, expired_pair_only=False, checked_archive_only=False, unused_archive_only=False, build_checked=False,
+        build_retirement=False, expired_pair_only=False, checked_archive_only=False, unused_archive_only=False, restart_archive_only=False, build_checked=False,
         update_only=False, build_update=False, build_stopped=False, build_interrupted=False, build_refused_control=False, build_unused=False):
     offline_proofs = sum((placement_only, archive_only, failed_diagnostic_only, failed_archive_only,
-                          expired_pair_only, checked_archive_only, unused_archive_only, update_only))
+                          expired_pair_only, checked_archive_only, unused_archive_only, restart_archive_only, update_only))
     offline_builds = sum((build_administration, build_retirement, build_checked, build_update, build_stopped, build_interrupted, build_refused_control, build_unused))
     offline_build = offline_builds != 0
     if offline_build and (connected or terminal_only or device_only or after_reader is not None or
@@ -688,13 +743,21 @@ def run(connected=False, *, terminal_only=False, device_only=False, after_reader
                             "--bin", "task209-check-failed-diagnostic", "--bin", "task210-preserve-failed-diagnostic",
                             "--bin", "task213-check-expired-pair", "--bin", "task214-preserve-expired-pair",
                             "--bin", "task218-preserve-stopped", "--bin", "task221-preserve-interrupted",
-                            "--bin", "task229-preserve-refused-control", "--bin", "task231-preserve-unused"])
+                            "--bin", "task229-preserve-refused-control", "--bin", "task231-preserve-unused",
+                            "--bin", "task234-preserve-restart-uncertain"])
         cargo("build", "--locked", "--offline", "--lib", *clients)
         cargo("clippy", "--locked", "--offline", "--lib", "--tests", *clients, "--", "-D", "warnings")
         if not connected:
             check_placement_command(base, broker)
             check_expired_pair_command(base, broker)
             check_unused_command(base, broker)
+            check_restart_command(base, broker)
+            if restart_archive_only:
+                cargo("test", "--locked", "--offline", "--lib", "--", "--show-output",
+                      "root_passkey::tests::restart_uncertain_review_",
+                      "root_passkey::tests::refused_control_review_",
+                      "root_passkey::replacement::successor::preparation::placement::archive::failed_store::")
+                return
             if unused_archive_only:
                 cargo("test", "--locked", "--offline", "--lib", "--", "--show-output",
                       "root_passkey::tests::unused_review_",
@@ -773,13 +836,14 @@ def run(connected=False, *, terminal_only=False, device_only=False, after_reader
             refused_control_review = "root_passkey::tests::refused_control_review_"
             checked_review = "root_passkey::tests::checked_preservation_"
             unused_review = "root_passkey::tests::unused_review_"
+            restart_review = "root_passkey::tests::restart_uncertain_review_"
             cargo("test", "--locked", "--offline", "--lib", "--", "--show-output",
                   "--skip", "root_passkey::tests::expired_pair_",
-                  "--skip", unused_review, "--skip", interrupted_review, "--skip", refused_control_review, "--skip", checked_review, "--skip", checked_store, *full_filters)
+                  "--skip", restart_review, "--skip", unused_review, "--skip", interrupted_review, "--skip", refused_control_review, "--skip", checked_review, "--skip", checked_store, *full_filters)
             cargo("test", "--locked", "--offline", "--lib", "--", "--show-output",
                   "root_passkey::tests::expired_pair_")
             cargo("test", "--locked", "--offline", "--lib", "--", "--show-output",
-                  checked_review, checked_store, interrupted_review, refused_control_review, unused_review)
+                  checked_review, checked_store, interrupted_review, refused_control_review, unused_review, restart_review)
         cargo("test", "--locked", "--offline", "--lib", "operator_browser::review_browser::", "--", "--show-output")
         if connected:
             cargo("test", "--locked", "--offline", "--lib", verify_connected.INPUT_TESTS)
@@ -788,18 +852,19 @@ def run(connected=False, *, terminal_only=False, device_only=False, after_reader
 if __name__ == "__main__":
     options = sys.argv[1:]
     if options not in ([], ["--placement-only"], ["--archive-only"], ["--failed-diagnostic-only"],
-                       ["--failed-archive-only"], ["--expired-pair-only"], ["--checked-archive-only"], ["--unused-archive-only"],
+                       ["--failed-archive-only"], ["--expired-pair-only"], ["--checked-archive-only"], ["--unused-archive-only"], ["--restart-archive-only"],
                        ["--build-administration"], ["--build-retirement"], ["--build-checked"],
                        ["--build-stopped"], ["--build-interrupted"], ["--build-refused-control"], ["--build-unused"], ["--build-update"], ["--update-only"]):
         raise SystemExit("Expected no argument, --placement-only, --archive-only, "
                          "--failed-diagnostic-only, --failed-archive-only, --expired-pair-only, "
-                         "--checked-archive-only, --unused-archive-only, --build-administration, --build-retirement, --build-checked, --build-stopped, --build-interrupted, --build-refused-control, --build-unused, --build-update or --update-only.")
+                         "--checked-archive-only, --unused-archive-only, --restart-archive-only, --build-administration, --build-retirement, --build-checked, --build-stopped, --build-interrupted, --build-refused-control, --build-unused, --build-update or --update-only.")
     run(placement_only=options == ["--placement-only"], archive_only=options == ["--archive-only"],
         failed_diagnostic_only=options == ["--failed-diagnostic-only"],
         failed_archive_only=options == ["--failed-archive-only"],
         expired_pair_only=options == ["--expired-pair-only"],
         checked_archive_only=options == ["--checked-archive-only"],
         unused_archive_only=options == ["--unused-archive-only"],
+        restart_archive_only=options == ["--restart-archive-only"],
         build_administration=options == ["--build-administration"],
         build_retirement=options == ["--build-retirement"],
         build_unused=options == ["--build-unused"],
