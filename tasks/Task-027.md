@@ -2930,3 +2930,69 @@ and `python3 -IB verify.py after` with the private script path qualified.
 The executed command file digest is
 `5dd7af330d24ee9448c7024f7484004de028bdf0ee00780f413ff2520cb39e6f`.
 Do not replay the action. This retired the local review only.
+
+### Restart target acknowledgement timeout · 2026-12-31
+
+At `3b0c984` the owner confirmed unchanged firmware, a fresh read,
+then local preparation subject to a matching baseline. All 76 reads
+matched the 868-byte ETS baseline in 12,560 ms. The private
+`continuous-control-5` report SHA-256 is
+`888842ed5cfd526f8fa318b00cd06b1d237ebeef221e09c7f2f28bc7dd719435`.
+The original local comparison required the terminal record and process
+exit in the same integer second. The final file modification preceded
+exit by 23 ms across a second boundary. The revised check requires the
+recorded second to match the file time, ordered boundaries, a duration
+consistent with the observation and less than 500 ms of exit overhead.
+It passed on the original evidence without another bus operation.
+
+Six reviewed files, two matching local receipts and the independently
+verified diagnostic archival preceded the new owner approval. The fresh
+Safari profile had an empty extension list and stayed on its start page
+until handoff. The owner approved the exact replacement once and confirmed
+input. The installed host and collector used the Task-233 inventory.
+Both exited 1. The operator copy was empty. A separately approved local
+extraction of the protected journal reported 15,323 bytes, 106 records
+and SHA-256
+`67e3315967b9da9174d398ba6aa7bdd64b09b862303a5c3aa1d565a076886dc6`.
+
+- PASS for matching outcomes 0 through 49 and the baseline marker.
+- FAIL for the restart group. One intent at 50 through 52 was followed
+  nine wall-clock seconds later by an unknown outcome, an invalid-outcome
+  stop and `download_link.restart_target_ack_timeout`. The writer session
+  closed and the terminal remained quarantined. No step 53 was recorded.
+- At fork `a494c9e1d3c4fcf6ca27aa04cdf2f898380061f0`,
+  `src/transport/management_session/basic_restart.rs` waits up to three
+  seconds for transport acknowledgement and retires the session before
+  returning the saved error. The six-second quiet period is consistent
+  with this interval. The error proves neither gateway receipt nor actual
+  restart. The earlier generic failure remains unclassified.
+- Independent incident reads after owner approval matched serial,
+  application, three loaded objects and control zero. All 13 ranges
+  matched the intended 868 bytes with 50 differing from ETS. All
+  20 diagnostic connections closed. The owner observed off, on, off
+  in the manual test. These observations cannot replace the required writer
+  terminal, linked independent readback or passive four-event proof.
+
+Private `live-restart233b-027` contains the approved status extract and
+read-only observations. The local checks were `python3 -IB check_incident.py`
+and `python3 -IB compare_incident.py`. The approved diagnostic scripts
+ran once with `recovery_read.py --before-restore` and
+`incident_sample.py --one-incident-sample` after their offline checks.
+The five fork tests passed with simulated local UDP peers only.
+
+```sh
+cargo test --manifest-path "$PLAN_FORK/Cargo.toml" --locked --offline --features experimental-management-writes --test test_management_session basic_restart::
+```
+
+The grant is spent. No retry or automatic recovery. AC-001 remains open.
+
+A delayed stored-telegram query for the two selected groups from
+21:10:57 through 21:18:32 UTC returned nine incoming group writes.
+The selected switch sent on, off, on, off, on. The feedback source
+reported off, on, off, on. The final report differs from the owner's
+reported final off state. Retain both observations. No subset was
+selected to manufacture the required four-event window. The private
+`stored-incident.json` digest is
+`39c57edf1ae2588ef0e1380508b2a1fe2ab17545dacc81fcee00fd5965bc6990`.
+`python3 -IB check_stored_incident.py` verified order, endpoints, DPT
+and states. Functional acceptance remains inconclusive.
