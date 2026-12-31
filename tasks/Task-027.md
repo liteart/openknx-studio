@@ -2799,3 +2799,24 @@ again. The observer passed all 32 synthetic handoff cases and the four
 publication refusals. Commands were
 `python3 -IB "$W/control-review/check_export.py"` and
 `python3 -IB "$W/control-review/trial.py"`. No hardware receipt resulted.
+
+### Recovered restart review preserved · 2026-12-31
+
+The owner installed the [Task-235](Task-235.md) package. The installed
+helper matched the qualified image and signature. It refused an empty
+invocation. All five incident pins and the original diagnostic timestamp
+matched. The owner separately approved and authenticated one archival
+operation on macOS arm64 at editor `e745ac2`. The helper exited zero
+with empty stderr and reported archival of an uncertain restart without
+authorization. The former execution directory identity matched the
+new archive. All six earlier archive directory stamps matched and the
+original review names and staging directory were absent.
+
+Private evidence under `restart-preservation-027` includes the results of
+`python3 -IB verify.py before` and `python3 -IB verify.py after`.
+The before snapshot SHA-256 is
+`6ff5020af7392b1e280cfcf79a5008835988c19252d7165b2ea56113b20f1ef2`.
+The helper stdout SHA-256 is
+`4c55dea96755d96668d238f79cd1dc2c1e1f4ea4ae6f4a8cd7673ed735614b71`.
+The pre-move checks and command are spent. No KNX access occurred.
+The historical execution remains quarantined. AC-001 is still open.
