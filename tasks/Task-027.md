@@ -2613,3 +2613,21 @@ Reproduce from the private Task-027 evidence directory with
 The checker has SHA-256
 `a5e59c45f6373c3e3e0053f5fed2b5a3a40ddb889d57fb7d95948f2bf4f3185b`.
 No subscription, device read, write or new placement was performed.
+
+### Fresh two-prompt diagnostic after preservation · 2026-12-31
+
+After owner approval the ordinary account ran
+`python3 -IB prepare_control220c.py --prepare-operator-files` against the
+third continuous baseline. The 54 steps, six files and installed image
+identities matched. The new selection expires at 16:54:56 UTC.
+`python3 -IB check_handoff3.py --compare-new` independently reproduced
+the two launcher files and ordinary client from the Task-228 templates.
+
+The separately confirmed publication matched its expected receipt
+(SHA-256 `816a72d9fff8baaa55dbfee708e0860e49d67036677e293c2e3597349bd6f5c3`).
+Both diagnostic processes exited zero with empty stderr. Their matching
+records have SHA-256
+`7b39b260a50291dbc57762c524a2de61fd395dfb7643af64979d713f55896be8`.
+The ordinary account's `--check-diagnostic` and independent reconstruction
+agreed. Retain `diagnostic-control220c-027` and `closed-control220c-027`
+privately. No browser, device access or write approval was involved.
