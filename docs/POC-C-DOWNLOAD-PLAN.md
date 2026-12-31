@@ -986,6 +986,24 @@ which image is running.
 | Administrator | Installed `org.openknxstudio.replacement` (Task-196) | `--serve-connection-check` |
 | Selected login account | Private export `task192-replacement-host` (Task-192) | `--check-operator-connection` |
 
+For a combined placement and diagnostic request, use the
+[Task-228](../tasks/Task-228.md) two-prompt workflow by default.
+Inspect the selection under the login account. Authorize only the
+fixed publication helper, then compare its exit, stderr and full
+receipt against the independently prepared expectation. Placement alone
+leaves validation pending. After those checks, authorize the installed
+host once with `--serve-connection-check`. This repeats qualification
+inside the service and enforces the handler and access checks before
+admitting a peer. Keep `--check-replacement` for a standalone inspection
+when a listener is unwanted. Do not start a listener on inspection-only
+authority.
+
+Require both successful exits, matching correlation and proposal, and
+independent verification before treating the diagnostic as complete.
+On any failure, preserve the records and check the actual endpoint state.
+A failure during binding can leave a socket name. The combined flow
+does not cover archiving, live service startup or recovery.
+
 The installed Task-196 program rejects the operator flag before opening
 a connection. The Task-194 journal client uses another protocol.
 If a role or pin is uncertain, stop before opening a listener.
