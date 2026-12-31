@@ -1686,3 +1686,32 @@ python3 -IB query17/compare.py --caseproof17
 
 AC-001 and AC-002 remain open. The original DCA, its availability
 handler, independent traffic monitoring and hardware were NOT RUN.
+
+### Report-bound offline inspection rehearsal · 2026-12-31
+
+At editor `6e7f900` on macOS 27.2.1 arm64 with PowerShell 7.6.7,
+the private guest evidence checks again matched the caseproof17
+report above, including all ten sources and eighteen output entries.
+Independent review found the existing fixture generator deliberately
+stops after report validation. A separate fixture-only generator pins
+that report, uses an exclusive directory and keeps both generated
+entry points disabled. Its SHA-256 is
+`2468b40dc66bcade2d7ebef181ee32c07fc06e404ebeb0067198394417e82cf8`.
+
+Run the following in the private guest evidence root. Generate only
+in a fresh copy without the output directory. Never launch either
+generated program.
+
+```sh
+python3 -IB query17/compare.py --offline-controls
+python3 -IB query17/compare.py --caseproof17
+python3 -IB inspect08-prep/pinned_fixture.py --verified-report 217e123e0cc39b53f8c02131dc9837712b9c6f06af10b673c68726d9fa20038e
+pwsh -NoProfile -NonInteractive -File inspect08-prep/pinned-fixture/Test-Startup.ps1
+pwsh -NoProfile -NonInteractive -File inspect08-prep/pinned-fixture/Test-Admission.ps1
+```
+
+PASS for the 38 startup, 18 admission and 11 timing cases on each
+of the placeholder and report-bound fixtures. The retained SDK getter
+can only describe the supplied fixture. Original execution, availability
+attribution, guest changes and independent traffic monitoring were
+NOT RUN in this rehearsal. AC-001 and AC-002 remain open.
