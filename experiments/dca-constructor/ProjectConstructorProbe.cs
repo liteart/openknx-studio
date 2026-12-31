@@ -181,6 +181,75 @@ internal static class ReferenceDcaRequiredDevice
     }
 }
 
+#if OWNED_PRESENT_TREE_TEST
+// Preparation only: absent from production builds and never an isolation authorization.
+internal sealed class ReferenceDcaRetainedQuery
+{
+    readonly FrameworkElement view;
+    readonly System.Windows.Controls.TreeView tree;
+    readonly System.Windows.Input.RoutedCommand command;
+    readonly Func<bool> current;
+    readonly int owner=Thread.CurrentThread.ManagedThreadId;
+    int attempted;bool active,invalid;
+    int stages;
+    internal int Calls{get;private set;}
+    internal int Events{get;private set;}
+    internal bool Returned{get;private set;}
+    internal string Outcome{get;private set;}
+    internal ReferenceDcaRetainedQuery(FrameworkElement view,System.Windows.Controls.TreeView tree,
+        System.Windows.Input.RoutedCommand command,Func<bool> current)
+    {this.view=view;this.tree=tree;this.command=command;this.current=current;Outcome="INCONCLUSIVE";}
+    bool Current()
+    {
+        if(invalid||Thread.CurrentThread.ManagedThreadId!=owner||!view.Dispatcher.CheckAccess()
+            ||view.Dispatcher.HasShutdownStarted||view.Dispatcher.HasShutdownFinished)return false;
+        if(!current()){invalid=true;return false;}return true;
+    }
+    void Event(object sender,System.Windows.Input.CanExecuteRoutedEventArgs e,int stage,object expected)
+    {
+        if(!active||!Current()||stages!=stage||Events>=4||!Object.ReferenceEquals(sender,expected)
+            ||!Object.ReferenceEquals(e.Command,command)||e.Parameter!=null
+            ||!Object.ReferenceEquals(e.OriginalSource,tree)||!Object.ReferenceEquals(e.Source,tree)
+            ||!Object.ReferenceEquals(e.RoutedEvent,stage<2?System.Windows.Input.CommandManager.PreviewCanExecuteEvent
+                :System.Windows.Input.CommandManager.CanExecuteEvent)) {invalid=true;return;}
+        Events++;stages++;
+    }
+    // Non-inlining preserves the owned query anchor where the runtime supplies it.
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    internal string Run(Func<Exception,bool> attributedDenial)
+    {
+        if(Interlocked.CompareExchange(ref attempted,1,0)!=0){invalid=true;Outcome="INCONCLUSIVE";return Outcome;}
+        if(Thread.CurrentThread.ManagedThreadId!=owner){invalid=true;return "INCONCLUSIVE";}
+        var handlers=new System.Windows.Input.CanExecuteRoutedEventHandler[]{
+            delegate(object sender,System.Windows.Input.CanExecuteRoutedEventArgs e){Event(sender,e,0,view);},
+            delegate(object sender,System.Windows.Input.CanExecuteRoutedEventArgs e){Event(sender,e,1,tree);},
+            delegate(object sender,System.Windows.Input.CanExecuteRoutedEventArgs e){Event(sender,e,2,tree);},
+            delegate(object sender,System.Windows.Input.CanExecuteRoutedEventArgs e){Event(sender,e,3,view);}};
+        UIElement[] nodes={view,tree,tree,view};
+        RoutedEvent[] kinds={System.Windows.Input.CommandManager.PreviewCanExecuteEvent,System.Windows.Input.CommandManager.PreviewCanExecuteEvent,
+            System.Windows.Input.CommandManager.CanExecuteEvent,System.Windows.Input.CommandManager.CanExecuteEvent};
+        int attached=0;Exception denial=null;bool attributed=false;
+        try{
+            if(!Current())return Outcome;
+            for(int i=0;i<4;i++){nodes[i].AddHandler(kinds[i],handlers[i],true);attached++;}
+            if(!Current())return Outcome;
+            active=true;Calls++;
+            try{command.CanExecute(null,tree);Returned=true;}catch(Exception error){denial=error;}
+            finally{active=false;}
+            if(Current()&&denial!=null&&!Returned&&attributedDenial!=null)attributed=attributedDenial(denial);
+            // The view's bubbling observer can be skipped when its earlier command handler throws.
+            if(Current()&&!invalid&&stages>=3&&stages<=4&&attributed)Outcome="ATTRIBUTED_DENIAL";
+        }catch(Exception){invalid=true;Outcome="INCONCLUSIVE";}
+        finally{
+            active=false;
+            for(int i=attached-1;i>=0;i--){try{nodes[i].RemoveHandler(kinds[i],handlers[i]);}catch(Exception){invalid=true;}}
+            if(invalid)Outcome="INCONCLUSIVE";
+        }
+        return Outcome;
+    }
+}
+#endif
+
 // A gated fixture-only SDK Boolean observation, separate from passive visual inspection.
 internal sealed class ReferenceDcaFixtureAddressObservation
 {
@@ -280,7 +349,7 @@ internal sealed class ReferenceDcaPresentTree
     int views,trees;
 #if OWNED_PRESENT_TREE_TEST
     Type ownedMain,ownedView;
-    Type ownedCommand;FieldInfo ownedCommandField;bool ownedUnshown;
+    Type ownedCommand;FieldInfo ownedCommandField;bool ownedUnshown,ownedQueryPrepared;
     internal static ReferenceDcaPresentTree ForOwned(FrameworkElement root,Module module,Type main,Type view)
     {
         var result=new ReferenceDcaPresentTree(root,module);
@@ -288,6 +357,28 @@ internal sealed class ReferenceDcaPresentTree
     }
     internal void OwnedBindingIdentity(Type command,FieldInfo field)
     {ownedCommand=command;ownedCommandField=field;ownedUnshown=true;}
+    internal ReferenceDcaRetainedQuery PrepareOwnedQuery(Func<bool> continuation)
+    {
+        if(ownedQueryPrepared||!nameOwnerCandidate||snapshot==null||!BindingReady(continuation)||!BindingsCurrent())return null;
+        System.Windows.Input.RoutedCommand selected=null;System.Windows.Input.CommandBinding binding=null;
+        for(int i=0;i<snapshot.Length;i++){
+            var command=snapshot[i] as System.Windows.Input.RoutedCommand;
+            if(command!=null&&KnownCommand(command.GetType())&&command.Name=="CmdSwitchGroup"
+                &&Object.ReferenceEquals(command.OwnerType,command.GetType())){
+                if(selected!=null)return null;selected=command;binding=bindingSnapshot[i];
+            }
+        }
+        if(selected==null)return null;
+        var retainedView=(FrameworkElement)observedView;var retainedTree=(System.Windows.Controls.TreeView)observedTree;
+        var retainedCommand=selected;var retainedBinding=binding;ownedQueryPrepared=true;
+        return new ReferenceDcaRetainedQuery(retainedView,retainedTree,retainedCommand,delegate{
+            if(!nameOwnerCandidate||!Object.ReferenceEquals(observedView,retainedView)||!Object.ReferenceEquals(observedTree,retainedTree)
+                ||!BindingReady(continuation)||!BindingsCurrent())return false;
+            for(int i=0;i<snapshot.Length;i++)if(Object.ReferenceEquals(bindingSnapshot[i],retainedBinding)
+                &&Object.ReferenceEquals(snapshot[i],retainedCommand))return true;
+            return false;
+        });
+    }
 #endif
     internal ReferenceDcaPresentTree(FrameworkElement root,Module original)
     {

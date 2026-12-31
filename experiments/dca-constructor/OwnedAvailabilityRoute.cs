@@ -804,6 +804,98 @@ internal static class OwnedAvailabilityRoute
         Console.WriteLine("OWNED_LATER_REENTRANCY PASS cases=6 cancellation-detach-hide=SUPPRESSED active-error=RETHROWN original-runtime=NOT_RUN");
     }
 
+    // Uses the scanner's retained objects. Visibility admission is simulated on an unshown tree.
+    sealed class RetainedQueryHarness : IDisposable
+    {
+        internal readonly PresentFixture Fixture = new PresentFixture(0);
+        internal readonly Border Host;
+        internal readonly OwnedBindingCommand Command = new OwnedBindingCommand("CmdSwitchGroup", typeof(OwnedBindingCommand));
+        internal readonly ReferenceDcaPresentTree Observer;
+        internal readonly ReferenceDcaRetainedQuery Query;
+        internal readonly OfflineHostContextProxy Proxy;
+        readonly OwnedSdkRoot sdk;
+        readonly OwnedSdkDevice device = new OwnedSdkDevice();
+        readonly int mode;
+        internal bool Alive = true;
+        internal int Handlers, Records, Executed;
+        internal RetainedQueryHarness(int mode)
+        {
+            this.mode=mode;Host=new Border{Child=Fixture.Main,IsEnabled=false};
+            var contract=typeof(IHostBusContextFixture);
+            var method=contract.GetMethod("IsConnectionAvailable",new Type[]{typeof(HostDeviceFixture)});
+            Proxy=new OfflineHostContextProxy(contract,method,typeof(HostDeviceFixture),new MethodInfo[]{
+                typeof(OwnedSdkRoot).GetMethod("IsConnectionAvailable",BindingFlags.NonPublic|BindingFlags.Instance),
+                typeof(RetainedQueryHarness).GetMethod("Handler",BindingFlags.NonPublic|BindingFlags.Instance),
+                typeof(ReferenceDcaRetainedQuery).GetMethod("Run",BindingFlags.NonPublic|BindingFlags.Instance)},
+                delegate(string line){Records++;});
+            Proxy.State.Begin();sdk=new OwnedSdkRoot((IHostBusContextFixture)Proxy.GetTransparentProxy(),device,Behavior.Availability);
+            var binding=new CommandBinding(Command);
+            // Keep WPF's default Executed-handler fallback out of this owned availability test.
+            binding.PreviewCanExecute+=delegate{};
+            if(mode==11)binding.CanExecute+=AlternateHandler;else binding.CanExecute+=Handler;
+            if(mode==16)binding.PreviewCanExecute+=delegate(object sender,CanExecuteRoutedEventArgs e){e.Handled=true;e.CanExecute=false;};
+            binding.PreviewExecuted+=delegate{Executed++;};binding.Executed+=delegate{Executed++;};
+            Fixture.View.CommandBindings.Add(binding);
+            if(mode==21)Fixture.View.AddHandler(CommandManager.PreviewCanExecuteEvent,
+                new CanExecuteRoutedEventHandler(delegate(object sender,CanExecuteRoutedEventArgs e){e.Source=Host;}),true);
+            if(mode==20)Fixture.View.CommandBindings.Add(new CommandBinding(Command));
+            Observer=Fixture.Observer();Observer.OwnedBindingIdentity(typeof(OwnedBindingCommand),typeof(PresentView).GetField("CmdSwitchGroup"));
+            Observer.Observe(Fixture.Main,true);Observer.Observe(Fixture.View,true);Observer.Observe(Fixture.Tree,true);
+            if(mode!=19)Observer.BindingSuffix(false,delegate{return Alive;});
+            Query=Observer.PrepareOwnedQuery(delegate{return Alive;});
+        }
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        void Handler(object sender,CanExecuteRoutedEventArgs e)
+        {
+            Handlers++;
+            Require(Object.ReferenceEquals(sender,Fixture.View)&&Object.ReferenceEquals(e.Command,Command)
+                &&Object.ReferenceEquals(e.OriginalSource,Fixture.Tree)&&e.Parameter==null,"RETAINED_HANDLER_INPUT");
+            if(mode==3||mode==4){e.CanExecute=mode==4;return;}
+            if(mode==14)Alive=false;
+            if(mode==15)Require(Query.Run(null)=="INCONCLUSIVE","RETAINED_REENTRY");
+            if(mode==17){Fixture.View.CommandBindings.Clear();Fixture.View.CommandBindings.Add(new CommandBinding(Command));}
+            try{e.CanExecute=sdk.IsConnectionAvailable(device);}
+            catch(NotSupportedException error){
+                if(mode==10)throw new NotSupportedException(error.Message);
+                if(mode==12){e.CanExecute=false;return;}throw;
+            }
+        }
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        void AlternateHandler(object sender,CanExecuteRoutedEventArgs e)
+        {Handlers++;e.CanExecute=sdk.IsConnectionAvailable(device);}
+        internal bool Attribute(Exception denial)
+        {return Handlers==1&&Records==1&&Proxy.MatchesDenial(denial)&&Proxy.MatchesCallers;}
+        public void Dispose(){Alive=false;Proxy.State.Close();Proxy.State.Verify(Records,true);GC.KeepAlive(Host);}
+    }
+
+    static void RunRetainedQuery()
+    {
+        for(int mode=0;mode<23;mode++)using(var h=new RetainedQueryHarness(mode)){
+            if(mode==19||mode==20){Require(h.Query==null&&h.Records==0,"RETAINED_NO_CANDIDATE");continue;}
+            Require(h.Query!=null&&h.Observer.PrepareOwnedQuery(delegate{return true;})==null,"RETAINED_PREPARE_ONCE");
+            if(mode==5){h.Fixture.View.CommandBindings.Clear();h.Fixture.View.CommandBindings.Add(new CommandBinding(h.Command));}
+            if(mode==6)h.Host.Child=null;
+            if(mode==7)h.Host.IsEnabled=true;
+            if(mode==8)h.Fixture.View.CommandBindings[0].Command=new OwnedBindingCommand("CmdSwitchGroup",typeof(OwnedBindingCommand));
+            Func<Exception,bool> attribute=h.Attribute;
+            if(mode==1)attribute=delegate{return false;};
+            if(mode==2)attribute=null;
+            if(mode==18)attribute=delegate{throw new InvalidOperationException("OWNED_ATTRIBUTION");};
+            if(mode==22)attribute=delegate(Exception denial){h.Alive=false;return h.Attribute(denial);};
+            string result=null;
+            if(mode==13){var worker=new Thread(delegate(){result=h.Query.Run(attribute);});worker.Start();worker.Join();}
+            else result=h.Query.Run(attribute);
+            bool credited=mode==0||mode==9;
+            Require(result==(credited?"ATTRIBUTED_DENIAL":"INCONCLUSIVE"),"RETAINED_OUTCOME_"+mode);
+            bool skipped=mode>=5&&mode<=8||mode==13;
+            Require(h.Query.Calls==(skipped?0:1)&&h.Executed==0,"RETAINED_CALLS_"+mode);
+            if(credited)Require(h.Query.Events==3&&!h.Query.Returned&&h.Records==1,"RETAINED_WITNESS");
+            if(mode==9)Require(h.Query.Run(attribute)=="INCONCLUSIVE"&&h.Query.Calls==1&&h.Records==1,"RETAINED_ONCE");
+            if(mode==0)Console.WriteLine("OWNED_RETAINED_QUERY_WITNESS calls=1 events=view-preview,tree-preview,tree-bubble target=RETAINED parameter=NULL denial=ATTRIBUTED execution=NOT_CALLED visibility=SIMULATED");
+        }
+        Console.WriteLine("OWNED_RETAINED_QUERY_SUITE PASS cases=23 missing-false-attribution=INCONCLUSIVE stale-duplicate-reentry=REFUSED original-runtime=NOT_RUN");
+    }
+
     static int presentCases;
     static void RunPresentBinding()
     {
@@ -988,6 +1080,7 @@ internal static class OwnedAvailabilityRoute
 #if OWNED_PRESENT_TREE_TEST
             RunPresentTree();
             RunPresentBinding();
+            RunRetainedQuery();
 #endif
             Console.WriteLine("OWNED_AVAILABILITY_SUITE PASS cases=" + cases
                 + " original-runtime=NOT_RUN window=NOT_CREATED execution=NOT_CALLED");

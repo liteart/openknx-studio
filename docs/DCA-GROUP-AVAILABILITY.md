@@ -443,6 +443,52 @@ network isolation or an actual request. The inspection assigns no
 address and calls neither the availability query nor command execution.
 The original query guards remain closed.
 
+### Owned preparation for one retained availability query
+
+The `OWNED_PRESENT_TREE_TEST` build adds a preparation fixture for the
+existing bound command and exact tree retained by the scanner. It is
+absent from production builds. The getter-only inspection and both
+original bus-entry guards are unchanged. This preparation supplies no
+isolation admission and authorizes no original-code query.
+
+`PrepareOwnedQuery` requires the unique name/owner candidate and the
+current binding snapshot. It retains the same view, tree, binding and
+command by reference and admits one prepared query per observer. The
+query calls inherited `RoutedCommand.CanExecute(null, retainedTree)`
+once on the owner dispatcher, with lifetime and snapshot checks around
+it. It does not read the static command field, open a menu, call
+`Execute`, change configuration or reset a cached value.
+
+The observer adds temporary, handled-events-too listeners without
+changing event arguments. It checks command identity, the null
+parameter, source, original source, sender, event kind and ordered
+view-preview, tree-preview and tree-bubble events. At most one later
+view-bubble event is allowed: a throwing command handler may prevent
+that observer from running. Listeners are removed in `finally`.
+A routed event does not identify the handler that made a request.
+
+A thrown exception receives `ATTRIBUTED_DENIAL` only when a separate
+owned predicate verifies the existing proxy's exact typed member,
+exception identity, ordered callers and single settled denial. A
+Boolean return, absent or false attribution, stale context, changed
+binding, foreign thread, repeat, reentry or observer fault remains
+`INCONCLUSIVE`. No result is a network-isolation claim.
+
+Run the existing [owned route commands](#owned-wpf-route-check).
+The 23 added unshown WPF cases use simulated visibility admission;
+they include replacement exceptions, alternate callers, altered event
+source, lost lifetime and missing/ambiguous candidates. The local
+PowerShell self-test checks production exclusion, receipt matching and
+source constraints; it does not execute WPF. Actual Windows execution
+of these cases must be recorded separately.
+
+The original availability proof still needs reviewed admission under
+independently verified isolation, an exact original caller/typed-denial
+integration, and traffic observation for the same approved run. Do not
+reuse the pre-UI diagnostic attribution or extend a getter-only run's
+scope. Busy/cache/capability skips and missing runtime attribution
+remain inconclusive; do not manipulate them to force a request.
+
 ## Consequences for an isolated test
 
 The existing diagnostic invokes the SDK directly before original UI

@@ -57,6 +57,8 @@ $expectedLines = @(
     'OWNED_PRESENT_TREE_SUITE PASS cases=17 real-tree=UNSHOWN visibility=HIDDEN navigation=NOT_CALLED original-runtime=NOT_RUN'
     'OWNED_PRESENT_BINDING_WITNESS group-binding=1,1,NAME_OWNER_CANDIDATE field=UNKNOWN visibility=SIMULATED static-field=NOT_READ handler=UNKNOWN route=NOT_QUERIED'
     'OWNED_PRESENT_BINDING_SUITE PASS cases=25 absent-duplicate-type-name-owner=CHECKED enabled-detached-partial-lifetime=CHECKED wrong-instance=CANDIDATE_ONLY original-runtime=NOT_RUN'
+    'OWNED_RETAINED_QUERY_WITNESS calls=1 events=view-preview,tree-preview,tree-bubble target=RETAINED parameter=NULL denial=ATTRIBUTED execution=NOT_CALLED visibility=SIMULATED'
+    'OWNED_RETAINED_QUERY_SUITE PASS cases=23 missing-false-attribution=INCONCLUSIVE stale-duplicate-reentry=REFUSED original-runtime=NOT_RUN'
     'OWNED_AVAILABILITY_SUITE PASS cases=19 original-runtime=NOT_RUN window=NOT_CREATED execution=NOT_CALLED'
 )
 $newline = [Environment]::NewLine
@@ -98,6 +100,10 @@ if ($PSCmdlet.ParameterSetName -ceq 'Policy') {
         @{code=0; text=$expected.Replace('static-field=NOT_READ', 'static-field=READ'); err=''; bad=$false},
         @{code=0; text=$expected.Replace('wrong-instance=CANDIDATE_ONLY', 'wrong-instance=MATCH'); err=''; bad=$false},
         @{code=0; text=$expected.Replace('OWNED_PRESENT_BINDING_SUITE PASS cases=25', 'OWNED_PRESENT_BINDING_SUITE PASS cases=22'); err=''; bad=$false},
+        @{code=0; text=$expected.Replace('target=RETAINED parameter=NULL', 'target=OTHER parameter=NULL'); err=''; bad=$false},
+        @{code=0; text=$expected.Replace('missing-false-attribution=INCONCLUSIVE', 'missing-false-attribution=PASS'); err=''; bad=$false},
+        @{code=0; text=$expected.Replace('OWNED_RETAINED_QUERY_SUITE PASS cases=23', 'OWNED_RETAINED_QUERY_SUITE PASS cases=20'); err=''; bad=$false},
+        @{code=0; text=$expected.Replace(('OWNED_RETAINED_QUERY_WITNESS calls=1 events=view-preview,tree-preview,tree-bubble target=RETAINED parameter=NULL denial=ATTRIBUTED execution=NOT_CALLED visibility=SIMULATED'+$newline), ''); err=''; bad=$false},
         @{code=0; text=$expected+$newline; err=''; bad=$false},
         @{code=0; text=$expected+$expected; err=''; bad=$false},
         @{code=0; text=$expected.TrimEnd(); err=''; bad=$false},
@@ -116,6 +122,21 @@ if ($PSCmdlet.ParameterSetName -ceq 'Policy') {
         if (-not $rejected) {throw 'OWNED_ROUTE_UNEXPECTED_ACCEPTANCE'}
     }
     $source=[IO.File]::ReadAllText((Join-Path $PSScriptRoot 'ProjectConstructorProbe.cs'))
+    # This preparation is deliberately absent from every production build and entry mode.
+    $withoutOwned=[regex]::Replace($source,'(?ms)^#if OWNED_PRESENT_TREE_TEST\r?\n.*?^#endif\r?\n','')
+    foreach($banned in @('ReferenceDcaRetainedQuery','PrepareOwnedQuery','command.CanExecute(null,tree)')) {
+        if($withoutOwned.Contains($banned)){throw ('RETAINED_QUERY_PRODUCTION '+$banned)}
+    }
+    foreach($required in @('internal sealed class ReferenceDcaRetainedQuery','Interlocked.CompareExchange(ref attempted,1,0)',
+                          'command.CanExecute(null,tree);Returned=true;','if(ownedQueryPrepared||!nameOwnerCandidate||snapshot==null',
+                          'Object.ReferenceEquals(bindingSnapshot[i],retainedBinding)',
+                          'Object.ReferenceEquals(snapshot[i],retainedCommand)',
+                          'stages>=3&&stages<=4&&attributed','Outcome="INCONCLUSIVE"',
+                          'nodes[i].AddHandler(kinds[i],handlers[i],true)','nodes[i].RemoveHandler(kinds[i],handlers[i])',
+                          'if(Current()&&denial!=null&&!Returned&&attributedDenial!=null)')) {
+        if(-not $source.Contains($required)){throw ('RETAINED_QUERY_REQUIRED '+$required)}
+    }
+    if(([regex]::Matches($source,'command\.CanExecute\(null,tree\)')).Count -ne 1){throw 'RETAINED_QUERY_ONE_CALL_SITE'}
     $addressStart=$source.IndexOf('internal sealed class ReferenceDcaFixtureAddressObservation',[StringComparison]::Ordinal)
     $addressEnd=$source.IndexOf('// A single owner-thread observation opportunity.',$addressStart+1,[StringComparison]::Ordinal)
     if($addressStart -lt 0 -or $addressEnd -le $addressStart){throw 'FIXTURE_ADDRESS_IMPLEMENTATION_REQUIRED'}
