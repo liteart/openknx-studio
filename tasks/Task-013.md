@@ -1652,3 +1652,37 @@ python3 -IB query17/compare.py --offline-controls
 
 Windows execution of the 23 cases, original availability attribution
 and network observation were NOT RUN at this checkpoint.
+
+### Retained query on Windows · 2026-12-31
+
+PASS for the owned WPF fixture at
+`e0a85c1f0077ee4820cb729238a774e4e9699152`. The six staged file
+sizes and hashes matched on Windows. From 13:37:25 to 13:38:05 UTC
+Windows PowerShell 5.1.26100.10248 ran in noninteractive Session 0.
+The parent policy remained Restricted. The 23 cases passed. The witness
+recorded one query, view preview, tree preview and tree bubble on the
+retained target, a null parameter, an attributed denial and no execution.
+Visibility was simulated. Both original entry guards refused execution.
+
+The independent comparison passed all 57 lines including the 34-line
+fixture receipt. The 217 prior Session 0 cases were byte-identical.
+The build report covered ten sources and eighteen outputs. Stderr
+was empty. Commands from the private stage and guest evidence root follow.
+
+```powershell
+powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File .\Run.ps1
+```
+
+```sh
+python3 -IB query17/compare.py --offline-controls
+python3 -IB query17/compare.py --caseproof17
+```
+
+| Private record | SHA-256 |
+|---|---|
+| Run | `fd84b0d55eba6feb6f7eb4049366227c4dc38da873726abc2cd9ac6e3b8f9758` |
+| Session | `2d7bb9b7b1c67e49d1bb0f93212c2602c9b3711e84f6510307d2ac1441b70467` |
+| Build | `217e123e0cc39b53f8c02131dc9837712b9c6f06af10b673c68726d9fa20038e` |
+
+AC-001 and AC-002 remain open. The original DCA, its availability
+handler, independent traffic monitoring and hardware were NOT RUN.
