@@ -2278,3 +2278,49 @@ measurements cannot serve as a new Before. The uninstalled host
 has SHA-256 `3976555d5a75541c696ce84fabaefbb6413fceddda1064a927245b67d904cd0a`
 and CDHash `d21698bc6e97c9cee1df574b0c764ea0b01295bd`.
 No passkey, service operation, programming or recovery was exercised.
+
+### Corrected offline handoff checks · 2026-12-31
+
+The earlier readback export cannot verify the changed control evidence
+or the longer operation window. Use the separate reader built from
+`b2b5cda65abc3635c280474739edfb99931dc775` on macOS 27.2.1 arm64,
+Rust 1.99.1 and the pinned Task-220 product and connected fork.
+The observer remains the Task-208 export. Preserve the older reader
+and evidence. The following private procedures ran offline.
+
+```sh
+W=private/evidence/task027-download-20261229
+Y="$W/control-review"
+G=debb3f451f1f23acc16dcecb256daace3a66095addf76376d285a401679d2e8c
+python3 -IB poc/product-download/function-proof/postcheck_check.py --build-readback
+python3 -IB "$Y/check_export.py"
+python3 -IB "$Y/trial.py"
+python3 -IB "$W/trial225_preview.py" control220 "$G"
+```
+
+The first export test stopped on an outdated observer build-script
+digest. Reviewed the Task-208 change adding the observation link tests
+and pinned the committed file. The exact reader passed all 25 synthetic
+device-format cases, including three acceptances and 22 refusals.
+The separate observer handoff passed 32 simulated link cases. Four
+failed checks left no output and the existing destination survived.
+The Task-225 placement binary extracted from the verified installer
+matched the independently framed six-file digest, proposal and preview
+in unprivileged inspection mode. A temporary preview changing 05 back
+to 04 was refused. No files were placed in the protected directory.
+
+| Artifact | SHA-256 |
+|---|---|
+| Corrected reader | `d7ab9fccf62266326e7949e3c44b031773c2e9ad96081c52307e88b5c638db76` |
+| Reader build log | `071a52d5d66ca06528d7ce3744e0a3095e0becc292387a5e105cb3ec5b852be5` |
+| Exact reader verification log | `df5f93529654a3d37c0e5cde22c9bcf82985838c1994e5cc989f672b63693023` |
+| Handoff trial log | `286bbcfda52a5b07b6956567e84b3d2984fe76fcebcc3ae4ce55c02b48fe5185` |
+
+Task-027 remains Blocked. The interrupted execution is still held.
+Tasks 223 through 225 qualify private packages only. Check each
+inventory and obtain separate owner approvals for installation,
+preservation and activation. A new live proposal requires a current
+baseline, matching firmware and identity, recovery readiness and
+fresh approval. Never replay the earlier credentials or attempt.
+The physical download, independent After and on/off observation
+are still outstanding.
