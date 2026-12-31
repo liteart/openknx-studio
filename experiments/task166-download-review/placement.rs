@@ -194,9 +194,9 @@ fn installed(tool: Tool, image: &str, cdhash: &str) -> Result<(File, (u64, u64))
     use std::{os::unix::fs::MetadataExt, path::Path};
 
     let executable = match tool {
-        Tool::Placement => "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-place",
+        Tool::Placement => "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-place220",
         Tool::Preservation => {
-            "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-archive"
+            "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-archive220"
         }
         Tool::FailedPreservation => {
             "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-retire"

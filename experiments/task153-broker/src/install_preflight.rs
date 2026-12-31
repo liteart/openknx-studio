@@ -64,6 +64,10 @@ fn destinations(arguments: &[std::ffi::OsString]) -> Result<&'static [&'static s
             "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-update220",
             "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-next220",
         ]),
+        [argument] if argument == "--replacement-place220" => Ok(&[
+            "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-place220",
+            "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-archive220",
+        ]),
         _ => Err(Refusal {
             code: "arguments_rejected",
             path: "",
@@ -256,6 +260,44 @@ mod tests {
             std::fs::write(&target, b"must remain").unwrap();
             assert_eq!(destination_absent(&target), Err("destination_exists"));
             assert_eq!(std::fs::read(&target).unwrap(), b"must remain");
+        }
+    }
+
+    #[test]
+    fn control_placement_is_an_independent_additive_pair() {
+        let mode = "--replacement-place220";
+        let pair = destinations(&[mode.into()]).unwrap();
+        assert_eq!(
+            pair,
+            &[
+                "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-place220",
+                "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-archive220",
+            ]
+        );
+        for other in [
+            "--replacement",
+            "--replacement-update",
+            "--replacement-update220",
+            "--replacement-retire",
+            "--replacement-checked",
+            "--replacement-stopped",
+            "--replacement-interrupted",
+        ] {
+            assert!(
+                destinations(&[other.into()])
+                    .unwrap()
+                    .iter()
+                    .all(|old| !pair.contains(old))
+            );
+            assert!(destinations(&[mode.into(), other.into()]).is_err());
+            assert!(destinations(&[other.into(), mode.into()]).is_err());
+        }
+        for bad in [
+            "--replacement-place220=",
+            "--replacement-archive220",
+            "--replacement-place220 ",
+        ] {
+            assert!(destinations(&[bad.into()]).is_err());
         }
     }
 
@@ -492,7 +534,8 @@ mod tests {
             .chain(destinations(&["--replacement-checked".into()]).unwrap())
             .chain(destinations(&["--replacement-stopped".into()]).unwrap())
             .chain(destinations(&["--replacement-interrupted".into()]).unwrap())
-            .chain(destinations(&["--replacement-update220".into()]).unwrap());
+            .chain(destinations(&["--replacement-update220".into()]).unwrap())
+            .chain(destinations(&["--replacement-place220".into()]).unwrap());
         for fixed in selected {
             for kind in ["file", "directory", "symlink", "dangling"] {
                 let directory = tempfile::tempdir().unwrap();

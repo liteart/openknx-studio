@@ -38,10 +38,17 @@ impl Placement {
     }
 
     fn with_acl(acl: &str, edit: impl FnOnce(&mut serde_json::Value)) -> Self {
+        Self::with_material(acl, device_material(), edit)
+    }
+    fn with_material(
+        acl: &str,
+        material: Vec<u8>,
+        edit: impl FnOnce(&mut serde_json::Value),
+    ) -> Self {
         use super::replacement::successor::preparation;
         use std::{fs, os::unix::fs::PermissionsExt};
         let (mut old, mut value) =
-            preparation_on_route("10.19.1.9:3671".parse().unwrap(), device_material());
+            preparation_on_route("10.19.1.9:3671".parse().unwrap(), material);
         let uid = nix::unistd::geteuid().as_raw();
         let prior = old.directory.path().join("service-manifest.json");
         let mut manifest: serde_json::Value = unique_json(&fs::read(&prior).unwrap()).unwrap();

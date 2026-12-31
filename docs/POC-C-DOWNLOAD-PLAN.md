@@ -2869,3 +2869,17 @@ mismatch or unexpected entry blocks exchange. Keep both images and
 stop for inspection on an uncertain outcome. Do not retry or roll back
 automatically. Placement and diagnostic preservation for the changed
 plan also require compatible, independently qualified helpers.
+
+### Placement for the corrected foreground host
+
+[Task-225](../tasks/Task-225.md) keeps the two Task-200 helpers at
+their original paths. Use the separate `--replacement-place220`
+preflight for the unused `org.openknxstudio.replacement-place220`
+and `org.openknxstudio.replacement-archive220` destinations. The new
+placement and diagnostic commands enforce their own installed paths.
+The package excludes the active host, updater and all earlier helpers.
+Before use confirm the active control220 host and each installed
+helper independently. The same owner approvals, exact six-file
+selection, protected placement checks, two matching diagnostic
+receipts and separate diagnostic preservation decision still apply.
+An updated helper cannot recover or reauthorize a prior operation.

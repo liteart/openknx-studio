@@ -10,13 +10,16 @@ struct ArchiveFixture {
 
 impl ArchiveFixture {
     fn new() -> Self {
+        Self::with_material(device_material())
+    }
+    fn with_material(material: Vec<u8>) -> Self {
         use nix::unistd::{getegid, geteuid};
         use std::{
             fs,
             os::unix::{fs::PermissionsExt, net::UnixListener},
         };
         let acl = crate::provisioning::native_operator_acl_uuid(geteuid().as_raw()).unwrap();
-        let sample = Placement::with_acl(&acl, |_| {});
+        let sample = Placement::with_material(&acl, material, |_| {});
         let report = sample.inspect().unwrap();
         let files = report.files_sha256;
         let old = &sample.old;
@@ -365,4 +368,38 @@ fn archive_lost_confirmation_after_the_rename_is_never_a_clean_refusal() {
             .unwrap()
     );
     fixture.sample.old.unchanged();
+}
+
+#[test]
+fn archive_reconstructs_the_stopped_plan_during_placement_and_preservation() {
+    let plan = replacement_control_plan(3, true);
+    let mut input: serde_json::Value = unique_json(&device_material()).unwrap();
+    input["plan_sha256"] = plan.digest().into();
+    let fixture = ArchiveFixture::with_material(serde_json::to_vec(&input).unwrap());
+    let html = std::fs::read_to_string(
+        fixture
+            .sample
+            .folder
+            .path()
+            .join("replacement-preview.html"),
+    )
+    .unwrap();
+    assert!(html.contains("15 read object=0 pid=14 index=1 count=1 expect=01"));
+    assert!(html.contains("16 write object=0 pid=14 index=1 count=1 data=05 expect=05"));
+    let report = fixture.inspect().unwrap();
+    let historical = ArchiveFixture::new();
+    assert_ne!(
+        historical.inspect().unwrap().proposal_sha256,
+        report.proposal_sha256
+    );
+    assert!(
+        fixture
+            .preserve(&historical.inspect().unwrap().diagnostic_sha256)
+            .is_err()
+    );
+    fixture.retained();
+    let archived = fixture.preserve(&report.diagnostic_sha256).unwrap();
+    assert!(archived.archived);
+    assert_eq!(archived.proposal_sha256, report.proposal_sha256);
+    assert!(fixture.preserve(&report.diagnostic_sha256).is_err());
 }
