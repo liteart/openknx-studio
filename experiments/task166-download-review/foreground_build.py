@@ -86,7 +86,7 @@ INTERRUPTED = Profile(
 UPDATE = Profile(
     "update",
     {
-        "task217-update-host": "update_host_main.rs",
+        "task224-update-host": "update_host_main.rs",
         "task153-install-preflight": "install_preflight.rs",
     },
     ADMINISTRATION.local,

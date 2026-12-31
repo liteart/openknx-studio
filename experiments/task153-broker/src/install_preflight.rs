@@ -60,6 +60,10 @@ fn destinations(arguments: &[std::ffi::OsString]) -> Result<&'static [&'static s
             "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-update",
             "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-next",
         ]),
+        [argument] if argument == "--replacement-update220" => Ok(&[
+            "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-update220",
+            "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-next220",
+        ]),
         _ => Err(Refusal {
             code: "arguments_rejected",
             path: "",
@@ -256,6 +260,65 @@ mod tests {
     }
 
     #[test]
+    fn control_update_component_checks_only_its_two_unused_names() {
+        let expected = [
+            "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-update220",
+            "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-next220",
+        ];
+        assert_eq!(
+            destinations(&["--replacement-update220".into()]),
+            Ok(&expected[..])
+        );
+        for previous in [
+            "--helpers",
+            "--daemon",
+            "--provisioner",
+            "--recovery",
+            "--service-upgrade",
+            "--replacement",
+            "--replacement-retire",
+            "--replacement-checked",
+            "--replacement-stopped",
+            "--replacement-interrupted",
+            "--replacement-update",
+        ] {
+            assert!(
+                !destinations(&[previous.into()])
+                    .unwrap()
+                    .iter()
+                    .any(|path| expected.contains(path))
+            );
+            for args in [
+                vec![previous.into(), "--replacement-update220".into()],
+                vec!["--replacement-update220".into(), previous.into()],
+            ] {
+                assert!(destinations(&args).is_err());
+            }
+        }
+        for args in [
+            vec![],
+            vec!["--replacement-update220", ""],
+            vec!["--replacement-update220", "/arbitrary"],
+            vec!["--replacement-update220="],
+            vec!["--Replacement-update220"],
+            vec![" --replacement-update220"],
+        ] {
+            let args: Vec<_> = args.into_iter().map(std::ffi::OsString::from).collect();
+            assert!(destinations(&args).is_err());
+        }
+        let fixture = tempfile::tempdir().unwrap();
+        for target in expected {
+            let target = fixture
+                .path()
+                .join(std::path::Path::new(target).file_name().unwrap());
+            assert_eq!(destination_absent(&target), Ok(()));
+            std::fs::write(&target, b"must remain").unwrap();
+            assert_eq!(destination_absent(&target), Err("destination_exists"));
+            assert_eq!(std::fs::read(&target).unwrap(), b"must remain");
+        }
+    }
+
+    #[test]
     fn replacement_component_checks_exactly_three_fixed_new_helpers() {
         assert_eq!(
             destinations(&["--replacement".into()]),
@@ -428,7 +491,8 @@ mod tests {
             .chain(destinations(&["--replacement-retire".into()]).unwrap())
             .chain(destinations(&["--replacement-checked".into()]).unwrap())
             .chain(destinations(&["--replacement-stopped".into()]).unwrap())
-            .chain(destinations(&["--replacement-interrupted".into()]).unwrap());
+            .chain(destinations(&["--replacement-interrupted".into()]).unwrap())
+            .chain(destinations(&["--replacement-update220".into()]).unwrap());
         for fixed in selected {
             for kind in ["file", "directory", "symlink", "dangling"] {
                 let directory = tempfile::tempdir().unwrap();

@@ -21,16 +21,16 @@ use std::{
 
 const HELPERS: &str = "/Library/PrivilegedHelperTools";
 const STORE: &str = "/private/var/db/org.openknxstudio.operator";
-const UPDATER: &str = "org.openknxstudio.replacement-update";
+const UPDATER: &str = "org.openknxstudio.replacement-update220";
 const CURRENT: &str = "org.openknxstudio.replacement";
-const NEXT: &str = "org.openknxstudio.replacement-next";
-const EXECUTABLE: &str = "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-update";
+const NEXT: &str = "org.openknxstudio.replacement-next220";
+const EXECUTABLE: &str = "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-update220";
 const MAX_IMAGE: u64 = 128 * 1024 * 1024;
-// Task-197 first and Task-216 review216 foreground inventories, respectively.
-const OLD_SHA: &str = "d0a1b5eb0352863bbd871fdba5f16cc942633bda8ac5f09f271b254c517923c3";
-const OLD_CODE: &str = "0cbd906422c63ea94bdca70b15993e65ba40b209";
-const NEW_SHA: &str = "c9502bac5d320edcfcb98d346c555c74b5a019ddf6107160d044b7af3432dbe4";
-const NEW_CODE: &str = "dadfa29445bb4bcf4999a0ae96e7ec3ee6e3dc7a";
+// Task-216 review216 and Task-220 control220 foreground inventories, respectively.
+const OLD_SHA: &str = "c9502bac5d320edcfcb98d346c555c74b5a019ddf6107160d044b7af3432dbe4";
+const OLD_CODE: &str = "dadfa29445bb4bcf4999a0ae96e7ec3ee6e3dc7a";
+const NEW_SHA: &str = "3976555d5a75541c696ce84fabaefbb6413fceddda1064a927245b67d904cd0a";
+const NEW_CODE: &str = "d21698bc6e97c9cee1df574b0c764ea0b01295bd";
 const FILES: [&str; 5] = [
     "config.json",
     "service-manifest.json",
@@ -38,7 +38,13 @@ const FILES: [&str; 5] = [
     "verified-assertion.json",
     "enrollment.lock",
 ];
-const DIRECTORIES: [&str; 3] = ["execution", "replacement-failed", "replacement-checked"];
+const DIRECTORIES: [&str; 5] = [
+    "execution",
+    "replacement-failed",
+    "replacement-checked",
+    "replacement-stopped",
+    "replacement-interrupted",
+];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
@@ -180,7 +186,7 @@ fn entries(parent: &File) -> Result<Vec<Vec<u8>>, Error> {
         if matches!(name, b"." | b"..") {
             continue;
         }
-        if found.len() == 8 {
+        if found.len() == FILES.len() + DIRECTORIES.len() {
             return Err(Error::State);
         }
         found.push(name.to_vec());
@@ -432,7 +438,7 @@ pub fn run(args: Vec<OsString>) -> Result<(), Error> {
             for path in [
                 "/Library/PrivilegedHelperTools/org.openknxstudio.operator",
                 "/Library/PrivilegedHelperTools/org.openknxstudio.replacement",
-                "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-next",
+                "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-next220",
             ] {
                 service_upgrade::no_open_service_image(path).map_err(|_| Error::Conflict)?;
             }

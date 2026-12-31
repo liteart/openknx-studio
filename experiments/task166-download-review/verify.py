@@ -43,7 +43,7 @@ def stage_update(broker):
     with (broker / "src/lib.rs").open("a") as source:
         source.write("\npub mod update_host;\n")
     with (broker / "Cargo.toml").open("a") as manifest:
-        manifest.write('\n[[bin]]\nname = "task217-update-host"\npath = "src/update_host_main.rs"\n')
+        manifest.write('\n[[bin]]\nname = "task224-update-host"\npath = "src/update_host_main.rs"\n')
 
 
 def check_update_refusals(command, empty):
@@ -558,11 +558,11 @@ def run(connected=False, *, terminal_only=False, device_only=False, after_reader
             args = ("--locked", "--offline")
             cargo("clippy", *args, "--lib", "--tests", "--", "-D", "warnings")
             cargo("test", *args, "--lib", "update_host::")
-            for name in ("task153-install-preflight", "task217-update-host"):
+            for name in ("task153-install-preflight", "task224-update-host"):
                 cargo("test", *args, "--bin", name)
-            cargo("build", *args, "--bin", "task217-update-host")
+            cargo("build", *args, "--bin", "task224-update-host")
             debug = Path(json.loads(result.stdout)["target_directory"]) / "debug"
-            check_update_refusals(debug / "task217-update-host", base / "empty")
+            check_update_refusals(debug / "task224-update-host", base / "empty")
             return
         if connected:
             metadata = json.loads(result.stdout)

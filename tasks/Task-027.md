@@ -96,6 +96,7 @@ Prove the end-to-end KNXPROD-to-device chain on the approved reference device, w
 - [Task-221](Task-221.md) covers preservation after the allocation interruption.
 - [Task-222](Task-222.md) checks the replacement timing in the independent reader.
 - [Task-223](Task-223.md) packages the separate interruption helper.
+- [Task-224](Task-224.md) prepares the host update for the stopped plan.
 
 **Required phase gate:** None; execute only satisfied prerequisites and approved lab actions.
 
@@ -2242,3 +2243,37 @@ This comparison grants no authority and leaves the partial execution
 quarantined. [Task-221](Task-221.md) addresses its preservation.
 [Task-222](Task-222.md) addresses the independent reader's timing
 check before any new handoff.
+
+### Corrected foreground rehearsal · 2026-12-31
+
+PASS for the offline rehearsal at
+`8ffef54d9f3ccfd8201c5ce39a4b845249d1b576`, tree
+`1ee2e05a5387ae3f0ab0f5f1625e212f18295d87`. The Task-197
+candidate script used this committed export and the earlier pinned
+connected dependencies on macOS 27.2.1 arm64. Git emitted temporary
+directory fallback warnings. All five staging tests, 29 mutation
+refusals and both clean checks passed. The original historical
+comparison reproduced the three digests over 868 bytes. The rehearsal
+then changed only the two control steps and their digest, checked the
+exact new selection and matched all 54 steps, effects, recovery,
+stylesheet and UTC display. The preparer rejected five argument,
+16 data and ten filesystem cases. The preview rejected seven cases.
+
+```sh
+W=private/evidence/task027-download-20261229
+Y="$W/control-review"
+G=debb3f451f1f23acc16dcecb256daace3a66095addf76376d285a401679d2e8c
+python3 -IB "$Y/test_foreground_candidate.py"
+python3 -IB "$Y/foreground_candidate.py" --stage-foreground control220
+python3 -IB "$Y/foreground_candidate.py" --check-foreground control220 "$G"
+python3 -IB "$Y/test_foreground_candidate.py" --with-candidate control220 "$G"
+python3 -IB "$Y/foreground_candidate.py" --check-foreground control220 "$G"
+python3 -IB "$W/trial220_preview.py" control220 "$G"
+```
+
+Keep the original staging name reserved. Use the registered private
+product and Task-220 comparison inputs. The synthetic route and old
+measurements cannot serve as a new Before. The uninstalled host
+has SHA-256 `3976555d5a75541c696ce84fabaefbb6413fceddda1064a927245b67d904cd0a`
+and CDHash `d21698bc6e97c9cee1df574b0c764ea0b01295bd`.
+No passkey, service operation, programming or recovery was exercised.

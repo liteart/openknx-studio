@@ -203,7 +203,12 @@ fn update_host_rejects_active_pending_unknown_or_missing_retired_state() {
         fixture.pair(false);
         assert_eq!(fs::read(fixture.data(name)).unwrap(), b"must remain");
     }
-    for name in ["enrollment.lock", "replacement-checked"] {
+    for name in [
+        "enrollment.lock",
+        "replacement-checked",
+        "replacement-stopped",
+        "replacement-interrupted",
+    ] {
         let fixture = Fixture::new();
         if name == "enrollment.lock" {
             fs::remove_file(fixture.data(name)).unwrap();
@@ -355,5 +360,23 @@ fn update_host_arguments_reject_paths_extensions_and_invalid_identity_pins() {
         ],
     ] {
         assert_eq!(arguments(&args), Err(Error::Arguments));
+    }
+}
+
+#[test]
+fn update_host_keeps_the_prior_rollback_pair_unmodified() {
+    let fixture = Fixture::new();
+    let legacy = [
+        "org.openknxstudio.replacement-next",
+        "org.openknxstudio.replacement-update",
+    ];
+    for name in legacy {
+        write(&fixture.helper(name), b"prior rollback", 0o755);
+    }
+    for action in [Action::Activate, Action::Restore] {
+        fixture.run(action).unwrap();
+        for name in legacy {
+            assert_eq!(fs::read(fixture.helper(name)).unwrap(), b"prior rollback");
+        }
     }
 }

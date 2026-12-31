@@ -2846,3 +2846,26 @@ the expanded preinstall, executable owner, mode and code identities.
 Only the owner opens the unsigned package. Stop on a macOS refusal.
 Recheck the installed image and obtain a separate preservation approval.
 No service, host upgrade or KNX action is included.
+
+## Corrected foreground host
+
+[Task-224](../tasks/Task-224.md) binds the current review216 host
+to the control220 candidate from the Task-223 source tree. This
+revision of the offline updater supersedes the source pins for the
+previous exchange. Reproduce Task-217 only at its recorded revision.
+The installed Task-217 updater and its rollback file stay untouched.
+The new package targets only the two unused helper names ending in
+`replacement-update220` and `replacement-next220`. The preflight
+refuses occupied destinations. Preserve the original signed foreground
+bytes. Do not start the host during installation or verification.
+
+Before a separately approved activation or restoration, require
+exclusive administration and the exact five protected files and five
+directories. The original execution directory and all four retired
+review directories must remain stable. The interrupted allocation
+must already be preserved and independently reconciled. Any live
+review, staging directory, active endpoint, competing lock, signature
+mismatch or unexpected entry blocks exchange. Keep both images and
+stop for inspection on an uncertain outcome. Do not retry or roll back
+automatically. Placement and diagnostic preservation for the changed
+plan also require compatible, independently qualified helpers.
