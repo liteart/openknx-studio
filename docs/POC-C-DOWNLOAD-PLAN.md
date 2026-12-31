@@ -1799,6 +1799,10 @@ approval. The passkey response submits automatically. A matching receipt
 directs the operator to Terminal. Enter the hidden value only at
 `device_input.prompt`. The host allows at most 30 seconds from that
 prompt, including any delay before the browser displays the receipt.
+Type all eight characters in one sequence and press Return once.
+The terminal hides input and does not support editing. Backspace and
+Delete invalidate the entire entry. If you make a mistake, stop and
+report the cancellation without sharing any input.
 If the prompt is absent or the session has ended, stop and reconcile.
 Rehearsals never request terminal input.
 

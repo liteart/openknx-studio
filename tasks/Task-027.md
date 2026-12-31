@@ -2898,3 +2898,16 @@ proposal and unchanged credential state. Private evidence in
 `python3 -IB status.py --test` and `python3 -IB compare_state.py --test`.
 The review is spent. Do not replay it. No functional proof or restore
 was attempted. AC-001 remains open.
+
+### Terminal correction reproduction · 2026-12-31
+
+The owner reported using a correction key. The synthetic terminal
+test now covers both common erase bytes within an otherwise correctable
+line. Both return `Invalid`, restore the original settings and produce
+no echo. Interrupts remain distinct. The observation is consistent
+with the refusal. The protected record does not identify its cause.
+The operator instructions now warn that line editing is unavailable.
+No change to the installed input reader, firmware or device was made.
+
+On macOS arm64, `python3 -B experiments/task166-download-review/verify_connected.py --terminal-only`
+passed nine tests with synthetic inputs and no product fixture or peers.

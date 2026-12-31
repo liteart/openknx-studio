@@ -153,6 +153,10 @@ fn pty_invalid_or_interrupted_attempts_restore_without_retry_or_echo() {
         b"1234567\r",
         b"123456789\r",
         b"1234567g\r",
+        // Both common erase bytes would yield a valid line in an editor.
+        // The one-use reader has no line editing and must reject both.
+        b"123x\x0845678\r",
+        b"123x\x7f45678\r",
         b"12345678\rX",
         b"\x03",
         b"\x1a",
@@ -173,7 +177,11 @@ fn pty_invalid_or_interrupted_attempts_restore_without_retry_or_echo() {
             io.write_all(input).unwrap();
             worker.join().unwrap().err().unwrap()
         });
-        assert!(matches!(result, Failure::Invalid | Failure::Interrupted));
+        if input == b"\x03" || input == b"\x1a" {
+            assert_eq!(result, Failure::Interrupted);
+        } else {
+            assert_eq!(result, Failure::Invalid);
+        }
         assert!(same_restored(
             &termios::tcgetattr(&slave).unwrap(),
             &original
