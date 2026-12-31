@@ -92,6 +92,7 @@ Prove the end-to-end KNXPROD-to-device chain on the approved reference device, w
 - [Task-217](Task-217.md) prepares the separate local update for that budget.
 - [Task-218](Task-218.md) qualifies offline preservation after a refused handoff.
 - [Task-219](Task-219.md) supplies the separate preservation package.
+- [Task-220](Task-220.md) is required before qualifying the corrected Device Control plan.
 
 **Required phase gate:** None; execute only satisfied prerequisites and approved lab actions.
 
@@ -2223,3 +2224,18 @@ and an exact match to 01. Result SHA-256
 `5f036ecff87715e97b2330dc238de0873d8dfe9ac5c8caac94c462d07301459e`.
 The assumption of zero after allocation is therefore disproven on this
 target. There was no attempt to write PID 14 in this run.
+
+### Public credential comparison · 2026-12-31
+
+After the independent ETS recovery check, the owner authorized one
+local comparison of the protected predecessor and the interrupted
+review receipt. The isolated verifier passed its synthetic controls
+with `/usr/bin/python3 -IB compare_state.py --test`. The operator
+confirmed `compare-state.command` once. Predecessor and proposal
+matched and the full public credential state was identical.
+The private result SHA-256 is
+`064a8ed7a237a5d7dce3b8c0d04a9f2e89fd1e64e970bcfe0e22877e890a71bc`.
+This comparison grants no authority and leaves the partial execution
+quarantined. [Task-221](Task-221.md) addresses its preservation.
+[Task-222](Task-222.md) addresses the independent reader's timing
+check before any new handoff.

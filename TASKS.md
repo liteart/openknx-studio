@@ -1,6 +1,6 @@
 # Task Index
 
-This backlog contains **219 individually specified tasks**, numbered Task-001 through Task-219. Every task has its own Markdown file. IDs above Task-219 are unallocated.
+This backlog contains **222 individually specified tasks**, numbered Task-001 through Task-222. Every task has its own Markdown file. IDs above Task-222 are unallocated.
 
 All implementation/report statuses initially are **Not started**. This kit specifies work; it does not assert that tests, forks, code or releases already exist. Task dependencies and explicit phase-gate outcomes both govern readiness. A NO-GO report does not unlock the next stage.
 
@@ -17,7 +17,7 @@ Start with Task-001 through Task-004 and obtain the actual fixture/rights/enviro
 | Stage | Task IDs | Count | Gate |
 |---|---|---:|---|
 | PoCs and feasibility gate | Task-001 to Task-028 | 28 | Task-028 |
-| Additional PoC investigations, protocol work and test reliability | Task-139 to Task-149, Task-151 to Task-219 | 80 | No gate unlocked. Task-005 still governs provisioning |
+| Additional PoC investigations, protocol work and test reliability | Task-139 to Task-149, Task-151 to Task-222 | 83 | No gate unlocked. Task-005 still governs provisioning |
 | Alpha integration | Task-029 to Task-092 | 64 | Task-092 |
 | Beta functionality | Task-093 to Task-112 | 20 | Task-112 |
 | Release candidate | Task-113 to Task-125 | 13 | Task-125 |
@@ -281,6 +281,9 @@ Start with Task-001 through Task-004 and obtain the actual fixture/rights/enviro
 | [Task-217](tasks/Task-217.md) | Prepare a reversible local update for the longer review window | knx-editor / temporary operator broker | Task-197, Task-200, Task-214, Task-215, Task-216 |
 | [Task-218](tasks/Task-218.md) | Preserve one stopped physical review before dispatch | knx-editor / temporary operator broker | Task-196, Task-214, Task-216, Task-217 |
 | [Task-219](tasks/Task-219.md) | Package the stopped review preservation helper | knx-editor / temporary operator broker | Task-215, Task-218 |
+| [Task-220](tasks/Task-220.md) | Bind stopped-program Device Control to the reviewed switch plan | knx-editor / poc/product-download | Task-026, Task-158, Task-165 |
+| [Task-221](tasks/Task-221.md) | Preserve one interrupted allocation after independent recovery | knx-editor / temporary operator broker | Task-218, Task-219 |
+| [Task-222](tasks/Task-222.md) | Check replacement journals against the Task-216 operation window | knx-editor / independent readback | Task-216 |
 
 ## Project identity and repository workflow
 
