@@ -2870,3 +2870,31 @@ helper exited zero with empty stderr. The post-rename check
 socket identity and expected chronology. The new collector and host
 share the Task-233 inventory. `python3 -IB collect.py --offline` passed
 in the empty private run directory before any live start.
+
+### Restart diagnostic review stopped before dispatch · 2026-12-31
+
+At `c9a2aab` the owner confirmed the local preview, recovery availability
+and one launch. The newly created Safari profile had an empty extensions
+list and remained on the Start Page until the handoff. The owner saw the
+device prompt and pressed Return. Both processes exited 1. The operator
+journal was empty. The one approved local status check of the protected
+journal found 337 bytes and exactly two complete records. The header
+matched this proposal. A `download_journal.handoff_refused` stop at
+index zero preceded any device step. No programming or restart occurred.
+The continuous identity and baseline checks are separate read operations.
+
+The journal SHA-256 is
+`81a06a0c0ed43dfa6714a95bdffadc4a803b75671c15e0dfba4a3298dfd3995f`.
+The identical second in the header and stop is inconclusive for duration.
+In `device_dispatch.rs`, an absent input can return before refreshing
+the clock. `device_before.rs` discards the specific input error.
+The host exit marker was created ten seconds after the header by wall
+clock. There is no evidence for attributing this to a 30-second timeout.
+
+The separately authorized public receipt comparison confirmed predecessor,
+proposal and unchanged credential state. Private evidence in
+`live-restart233-027` includes both exit markers, `status.result`,
+`state.result` and the checked scripts. Local controls used
+`python3 -IB status.py --test` and `python3 -IB compare_state.py --test`.
+The review is spent. Do not replay it. No functional proof or restore
+was attempted. AC-001 remains open.
