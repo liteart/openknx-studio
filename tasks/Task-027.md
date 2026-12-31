@@ -2492,3 +2492,30 @@ python3 -IB live-control220-027/verify_refusal.py
 
 Verifier SHA-256 `20369991e54178e6b4e36554dc9dd6ba8e478062c60eb7f75882b712cf66c465`.
 Report SHA-256 `2e2afb841babfd413a666cad8ba5609492704e2d05e1edea479c8d28022945fb`.
+
+## Second refusal preserved and baseline checked · 2026-12-31
+
+The owner installed the [Task-230 package](Task-230.md). The installed
+helper matched its pinned SHA-256, CDHash, strict signature, ownership
+and permissions. The twelve-entry metadata check still matched.
+With separate approval, the fixed helper started at 13:39:03 UTC,
+exited zero with empty stderr and reported archival before dispatch
+with no authorization. The archive directory retained the execution
+directory's device and inode, root ownership and mode 0700. All seven
+previous live names were absent and the four earlier archive stamps
+were unchanged. Private receipt in `refused-control-preservation-027`,
+SHA-256 `d736e73a36cfe882e3de2315a99102f650d1aa7acff8b48c9d97292d61074fb8`.
+Do not repeat this action.
+
+The owner confirmed unchanged firmware and separately approved one
+read. At 13:40:10 UTC the [corrected reader](#recovered-baseline-with-the-corrected-plan--2026-12-31)
+reproduced the historical baseline in 12,617 ms. All 76 memory reads
+succeeded across 868 bytes. The observed image differed from the
+planned image. Both device and gateway closed. No device authorization,
+write or restart occurred. The private report in `continuous-control-2`
+has SHA-256 `c1c35c5b64b5878a98566584b0c46e2bc61aca33e16ec43565146724e90d57a9`.
+The offline verifier `python3 -IB check_control_before2.py`
+passed, SHA-256 `9905adcc885a68d626f21f448387920ff3e1d50516117321bdb6e8e56444eb61`.
+The original reader command used `measure_control2.py --one-continuous-read`
+with the one-use input digest retained in the attempt record. It is
+spent. A new approved execution must still check its own starting state.
