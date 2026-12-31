@@ -2840,3 +2840,33 @@ The executed script SHA-256 was
 `36fa3cc637d134d73ad20ba119e64487ef6f654e80738fd7c8daceadee37bfb3`.
 Never replay this exchange. The new diagnostic cannot change the old
 incident or release a physical success claim.
+
+### New baseline and local connection · 2026-12-31
+
+At editor `4e68c42` the owner confirmed unchanged firmware, the existing
+switch and feedback associations and availability of the original ETS
+configuration. The separately approved read-only run reproduced all 868
+baseline bytes in 76 successful reads over 12,537 ms. The intended image
+differs. Both sessions closed. Private `continuous-control-4` contains
+the report with SHA-256
+`bc255ece7c53f806b4f04b25750de32f519c2b93eb44ad33496b2797bb6a3721`.
+The private commands were `python3 -IB measure_control4.py --offline`,
+the same script once with `--one-continuous-read` and the resulting input
+digest, then `python3 -IB check_control_before4.py`. Do not replay.
+
+The owner separately authorized preparation and authenticated placement
+and the local check on macOS arm64. The six files and 54 steps passed
+inspection. Both local processes exited zero with identical receipts
+and empty stderr. The unprivileged inspection preceded reconciliation
+in this run. The private comparator checks that order and preserves
+the original timestamps. Its self-test rejected 65 invalid combinations.
+`python3 -IB compare_preserved233.py --compare-before` independently
+recomputed the diagnostic digest. These records establish local readiness
+only. AC-001 still requires a successful hardware run and functional test.
+
+The owner authorized and authenticated one diagnostic archival. The
+helper exited zero with empty stderr. The post-rename check
+`python3 -IB compare_preserved233.py --compare-after` confirmed the same
+socket identity and expected chronology. The new collector and host
+share the Task-233 inventory. `python3 -IB collect.py --offline` passed
+in the empty private run directory before any live start.
