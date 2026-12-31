@@ -2414,3 +2414,39 @@ Archive receipt SHA-256
 The pre-execution check `python3 -IB collect.py --offline` passed in
 `live-control220-027` before any launch. It requires a current window
 and an unused destination. This local check confers no live approval.
+
+## Corrected plan stopped before dispatch · 2026-12-31
+
+After preview and owner confirmation of recovery readiness, one approved
+foreground attempt used a fresh Safari profile with an empty extensions
+list. Host and client both exited 1. The operator copy was empty. The
+owner separately approved a bounded local status inspection and a
+comparison of public credential state. The predecessor and proposal
+matched and the credential state was unchanged. Keep the spent receipt.
+
+The protected journal was 337 bytes. An independent reconstruction of
+the canonical header and sole stop record matched the complete journal
+SHA-256. The stop was `download_journal.handoff_refused` at index zero.
+There was no attempted operation, device authorization command, download
+or restart. The earlier identity and Before checks are separate from
+dispatch. This attempt supplies no evidence of the corrected PID 14
+steps on hardware. Do not reuse this selection or either earlier archive.
+
+The journal opened at 12:10:00 UTC. Both exit files were recorded at
+12:10:30 UTC. The owner did not see the terminal prompt. The duration
+is consistent with the input limit. The same refusal is used for other
+handoff failures. The recorded stop time can reuse the last clock sample.
+Neither prompt visibility nor the exact failure cause can be proved.
+The browser sends the assertion without a second submit and reports
+recording at the top of the page. Its recorded message does not direct
+the operator back to the terminal. A visible handoff instruction would help.
+
+Private evidence in `live-control220-027` under the Task-027 evidence
+root passed `python3 -IB verify_refusal.py` including four negative
+controls. Verifier SHA-256
+`6a6b13de500f6528257908fee91d866df502798c68cd66befbfe02f9f2f67aa7`.
+The local comparison controls and synthetic status tests passed.
+`node --test experiments/task166-download-review/review_test.mjs`
+passed 73 simulated page tests. These do not exercise Safari focus.
+No further bus operation, new approval, archive move or retry occurred.
+Task-027 remains Blocked.
