@@ -2324,3 +2324,23 @@ baseline, matching firmware and identity, recovery readiness and
 fresh approval. Never replay the earlier credentials or attempt.
 The physical download, independent After and on/off observation
 are still outstanding.
+
+## Interrupted review preservation and host refusal · 2026-12-31
+
+The owner installed Task-223. Strict signature, CDHash, SHA-256,
+permissions and ownership matched. One separately approved preservation
+returned 0 with empty stderr at 08:50:14 UTC. The receipt reported
+archival at 15, quarantine true and authorization false. The original
+execution directory identity moved to the protected archive. The seven
+former names were absent and metadata for the three earlier archives
+matched. Retain the original records. No automatic recovery occurred.
+
+The owner installed Task-224. Both payloads and the original host
+matched the reviewed pins. The separately approved activation returned
+1 with `replacement_update.conflict` before exchange. Independent
+SHA-256 checks confirmed the unchanged pair and earlier rollback files.
+All four archive directory stamps matched. Inspection of the shared
+policy revealed a deterministic refusal of the versioned next image.
+The generic error does not identify which inspection failed first.
+[Task-226](Task-226.md) covers the correction. No activation, service
+start, new device access or retry occurred. Task-027 remains Blocked.
