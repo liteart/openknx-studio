@@ -767,6 +767,8 @@ fn device_format_reader_checks_exact_transcript_and_separate_pin_offline_only() 
         "time",
         "missing_measurement",
         "stopped_exact",
+        "stopped_extended",
+        "stopped_over_limit",
         "stopped_missing_confirmation",
         "stopped_crossed_confirmation",
         "stopped_echo_as_confirmation",
@@ -804,6 +806,8 @@ fn device_format_reader_checks_exact_transcript_and_separate_pin_offline_only() 
         input["before_image_sha256"] = compiled.before_pin.clone().into();
         assert_eq!(input["writer_retired"], true);
         match case {
+            "stopped_extended" => rows[0]["expires_at_utc_seconds"] = json!(now+170),
+            "stopped_over_limit" => rows[0]["expires_at_utc_seconds"] = json!(now+186),
             "stopped_missing_confirmation" | "stopped_crossed_confirmation" | "stopped_echo_as_confirmation" => {
                 let row=rows.iter_mut().find(|r| r["kind"]=="attempted" && r["index"]==17).unwrap();
                 match case {
@@ -875,14 +879,16 @@ fn device_format_reader_checks_exact_transcript_and_separate_pin_offline_only() 
         let (status, stdout) = selected.check_device(reference);
         assert_eq!(
             status.code(),
-            Some(if matches!(case, "exact" | "stopped_exact") {
-                0
-            } else {
-                1
-            }),
+            Some(
+                if matches!(case, "exact" | "stopped_exact" | "stopped_extended") {
+                    0
+                } else {
+                    1
+                }
+            ),
             "{case}"
         );
-        if matches!(case, "exact" | "stopped_exact") {
+        if matches!(case, "exact" | "stopped_exact" | "stopped_extended") {
             assert_eq!(
                 stdout.trim(),
                 "postcheck.offline: Local inputs matched. No tunnel opened."

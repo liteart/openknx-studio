@@ -2217,6 +2217,14 @@ displayed exclusive UTC cutoff. Browser work remains limited to 110
 seconds from client setup and terminal input to 30 seconds within the
 remaining excess. The terminal allowance is part of the combined budget.
 
+[Task-222](../tasks/Task-222.md) applies the 200-second replacement
+ceiling to the independent reader. Reject a zero or longer journal
+interval, timestamps at or beyond its recorded expiry and a measured
+Before plus dispatch reserve that exhausts the session. Retain the
+strict remaining-time checks at unload and restart. The evidence check
+can reject an impossible schedule. It cannot renew a session or prove
+the monotonic timing of a past operation.
+
 | Before | Dispatch reserve | Maximum combined review and input |
 |---|---|---|
 | 12.533 s | 96 s | 89.467 s |

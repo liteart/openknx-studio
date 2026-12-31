@@ -40,6 +40,10 @@ impl Verified {
     }
 }
 
+// Task-216 bounds the replacement operation separately from authentication.
+// This is an evidence ceiling only. Each journal retains its own earlier expiry.
+const REPLACEMENT_SECONDS: u64 = 200;
+
 struct Timing {
     observed_ns: u64,
     reserve: u64,
@@ -67,7 +71,7 @@ impl Timing {
         // The writer requires strictly more time than the reserve at each
         // boundary. The locked Before also occupies the original session.
         if terminal["dispatch_reserve_seconds"].as_u64() != Some(reserve)
-            || observed_ns + reserve * second >= 120 * second
+            || observed_ns + reserve * second >= REPLACEMENT_SECONDS * second
             || expires.saturating_sub(created) <= reserve
             || expires.saturating_sub(unload) <= 2 * stage + closing
             || expires.saturating_sub(restart) <= stage + closing
@@ -116,7 +120,10 @@ impl Rows<'_> {
         self.last = header["created_at_utc_seconds"].as_u64().ok_or(Refused)?;
         self.expires = header["expires_at_utc_seconds"].as_u64().ok_or(Refused)?;
         let lifetime = self.expires.checked_sub(self.last).ok_or(Refused)?;
-        if !(1..=120).contains(&lifetime) || self.last == 0 || self.last > self.observed {
+        if !(1..=REPLACEMENT_SECONDS).contains(&lifetime)
+            || self.last == 0
+            || self.last > self.observed
+        {
             return Err(Refused);
         }
         equal(
@@ -317,7 +324,7 @@ mod tests {
     }
 
     #[test]
-    fn device_schedule_requires_the_observation_floor_rounding_and_original_session_cap() {
+    fn device_schedule_requires_the_observation_floor_rounding_and_replacement_session_cap() {
         for (ns, reserve) in [
             (1, 96),
             (12_533_000_000, 96),
@@ -334,16 +341,19 @@ mod tests {
                 assert!(Timing::check(&timing(ns, wrong), 220, 100, 117, 136).is_err());
             }
         }
+        for (ns, reserve) in [(16_000_000_000, 105), (35_000_000_000, 162)] {
+            assert!(Timing::check(&timing(ns, reserve), 265, 100, 117, 136).is_ok());
+        }
         for row in [
             timing(0, 96),
-            timing(15_000_000_001, 105),
-            timing(16_000_000_000, 105),
+            timing(35_000_000_001, 165),
+            timing(36_000_000_000, 165),
             timing(90_000_000_001, 330),
             timing(u64::MAX, u64::MAX),
             json!({}),
             json!({"locked_before_ns":1.0,"dispatch_reserve_seconds":96}),
         ] {
-            assert!(Timing::check(&row, 220, 100, 117, 136).is_err());
+            assert!(Timing::check(&row, 300, 100, 117, 136).is_err());
         }
     }
 
