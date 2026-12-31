@@ -2587,3 +2587,29 @@ memory reads succeeded across 868 bytes. The session took 12,645 ms.
 The result was `different_before`, as expected for the original
 configuration. No device authorization, write or restart occurred.
 This observation does not establish download success.
+
+### Stored feedback coverage before a new review · 2026-12-31
+
+At editor `8a563da`, repeated the stored-only Home Assistant comparison
+from 2026-12-30 00:00 UTC to 2026-12-31 16:00 UTC. Used the same three
+queries and pagination checks as the [stored source comparison](#stored-feedback-source-comparison--2026-12-29).
+The combined ascending projection matched the two reversed per-group
+projections. The April project metadata and selected object declarations
+agreed with the historical route. No current ETS mapping was established.
+
+The 109 records contained 27 outgoing reads, 27 incoming responses,
+28 incoming commands and 27 incoming feedback writes. The first 27
+commands paired in order with equal feedback values. The final command
+repeated the last paired value. No further feedback write was recorded
+in the remaining 2,058 seconds. This does not identify the cause or
+prove the physical state. Every command came from the other configured
+sender. None qualifies for AC-001. Preserve the requirement for two
+observed changes and matching feedback from a verified reporter.
+
+Reproduce from the private Task-027 evidence directory with
+`python3 -IB check_stored_office_40h.py`. The minimized projection
+`stored-office-40h.json` has SHA-256
+`093856215844205bdfb9aa6df1549aecb009148f3c961d281fb4e6d834ffeab0`.
+The checker has SHA-256
+`a5e59c45f6373c3e3e0053f5fed2b5a3a40ddb889d57fb7d95948f2bf4f3185b`.
+No subscription, device read, write or new placement was performed.
