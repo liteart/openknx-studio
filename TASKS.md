@@ -1,6 +1,6 @@
 # Task Index
 
-This backlog contains **231 individually specified tasks**, numbered Task-001 through Task-231. Every task has its own Markdown file. IDs above Task-231 are unallocated.
+This backlog contains **232 individually specified tasks**, numbered Task-001 through Task-232. Every task has its own Markdown file. IDs above Task-232 are unallocated.
 
 All implementation/report statuses initially are **Not started**. This kit specifies work; it does not assert that tests, forks, code or releases already exist. Task dependencies and explicit phase-gate outcomes both govern readiness. A NO-GO report does not unlock the next stage.
 
@@ -17,7 +17,7 @@ Start with Task-001 through Task-004 and obtain the actual fixture/rights/enviro
 | Stage | Task IDs | Count | Gate |
 |---|---|---:|---|
 | PoCs and feasibility gate | Task-001 to Task-028 | 28 | Task-028 |
-| Additional PoC investigations, protocol work and test reliability | Task-139 to Task-149, Task-151 to Task-231 | 92 | No gate unlocked. Task-005 still governs provisioning |
+| Additional PoC investigations, protocol work and test reliability | Task-139 to Task-149, Task-151 to Task-232 | 93 | No gate unlocked. Task-005 still governs provisioning |
 | Alpha integration | Task-029 to Task-092 | 64 | Task-092 |
 | Beta functionality | Task-093 to Task-112 | 20 | Task-112 |
 | Release candidate | Task-113 to Task-125 | 13 | Task-125 |
@@ -293,6 +293,7 @@ Start with Task-001 through Task-004 and obtain the actual fixture/rights/enviro
 | [Task-229](tasks/Task-229.md) | Preserve the refused Device Control review | knx-editor / temporary operator broker | Task-218, Task-220, Task-221, Task-225 |
 | [Task-230](tasks/Task-230.md) | Qualify the refused Control review package | knx-editor / temporary operator broker | Task-223, Task-229 |
 | [Task-231](tasks/Task-231.md) | Preserve an unused review that expired before diagnostic archival | knx-editor / temporary operator broker | Task-214, Task-229 |
+| [Task-232](tasks/Task-232.md) | Qualify the unused review preservation package | knx-editor / temporary operator broker | Task-230, Task-231 |
 
 ## Project identity and repository workflow
 

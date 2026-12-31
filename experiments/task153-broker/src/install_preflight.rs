@@ -59,6 +59,9 @@ fn destinations(arguments: &[std::ffi::OsString]) -> Result<&'static [&'static s
         [argument] if argument == "--replacement-refused-control" => {
             Ok(&["/Library/PrivilegedHelperTools/org.openknxstudio.replacement-refused-control"])
         }
+        [argument] if argument == "--replacement-unused" => {
+            Ok(&["/Library/PrivilegedHelperTools/org.openknxstudio.replacement-unused"])
+        }
         [argument] if argument == "--replacement-update" => Ok(&[
             "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-update",
             "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-next",
@@ -241,6 +244,41 @@ mod tests {
             "--replacement-refused-control=",
             "--replacement-refused-control ",
             "--Replacement-refused-control",
+        ] {
+            assert!(destinations(&[bad.into()]).is_err());
+        }
+        assert!(destinations(&[mode.into(), mode.into()]).is_err());
+    }
+
+    #[test]
+    fn unused_review_helper_checks_one_new_destination_only() {
+        let leaf = "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-unused";
+        let mode = "--replacement-unused";
+        assert_eq!(destinations(&[mode.into()]), Ok(&[leaf][..]));
+        for other in [
+            "--replacement",
+            "--replacement-retire",
+            "--replacement-checked",
+            "--replacement-stopped",
+            "--replacement-refused-control",
+            "--replacement-interrupted",
+            "--replacement-update220",
+            "--replacement-place220",
+            "--replacement-update",
+            "--helpers",
+            "--daemon",
+            "--provisioner",
+            "--service-upgrade",
+            "--recovery",
+        ] {
+            assert!(!destinations(&[other.into()]).unwrap().contains(&leaf));
+            assert!(destinations(&[other.into(), mode.into()]).is_err());
+            assert!(destinations(&[mode.into(), other.into()]).is_err());
+        }
+        for bad in [
+            "--replacement-unused=",
+            "--replacement-unused ",
+            "--Replacement-unused",
         ] {
             assert!(destinations(&[bad.into()]).is_err());
         }
@@ -603,6 +641,7 @@ mod tests {
             .chain(destinations(&["--replacement-stopped".into()]).unwrap())
             .chain(destinations(&["--replacement-interrupted".into()]).unwrap())
             .chain(destinations(&["--replacement-refused-control".into()]).unwrap())
+            .chain(destinations(&["--replacement-unused".into()]).unwrap())
             .chain(destinations(&["--replacement-update220".into()]).unwrap())
             .chain(destinations(&["--replacement-place220".into()]).unwrap());
         for fixed in selected {

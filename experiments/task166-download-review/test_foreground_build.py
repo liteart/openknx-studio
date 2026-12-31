@@ -49,7 +49,7 @@ def metadata(base, profile=BUILD.FOREGROUND):
         for name, source in profile.commands.items()
     ]
     resolve = {"root": BUILD.BROKER}
-    if profile in (BUILD.ADMINISTRATION, BUILD.RETIREMENT, BUILD.CHECKED, BUILD.STOPPED, BUILD.INTERRUPTED, BUILD.REFUSED_CONTROL, BUILD.UPDATE):
+    if profile in (BUILD.ADMINISTRATION, BUILD.RETIREMENT, BUILD.CHECKED, BUILD.STOPPED, BUILD.INTERRUPTED, BUILD.REFUSED_CONTROL, BUILD.UNUSED, BUILD.UPDATE):
         rev = "287bd5c94644688ac2eb93bf09f10a37bc509e0c"
         packages.append(
             {
@@ -569,6 +569,35 @@ class RefusedControlBuildTests(unittest.TestCase):
                 VERIFY.run(build_refused_control=True, **{mode: True})
 
 
+class UnusedBuildTests(unittest.TestCase):
+    def test_pinned_unused_commands(self):
+        self.assertEqual(
+            BUILD.UNUSED.commands,
+            {
+                "task231-preserve-unused": "unused_main.rs",
+                "task153-install-preflight": "install_preflight.rs",
+            },
+        )
+        self.assertEqual(BUILD.UNUSED.graph, BUILD.ADMINISTRATION.graph)
+        self.assertEqual(BUILD.UNUSED.local, BUILD.ADMINISTRATION.local)
+        for mode in (
+            "connected",
+            "build_checked",
+            "build_stopped",
+            "build_refused_control",
+            "unused_archive_only",
+            "build_interrupted",
+            "build_retirement",
+            "build_administration",
+            "update_only",
+            "build_update",
+            "checked_archive_only",
+            "placement_only",
+        ):
+            with self.subTest(mode=mode), self.assertRaises(ValueError):
+                VERIFY.run(build_unused=True, **{mode: True})
+
+
 class CheckedBuildTests(unittest.TestCase):
     def test_checked_profile_selects_only_the_new_helper_and_preflight(self):
         profile = BUILD.CHECKED
@@ -658,6 +687,9 @@ class CheckedBuildTests(unittest.TestCase):
     def test_refused_control_build_rejects_changed_origins_features_and_graph(self):
         self.check_archive_build(BUILD.REFUSED_CONTROL, "task229-preserve-refused-control")
 
+    def test_unused_build_rejects_changed_origins_features_and_graph(self):
+        self.check_archive_build(BUILD.UNUSED, "task231-preserve-unused")
+
     def check_archive_build(self, profile, helper):
         base = Path("/example")
         BUILD.check_commands(base, metadata(base, profile), profile)
@@ -699,7 +731,7 @@ class CheckedBuildTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             base = Path(directory).resolve()
             doc, cargo = metadata(base, profile), mock.Mock()
-            for other in ("administration", "retirement", "update", "checked", "stopped", "interrupted", "refused_control"):
+            for other in ("administration", "retirement", "update", "checked", "stopped", "interrupted", "refused_control", "unused"):
                 if other == profile.name:
                     continue
                 with (
