@@ -1597,3 +1597,34 @@ Windows caseproof16, original getter, availability query, independent
 traffic observation and hardware are NOT RUN. AC-001 and AC-002 remain
 open. An isolated original run needs its own review. Neither a positive
 nor a negative fixture result establishes a bus request.
+
+### Owned Windows capability controls · 2026-12-31
+
+PASS for the owned fixtures from
+`9bcee996a2de3d00873f0f38200b34cde6502315` with the six-file
+stage above. All six lengths and digests matched again on Windows.
+The run used Windows PowerShell 5.1.26100.10248, noninteractive
+Session 0, from 12:24:55 to 12:25:36 UTC. The parent reported
+Restricted before and after the child. The 55-line comparison
+verified the two entry refusals before child creation and MainCore,
+the owned route checks, 217 unchanged Session 0 cases and a build
+report covering ten sources and eighteen outputs. Stderr was empty.
+
+```powershell
+powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File .\Run.ps1
+```
+
+```sh
+python3 -IB capability16/compare.py --offline-controls
+python3 -IB capability16/synthetic.py --synthetic
+python3 -IB capability16/compare.py --caseproof16
+```
+
+| Private record | SHA-256 |
+|---|---|
+| Run | `c63e3d0470c3b2f392be33e9287ebff4e9a27ff25fa2ec9c9b7591a5c139c3bc` |
+| Session | `2d7bb9b7b1c67e49d1bb0f93212c2602c9b3711e84f6510307d2ac1441b70467` |
+| Build | `f7e8b266824142dddaca6cac877cdf0099e8c5567a9920e8adc28f353c5628fb` |
+
+Original DCA, SDK getter, independent traffic observation and hardware
+were NOT RUN. AC-001 and AC-002 remain open.
