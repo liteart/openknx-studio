@@ -2883,3 +2883,16 @@ helper independently. The same owner approvals, exact six-file
 selection, protected placement checks, two matching diagnostic
 receipts and separate diagnostic preservation decision still apply.
 An updated helper cannot recover or reauthorize a prior operation.
+
+### Versioned host process inspection
+
+[Task-226](../tasks/Task-226.md) supersedes the Task-224 updater for
+exchange. The original updater requests inspection of the versioned next
+host but its shared inspection policy rejects that name. Keep the
+refused updater in place. Only the additive `replacement-update226`
+helper belongs in the repair package. It checks the operator, replacement
+and replacement-next220 executable paths before and after exchange.
+The shared policy retains the legacy next host and accepts the exact
+versioned path. Each observation still requires a conclusive no-match.
+Use the existing signed host pair, retired store and separate owner
+approval for each action. Never infer permission from a prior refusal.

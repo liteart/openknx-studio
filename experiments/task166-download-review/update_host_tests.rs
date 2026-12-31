@@ -369,6 +369,7 @@ fn update_host_keeps_the_prior_rollback_pair_unmodified() {
     let legacy = [
         "org.openknxstudio.replacement-next",
         "org.openknxstudio.replacement-update",
+        "org.openknxstudio.replacement-update220",
     ];
     for name in legacy {
         write(&fixture.helper(name), b"prior rollback", 0o755);
@@ -379,4 +380,35 @@ fn update_host_keeps_the_prior_rollback_pair_unmodified() {
             assert_eq!(fs::read(fixture.helper(name)).unwrap(), b"prior rollback");
         }
     }
+}
+
+#[test]
+fn update_host_checks_the_actual_pair_against_the_shared_inspection_policy() {
+    let root = "/Library/PrivilegedHelperTools";
+    for (path, leaf) in
+        SERVICE_IMAGES
+            .into_iter()
+            .zip(["org.openknxstudio.operator", CURRENT, NEXT])
+    {
+        assert_eq!(path, format!("{root}/{leaf}"));
+        assert!(
+            service_upgrade::check_service_image_path(path).is_ok(),
+            "{leaf}"
+        );
+        for other in [
+            format!("{path}0"),
+            format!("{path}/"),
+            format!("{root}/./{leaf}"),
+            leaf.to_owned(),
+        ] {
+            assert!(service_upgrade::check_service_image_path(&other).is_err());
+        }
+    }
+    assert!(
+        service_upgrade::check_service_image_path(
+            "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-next"
+        )
+        .is_ok()
+    );
+    assert!(service_upgrade::check_service_image_path(EXECUTABLE).is_err());
 }

@@ -60,6 +60,9 @@ fn destinations(arguments: &[std::ffi::OsString]) -> Result<&'static [&'static s
             "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-update",
             "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-next",
         ]),
+        [argument] if argument == "--replacement-update226" => {
+            Ok(&["/Library/PrivilegedHelperTools/org.openknxstudio.replacement-update226"])
+        }
         [argument] if argument == "--replacement-update220" => Ok(&[
             "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-update220",
             "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-next220",
@@ -298,6 +301,34 @@ mod tests {
             "--replacement-place220 ",
         ] {
             assert!(destinations(&[bad.into()]).is_err());
+        }
+    }
+
+    #[test]
+    fn inspection_fix_installs_only_the_new_updater() {
+        let mode = "--replacement-update226";
+        let expected = ["/Library/PrivilegedHelperTools/org.openknxstudio.replacement-update226"];
+        assert_eq!(destinations(&[mode.into()]), Ok(&expected[..]));
+        for previous in [
+            "--replacement-update",
+            "--replacement-update220",
+            "--replacement-place220",
+        ] {
+            assert!(
+                destinations(&[previous.into()])
+                    .unwrap()
+                    .iter()
+                    .all(|p| !expected.contains(p))
+            );
+            assert!(destinations(&[previous.into(), mode.into()]).is_err());
+            assert!(destinations(&[mode.into(), previous.into()]).is_err());
+        }
+        for invalid in [
+            "--replacement-update226=",
+            "--replacement-update226 ",
+            "--replacement-next220",
+        ] {
+            assert!(destinations(&[invalid.into()]).is_err());
         }
     }
 

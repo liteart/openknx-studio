@@ -21,10 +21,15 @@ use std::{
 
 const HELPERS: &str = "/Library/PrivilegedHelperTools";
 const STORE: &str = "/private/var/db/org.openknxstudio.operator";
-const UPDATER: &str = "org.openknxstudio.replacement-update220";
+const UPDATER: &str = "org.openknxstudio.replacement-update226";
 const CURRENT: &str = "org.openknxstudio.replacement";
 const NEXT: &str = "org.openknxstudio.replacement-next220";
-const EXECUTABLE: &str = "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-update220";
+const EXECUTABLE: &str = "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-update226";
+const SERVICE_IMAGES: [&str; 3] = [
+    "/Library/PrivilegedHelperTools/org.openknxstudio.operator",
+    "/Library/PrivilegedHelperTools/org.openknxstudio.replacement",
+    "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-next220",
+];
 const MAX_IMAGE: u64 = 128 * 1024 * 1024;
 // Task-216 review216 and Task-220 control220 foreground inventories, respectively.
 const OLD_SHA: &str = "c9502bac5d320edcfcb98d346c555c74b5a019ddf6107160d044b7af3432dbe4";
@@ -435,11 +440,7 @@ pub fn run(args: Vec<OsString>) -> Result<(), Error> {
             if (identity(&helpers)?, identity(&store)?) != original {
                 return Err(Error::Installation);
             }
-            for path in [
-                "/Library/PrivilegedHelperTools/org.openknxstudio.operator",
-                "/Library/PrivilegedHelperTools/org.openknxstudio.replacement",
-                "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-next220",
-            ] {
+            for path in SERVICE_IMAGES {
                 service_upgrade::no_open_service_image(path).map_err(|_| Error::Conflict)?;
             }
             Ok(())

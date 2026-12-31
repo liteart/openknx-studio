@@ -192,18 +192,24 @@ pub(crate) fn verify_installed_image(
     .map_err(|_| Error::InstalledCodeRejected)
 }
 
-// Fixed system executable and arguments, never a shell or receipt-selected
-// program. Both pipes are nonblocking, capped, and deadline-bound. Empty output
-// with lsof's documented no-match status is the only accepted observation.
-pub(crate) fn no_open_service_image(image: &'static str) -> Result<(), Error> {
+pub(crate) fn check_service_image_path(image: &str) -> Result<(), Error> {
     if !matches!(
         image,
         "/Library/PrivilegedHelperTools/org.openknxstudio.operator"
             | "/Library/PrivilegedHelperTools/org.openknxstudio.replacement"
             | "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-next"
+            | "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-next220"
     ) {
         return Err(Error::ProcessInspectionInconclusive);
     }
+    Ok(())
+}
+
+// Fixed system executable and arguments, never a shell or receipt-selected
+// program. Both pipes are nonblocking, capped, and deadline-bound. Empty output
+// with lsof's documented no-match status is the only accepted observation.
+pub(crate) fn no_open_service_image(image: &'static str) -> Result<(), Error> {
+    check_service_image_path(image)?;
     let system = macos_config::checked_directory(Path::new("/usr/sbin"))
         .map_err(|_| Error::ProcessInspectionInconclusive)?;
     checked(&system, "lsof", 0, 0o755, false).map_err(|_| Error::ProcessInspectionInconclusive)?;
