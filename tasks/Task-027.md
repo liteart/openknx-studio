@@ -2744,3 +2744,13 @@ with `shasum -a 256 -c restored.sha256` and
 Recovery PASS within this scope. The earlier download remains quarantined
 and AC-001 remains open. ETS recovery is separate from the independent
 download experiment.
+
+### Temperature reporting after recovery
+
+At 16:39:21 UTC the Home Assistant store recorded an incoming DPT 9.001
+GroupValueWrite from the restored device address. Both the source/type
+and destination queries for 16:35:15–16:39:35 UTC returned the same
+single event. This passively confirms resumed reporting at that address.
+It does not measure accuracy or authenticate the sender. No poll was
+sent. The private metadata-only record `restored-temperature.json` has
+SHA-256 `e052a5a2369d3566b015ae8739aea79fc0ef8b318c26b65615723fa301c46600`.
