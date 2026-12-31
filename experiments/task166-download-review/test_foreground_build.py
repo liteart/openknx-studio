@@ -49,7 +49,7 @@ def metadata(base, profile=BUILD.FOREGROUND):
         for name, source in profile.commands.items()
     ]
     resolve = {"root": BUILD.BROKER}
-    if profile in (BUILD.ADMINISTRATION, BUILD.RETIREMENT, BUILD.CHECKED, BUILD.STOPPED, BUILD.INTERRUPTED, BUILD.REFUSED_CONTROL, BUILD.UNUSED, BUILD.UPDATE):
+    if profile in (BUILD.ADMINISTRATION, BUILD.RETIREMENT, BUILD.CHECKED, BUILD.STOPPED, BUILD.INTERRUPTED, BUILD.REFUSED_CONTROL, BUILD.UNUSED, BUILD.RESTART_UNCERTAIN, BUILD.UPDATE):
         rev = "287bd5c94644688ac2eb93bf09f10a37bc509e0c"
         packages.append(
             {
@@ -598,6 +598,37 @@ class UnusedBuildTests(unittest.TestCase):
                 VERIFY.run(build_unused=True, **{mode: True})
 
 
+class RestartUncertainBuildTests(unittest.TestCase):
+    def test_pinned_restart_uncertain_commands(self):
+        self.assertEqual(
+            BUILD.RESTART_UNCERTAIN.commands,
+            {
+                "task234-preserve-restart-uncertain": "restart_uncertain_main.rs",
+                "task153-install-preflight": "install_preflight.rs",
+            },
+        )
+        self.assertEqual(BUILD.RESTART_UNCERTAIN.graph, BUILD.ADMINISTRATION.graph)
+        self.assertEqual(BUILD.RESTART_UNCERTAIN.local, BUILD.ADMINISTRATION.local)
+        for mode in (
+            "connected",
+            "build_checked",
+            "build_stopped",
+            "build_refused_control",
+            "restart_archive_only",
+            "unused_archive_only",
+            "build_unused",
+            "build_interrupted",
+            "build_retirement",
+            "build_administration",
+            "update_only",
+            "build_update",
+            "checked_archive_only",
+            "placement_only",
+        ):
+            with self.subTest(mode=mode), self.assertRaises(ValueError):
+                VERIFY.run(build_restart_uncertain=True, **{mode: True})
+
+
 class CheckedBuildTests(unittest.TestCase):
     def test_checked_profile_selects_only_the_new_helper_and_preflight(self):
         profile = BUILD.CHECKED
@@ -690,6 +721,9 @@ class CheckedBuildTests(unittest.TestCase):
     def test_unused_build_rejects_changed_origins_features_and_graph(self):
         self.check_archive_build(BUILD.UNUSED, "task231-preserve-unused")
 
+    def test_restart_uncertain_build_rejects_changed_origins_features_and_graph(self):
+        self.check_archive_build(BUILD.RESTART_UNCERTAIN, "task234-preserve-restart-uncertain")
+
     def check_archive_build(self, profile, helper):
         base = Path("/example")
         BUILD.check_commands(base, metadata(base, profile), profile)
@@ -731,7 +765,7 @@ class CheckedBuildTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             base = Path(directory).resolve()
             doc, cargo = metadata(base, profile), mock.Mock()
-            for other in ("administration", "retirement", "update", "checked", "stopped", "interrupted", "refused_control", "unused"):
+            for other in ("administration", "retirement", "update", "checked", "stopped", "interrupted", "refused_control", "unused", "restart_uncertain"):
                 if other == profile.name:
                     continue
                 with (
