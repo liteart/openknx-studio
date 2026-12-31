@@ -83,6 +83,16 @@ INTERRUPTED = Profile(
     ADMINISTRATION.graph,
 )
 
+REFUSED_CONTROL = Profile(
+    "refused_control",
+    {
+        "task229-preserve-refused-control": "refused_control_main.rs",
+        "task153-install-preflight": "install_preflight.rs",
+    },
+    ADMINISTRATION.local,
+    ADMINISTRATION.graph,
+)
+
 UPDATE = Profile(
     "update",
     {
@@ -107,7 +117,7 @@ def check_commands(base, metadata, profile=FOREGROUND):
             != base / profile.local[package["name"]] / "Cargo.toml"
         ):
             raise ValueError("Unexpected local manifest")
-    if profile in (ADMINISTRATION, RETIREMENT, CHECKED, STOPPED, INTERRUPTED, UPDATE):
+    if profile in (ADMINISTRATION, RETIREMENT, CHECKED, STOPPED, INTERRUPTED, REFUSED_CONTROL, UPDATE):
         (knust,) = [p for p in metadata["packages"] if p["name"] == "knust"]
         (node,) = [n for n in metadata["resolve"]["nodes"] if n["id"] == knust["id"]]
         if (
@@ -188,10 +198,11 @@ def build(
     checked=False,
     stopped=False,
     interrupted=False,
+    refused_control=False,
     update=False,
 ):
     base = base.resolve(strict=True)
-    if sum((administration, retirement, checked, stopped, interrupted, update)) > 1:
+    if sum((administration, retirement, checked, stopped, interrupted, refused_control, update)) > 1:
         raise ValueError("Select only one offline build")
     profile = ADMINISTRATION if administration else FOREGROUND
     if retirement:
@@ -202,6 +213,8 @@ def build(
         profile = STOPPED
     if interrupted:
         profile = INTERRUPTED
+    if refused_control:
+        profile = REFUSED_CONTROL
     if update:
         profile = UPDATE
     if os.uname().machine != "arm64" or "CARGO_BUILD_TARGET" in os.environ:
