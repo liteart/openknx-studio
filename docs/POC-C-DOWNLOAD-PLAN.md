@@ -3061,3 +3061,8 @@ Require the same exclusive lock, closed endpoints, unchanged public
 credential and durable no-replace moves as Task-234. The only destination
 is `replacement-restart-timeout`. The result preserves uncertainty.
 Installation and the actual move each require separate owner approval.
+
+[Task-240](../tasks/Task-240.md) qualifies one local package for
+`org.openknxstudio.replacement-restart-timeout` under the existing
+privileged helper directory. Reject any occupied destination. Require
+the verified installed signature and exact image before archival.

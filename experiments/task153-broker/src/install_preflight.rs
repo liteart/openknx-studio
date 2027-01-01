@@ -68,6 +68,9 @@ fn destinations(arguments: &[std::ffi::OsString]) -> Result<&'static [&'static s
         [argument] if argument == "--replacement-refused-restart" => {
             Ok(&["/Library/PrivilegedHelperTools/org.openknxstudio.replacement-refused-restart"])
         }
+        [argument] if argument == "--replacement-restart-timeout" => {
+            Ok(&["/Library/PrivilegedHelperTools/org.openknxstudio.replacement-restart-timeout"])
+        }
         [argument] if argument == "--replacement-update" => Ok(&[
             "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-update",
             "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-next",
@@ -363,6 +366,45 @@ mod tests {
             "--replacement-refused-restart=",
             "--replacement-refused-restart ",
             "--Replacement-refused-restart",
+        ] {
+            assert!(destinations(&[bad.into()]).is_err());
+        }
+        assert!(destinations(&[mode.into(), mode.into()]).is_err());
+    }
+
+    #[test]
+    fn restart_timeout_review_helper_checks_one_new_destination_only() {
+        let leaf = "/Library/PrivilegedHelperTools/org.openknxstudio.replacement-restart-timeout";
+        let mode = "--replacement-restart-timeout";
+        assert_eq!(destinations(&[mode.into()]), Ok(&[leaf][..]));
+        for other in [
+            "--replacement",
+            "--replacement-retire",
+            "--replacement-checked",
+            "--replacement-stopped",
+            "--replacement-unused",
+            "--replacement-restart-uncertain",
+            "--replacement-refused-restart",
+            "--replacement-update236",
+            "--replacement-refused-control",
+            "--replacement-interrupted",
+            "--replacement-update220",
+            "--replacement-place220",
+            "--replacement-update",
+            "--helpers",
+            "--daemon",
+            "--provisioner",
+            "--service-upgrade",
+            "--recovery",
+        ] {
+            assert!(!destinations(&[other.into()]).unwrap().contains(&leaf));
+            assert!(destinations(&[other.into(), mode.into()]).is_err());
+            assert!(destinations(&[mode.into(), other.into()]).is_err());
+        }
+        for bad in [
+            "--replacement-restart-timeout=",
+            "--replacement-restart-timeout ",
+            "--Replacement-restart-timeout",
         ] {
             assert!(destinations(&[bad.into()]).is_err());
         }
@@ -779,6 +821,7 @@ mod tests {
             .chain(destinations(&["--replacement-unused".into()]).unwrap())
             .chain(destinations(&["--replacement-restart-uncertain".into()]).unwrap())
             .chain(destinations(&["--replacement-refused-restart".into()]).unwrap())
+            .chain(destinations(&["--replacement-restart-timeout".into()]).unwrap())
             .chain(destinations(&["--replacement-update236".into()]).unwrap())
             .chain(destinations(&["--replacement-update220".into()]).unwrap())
             .chain(destinations(&["--replacement-place220".into()]).unwrap());

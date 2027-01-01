@@ -1,6 +1,6 @@
 # Task Index
 
-This backlog contains **239 individually specified tasks**, numbered Task-001 through Task-239. Every task has its own Markdown file. IDs above Task-239 are unallocated.
+This backlog contains **240 individually specified tasks**, numbered Task-001 through Task-240. Every task has its own Markdown file. IDs above Task-240 are unallocated.
 
 All implementation/report statuses initially are **Not started**. This kit specifies work; it does not assert that tests, forks, code or releases already exist. Task dependencies and explicit phase-gate outcomes both govern readiness. A NO-GO report does not unlock the next stage.
 
@@ -17,7 +17,7 @@ Start with Task-001 through Task-004 and obtain the actual fixture/rights/enviro
 | Stage | Task IDs | Count | Gate |
 |---|---|---:|---|
 | PoCs and feasibility gate | Task-001 to Task-028 | 28 | Task-028 |
-| Additional PoC investigations, protocol work and test reliability | Task-139 to Task-149, Task-151 to Task-239 | 100 | No gate unlocked. Task-005 still governs provisioning |
+| Additional PoC investigations, protocol work and test reliability | Task-139 to Task-149, Task-151 to Task-240 | 101 | No gate unlocked. Task-005 still governs provisioning |
 | Alpha integration | Task-029 to Task-092 | 64 | Task-092 |
 | Beta functionality | Task-093 to Task-112 | 20 | Task-112 |
 | Release candidate | Task-113 to Task-125 | 13 | Task-125 |
@@ -301,6 +301,7 @@ Start with Task-001 through Task-004 and obtain the actual fixture/rights/enviro
 | [Task-237](tasks/Task-237.md) | Preserve the refused restart host review | knx-editor / temporary operator broker | Task-229, Task-234, Task-236 |
 | [Task-238](tasks/Task-238.md) | Qualify the refused restart review package | knx-editor / temporary operator broker | Task-235, Task-237 |
 | [Task-239](tasks/Task-239.md) | Preserve the restart target acknowledgement timeout | knx-editor / temporary operator broker | Task-234, Task-236, Task-237 |
+| [Task-240](tasks/Task-240.md) | Qualify the restart timeout review package | knx-editor / temporary operator broker | Task-238, Task-239 |
 
 ## Project identity and repository workflow
 
