@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Task ID | Task-239 |
-| Status | Blocked |
+| Status | Done |
 | Stage / required gate | PoC / none |
 | Component | knx-editor / temporary operator broker |
 | Requirement references | [R-022, R-023, R-025, R-028, R-030](../docs/REQUIREMENTS.md) |
@@ -44,8 +44,39 @@ ruff check "$D"/{foreground_build,test_foreground_build,verify}.py
 git diff --check
 ```
 
-The draft is isolated on `task/Task-239-restart-timeout`. The public
-credential comparison and spent receipt digest need operator approval.
-No qualified binary exists. Repeat the pin checks and qualification
-with the verified digest before integration. Installed preservation
-and hardware NOT RUN.
+## Final pin verification · 2027-01-01
+
+The owner approved the local receipt comparison. The earlier public
+state matched and the exact spent receipt digest replaced the pending
+value in both the command and its negative checks. Independent review
+confirmed all five constants agree and found no blocking issue.
+The matching component contract was added on main at `56ec980`.
+
+With the Task-237 environment on macOS arm64 and Rust 1.99.1, the
+comparison used only retained results and directory metadata. It is
+valid before moving the incident. The final selected suite passed all
+70 synthetic cases, with 32 command refusals and rejection by all seven
+earlier commands. See private Task-166 `restart-timeout-239/archive.log`.
+The build profile, format, lint and diff checks above passed again.
+
+```sh
+python3 -IB "$R239/compare_pins.py"
+export RUST_TEST_THREADS=6
+python3 -B "$D/verify.py" --restart-timeout-archive-only
+python3 -B "$D/verify.py"
+export RUST_TEST_THREADS=4
+node --test "$D/review_test.mjs"
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked --offline -- -D warnings
+cargo test --workspace --locked --offline
+cargo test --locked --offline --test task020-guard archived_owner_transcript_matches_the_validated_plan -- --ignored
+python3 -B -m unittest discover -s scripts
+python3 -IB scripts/check_project_scope.py
+```
+
+The main integration checks passed 81 browser cases, 58 workspace
+tests, the separately selected archived control and 34 script tests.
+Installation, actual preservation, Windows and hardware were NOT RUN.
+
+All 207 offline regression cases passed (167, 7, 32 and 1). See
+`full.log` in the same private directory. Source `483da207db9cb9b237112644eadd2dab9ac2352e`.
