@@ -1715,3 +1715,60 @@ of the placeholder and report-bound fixtures. The retained SDK getter
 can only describe the supplied fixture. Original execution, availability
 attribution, guest changes and independent traffic monitoring were
 NOT RUN in this rehearsal. AC-001 and AC-002 remain open.
+
+### 2027-01-01 UTC · Passive inspection 08 INCONCLUSIVE
+
+On VM 104 the separately authorized inspection used the caseproof17
+Windows build from `e0a85c1f0077ee4820cb729238a774e4e9699152`.
+The private `inspect08-prep/authorized_inspection.py` generator used
+`--verified-report` with the caseproof17 digest above. The generated
+review scripts passed 38 startup, 18 admission and 11 timing checks
+using PowerShell 7.6.7. Windows PowerShell 5.1
+`-NoLogo -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File .\Start.ps1 -Preview`
+verified 67 files, both policy stores and a quiet host.
+After SSH shutdown, the console launch used
+`powershell.exe -NoLogo -NoProfile -ExecutionPolicy RemoteSigned -File .\Start.ps1`
+from the stage (full script path supplied from the user profile).
+Selection was `inspect` after independent link and counter checks.
+
+Windows reported cancellation at Start-Process, line 306, after 122.50 s.
+Despite reported confirmation, helper_started=false, quiet=true,
+confirmed_restored=false and child=-1. No elevated helper or original
+DCA started. No guest restoration receipt was produced. The single
+disconnected adapter's host counters stayed constant from 12:16:31
+through 12:19:51 UTC. Original link settings were verified at 12:20:30
+UTC and SSH reconnected. Private evidence in `013-inspect08-console.txt`
+and `closed-08` contains only the console notes and two guest receipts.
+Selection SHA-256 `b1b845e654228bd9c21f65e4b0cc238528931411b07d5f6bf4cc8c8c3be36f7f`,
+status SHA-256 `4361533ff525ead8b995661d84d4a831c932df882affcc6a8d91bf69056ed25a`.
+Original SDK getter and connection denial NOT RUN.
+
+### 2027-01-01 UTC · Passive inspection 09 INCONCLUSIVE
+
+The separately approved retry used the same source and commands with
+a new stage and run identifier. Only the directory, identifier and
+helper digest changed. The 38 + 18 + 11 local cases and Windows
+preview passed again. Remote SHA-256 matched the reviewed Start.ps1
+`f59d45d9aa2b0c326955e4fc09335cff080e2cc0042163a51cd3ad58dfb8328e`
+and Shield.ps1
+`61179cdab34fd6fac20da14c0c74703fef9638a117484e2d8bc07ce75a49ac5a`.
+Windows again reported cancellation at line 306 at 12:26:33 UTC,
+exit=-1, quiet=true, restored=false. No elevated process was admitted.
+The console message does not establish why consent failed. No original
+DCA launch, getter, connection request or KNX operation occurred.
+
+Proxmox current config and guest egress counters showed a disconnected
+link and unchanged packet and byte counts from 12:24:06 to 12:27:13
+UTC. The original configuration was verified at 12:27:44 UTC. Console
+evidence only for 09, private `013-inspect09-console.txt` SHA-256
+`66f6ceb113acd21bff0638008306e3a596a75ce5499df7cd212ac8487cbeaa70`.
+The offline parser check `python3 -IB inspect09-prep/check_getter.py`
+accepted two synthetic Boolean observations and rejected five invalid
+or missing observations. AC-001 and AC-002 remain open.
+
+For a separately approved fresh stage, leave the existing selection
+prompt waiting until the operator is at the console. After verifying
+link isolation and starting the bounded counter monitor, hand over
+Return on the prefilled inspect selection and Windows consent together.
+If the monitoring window expires, abandon the launch. Do not reuse
+either attempted stage.
