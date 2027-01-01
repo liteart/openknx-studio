@@ -3018,3 +3018,22 @@ as intended on this mismatch. The `restored.sha256` manifest digest is
 `efead1aa51b804f32fefe29910590a29aa7b3bc87ede9b93b4d66f32a2c976de`.
 The directory name describes the requested check only. No write,
 restart or retry was issued. Keep the incident quarantined.
+
+### Corrected ETS target recovery · 2027-01-01
+
+The owner reported that the first ETS operation targeted another switch
+and corrected the selection. At 09:06 UTC the authorized read-only check
+passed. Identity, application, control and all three loaded states matched.
+All 868 bytes across 13 ranges matched both the ETS baseline and the
+earlier successful restoration. The test image differs at 50 bytes.
+All 19 connections closed with cleanup confirmed. No write or restart
+was issued. The other switch was outside the check.
+
+In private `live-restart233b-027`, ran
+`python3 -IB restore_followup.py --offline`, once
+`python3 -IB restore_followup.py --one-restored-sample`,
+`python3 -IB compare_followup.py` and `shasum -a 256 -c followup.sha256`.
+The manifest for `restored-followup` has SHA-256
+`e601b397a8edd9d282e42adf0d42bf1936bbb5e5aa39e88d3e5552fa835684b3`.
+Recovery is verified within the sampled scope. Task-027 remains blocked
+on restart confirmation and correlated functional evidence.
