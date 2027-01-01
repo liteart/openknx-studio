@@ -2996,3 +2996,25 @@ selected to manufacture the required four-event window. The private
 `39c57edf1ae2588ef0e1380508b2a1fe2ab17545dacc81fcee00fd5965bc6990`.
 `python3 -IB check_stored_incident.py` verified order, endpoints, DPT
 and states. Functional acceptance remains inconclusive.
+
+### Reported ETS recovery did not reproduce the baseline · 2027-01-01
+
+After the owner reported restoration and authorized verification, the
+read-only check at editor `55b7c73` ran from 08:33:21 to 08:33:51 UTC
+on macOS arm64. Serial, application, three loaded states and control
+zero matched. All 19 sessions confirmed cleanup. Recovery comparison
+FAILED. All 13 memory ranges matched the post-incident test image.
+Fifty of the 868 sampled bytes differed from the original across 12
+ranges. A separate local comparison reproduced the same differences
+against the earlier successful ETS restoration. That earlier sample
+still matches the original baseline in every byte. The ETS operation
+type and the reason for the discrepancy are unconfirmed.
+
+In private `live-restart233b-027`, the commands were
+`python3 -IB restore_sample.py --offline`, one authorized
+`python3 -IB restore_sample.py --one-restored-sample` and
+`python3 -IB compare_restored.py`. The final equality assertion failed
+as intended on this mismatch. The `restored.sha256` manifest digest is
+`efead1aa51b804f32fefe29910590a29aa7b3bc87ede9b93b4d66f32a2c976de`.
+The directory name describes the requested check only. No write,
+restart or retry was issued. Keep the incident quarantined.
