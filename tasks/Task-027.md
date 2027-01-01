@@ -3125,3 +3125,17 @@ All five attempts retained an unknown outcome. The first three cases
 produce the same recorded category. The physical timeout alone cannot
 distinguish them. A failed retirement can supersede the earlier error.
 No new hardware operation occurred and AC-001 remains open.
+
+### 2027-01-01 UTC · Restart timeout preservation PASS
+
+At editor revision `d11a130163a71c0e80f56dce24694ef2a3f7d0c9` on macOS,
+`python3 -IB "$R239/compare_pins.py"` matched all five pins. In the private
+`restart-timeout-preservation-027` directory, `python3 -IB verify.py before`
+passed. The operator separately approved one `archive-timeout.command`
+execution. Its exit status was 0 with empty stderr, archived=true,
+restart_timeout=true and authorization=false. An early check during staging
+refused the transient state. After exit, `python3 -IB verify.py after`
+confirmed the execution directory identity under `replacement-restart-timeout`,
+absence of staging and former active names, and unchanged stamps for all
+eight earlier archives. No operation was repeated. No bus access occurred.
+The historical timeout remains unresolved for AC-001.
