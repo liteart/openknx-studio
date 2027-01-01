@@ -16,6 +16,16 @@ pub(super) fn classify(
     created: u64,
     until: u64,
 ) -> Result<(), Failure> {
+    classify_result(journal, proposal, created, until, "download_link.restart")
+}
+
+pub(super) fn classify_result(
+    journal: &[u8],
+    proposal: &str,
+    created: u64,
+    until: u64,
+    expected_result: &str,
+) -> Result<(), Failure> {
     let suffix = journal.strip_suffix(b"\n").ok_or(BAD)?;
     let mut lines = suffix.split(|c| *c == b'\n');
     let mut next = || parse(lines.next().ok_or(BAD)?);
@@ -75,7 +85,7 @@ pub(super) fn classify(
         || terminal["index"] != 50
         || terminal["proposal_sha256"] != proposal
         || terminal["journal_prefix_sha256"] != hash(prefix)
-        || terminal["result"] != "download_link.restart"
+        || terminal["result"] != expected_result
         || terminal["physical_success"] != false
         || terminal["quarantine"] != true
         || terminal["functional_effect"] != "not_tested"

@@ -49,7 +49,7 @@ def metadata(base, profile=BUILD.FOREGROUND):
         for name, source in profile.commands.items()
     ]
     resolve = {"root": BUILD.BROKER}
-    if profile in (BUILD.ADMINISTRATION, BUILD.RETIREMENT, BUILD.CHECKED, BUILD.STOPPED, BUILD.INTERRUPTED, BUILD.REFUSED_CONTROL, BUILD.UNUSED, BUILD.RESTART_UNCERTAIN, BUILD.REFUSED_RESTART, BUILD.UPDATE):
+    if profile in (BUILD.ADMINISTRATION, BUILD.RETIREMENT, BUILD.CHECKED, BUILD.STOPPED, BUILD.INTERRUPTED, BUILD.REFUSED_CONTROL, BUILD.UNUSED, BUILD.RESTART_UNCERTAIN, BUILD.REFUSED_RESTART, BUILD.RESTART_TIMEOUT, BUILD.UPDATE):
         rev = "287bd5c94644688ac2eb93bf09f10a37bc509e0c"
         packages.append(
             {
@@ -662,6 +662,41 @@ class RefusedRestartBuildTests(unittest.TestCase):
                 VERIFY.run(build_refused_restart=True, **{mode: True})
 
 
+class RestartTimeoutBuildTests(unittest.TestCase):
+    def test_pinned_restart_timeout_commands(self):
+        self.assertEqual(
+            BUILD.RESTART_TIMEOUT.commands,
+            {
+                "task239-preserve-restart-timeout": "restart_timeout_main.rs",
+                "task153-install-preflight": "install_preflight.rs",
+            },
+        )
+        self.assertEqual(BUILD.RESTART_TIMEOUT.graph, BUILD.ADMINISTRATION.graph)
+        self.assertEqual(BUILD.RESTART_TIMEOUT.local, BUILD.ADMINISTRATION.local)
+        for mode in (
+            "connected",
+            "build_checked",
+            "build_stopped",
+            "build_refused_control",
+            "restart_archive_only",
+            "restart_timeout_archive_only",
+            "refused_restart_archive_only",
+            "build_restart_uncertain",
+            "build_refused_restart",
+            "unused_archive_only",
+            "build_unused",
+            "build_interrupted",
+            "build_retirement",
+            "build_administration",
+            "update_only",
+            "build_update",
+            "checked_archive_only",
+            "placement_only",
+        ):
+            with self.subTest(mode=mode), self.assertRaises(ValueError):
+                VERIFY.run(build_restart_timeout=True, **{mode: True})
+
+
 class CheckedBuildTests(unittest.TestCase):
     def test_checked_profile_selects_only_the_new_helper_and_preflight(self):
         profile = BUILD.CHECKED
@@ -760,6 +795,9 @@ class CheckedBuildTests(unittest.TestCase):
     def test_refused_restart_build_rejects_changed_origins_features_and_graph(self):
         self.check_archive_build(BUILD.REFUSED_RESTART, "task237-preserve-refused-restart")
 
+    def test_restart_timeout_build_rejects_changed_origins_features_and_graph(self):
+        self.check_archive_build(BUILD.RESTART_TIMEOUT, "task239-preserve-restart-timeout")
+
     def check_archive_build(self, profile, helper):
         base = Path("/example")
         BUILD.check_commands(base, metadata(base, profile), profile)
@@ -801,7 +839,7 @@ class CheckedBuildTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             base = Path(directory).resolve()
             doc, cargo = metadata(base, profile), mock.Mock()
-            for other in ("administration", "retirement", "update", "checked", "stopped", "interrupted", "refused_control", "unused", "restart_uncertain", "refused_restart"):
+            for other in ("administration", "retirement", "update", "checked", "stopped", "interrupted", "refused_control", "unused", "restart_uncertain", "refused_restart", "restart_timeout"):
                 if other == profile.name:
                     continue
                 with (

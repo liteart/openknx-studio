@@ -11,6 +11,7 @@ impl ExpiredPairFixture {
             stopped::Incident::RefusedControl => "openknx-studio.refused-control.v1\n",
             stopped::Incident::RestartUncertain => "openknx-studio.restart-uncertain.v1\n",
             stopped::Incident::RefusedRestart => "openknx-studio.refused-restart.v1\n",
+            stopped::Incident::RestartTimeout => "openknx-studio.restart-timeout.v1\n",
         });
         for name in [
             ".",
@@ -21,6 +22,7 @@ impl ExpiredPairFixture {
             "replacement-refused-control",
             "replacement-unused",
             "replacement-restart-uncertain",
+            "replacement-refused-restart",
             "replacement-execution",
             "replacement-diagnostic.sock",
             "replacement.sock",
@@ -36,14 +38,22 @@ impl ExpiredPairFixture {
                         stopped::Incident::RefusedControl
                             | stopped::Incident::RestartUncertain
                             | stopped::Incident::RefusedRestart
+                            | stopped::Incident::RestartTimeout
                     ))
                 || (["replacement-refused-control", "replacement-unused"].contains(&name)
                     && !matches!(
                         incident,
-                        stopped::Incident::RestartUncertain | stopped::Incident::RefusedRestart
+                        stopped::Incident::RestartUncertain
+                            | stopped::Incident::RefusedRestart
+                            | stopped::Incident::RestartTimeout
                     ))
                 || (name == "replacement-restart-uncertain"
-                    && incident != stopped::Incident::RefusedRestart)
+                    && !matches!(
+                        incident,
+                        stopped::Incident::RefusedRestart | stopped::Incident::RestartTimeout
+                    ))
+                || (name == "replacement-refused-restart"
+                    && incident != stopped::Incident::RestartTimeout)
             {
                 continue;
             }
@@ -107,6 +117,7 @@ impl ExpiredPairFixture {
             stopped::Incident::RefusedControl
                 | stopped::Incident::RestartUncertain
                 | stopped::Incident::RefusedRestart
+                | stopped::Incident::RestartTimeout
         ) {
             let old = self.path("replacement-interrupted");
             fs::create_dir(&old).unwrap();
@@ -115,7 +126,9 @@ impl ExpiredPairFixture {
         }
         if matches!(
             incident,
-            stopped::Incident::RestartUncertain | stopped::Incident::RefusedRestart
+            stopped::Incident::RestartUncertain
+                | stopped::Incident::RefusedRestart
+                | stopped::Incident::RestartTimeout
         ) {
             for name in ["replacement-refused-control", "replacement-unused"] {
                 let old = self.path(name);
@@ -124,8 +137,17 @@ impl ExpiredPairFixture {
                 fchown(fs::File::open(old).unwrap(), None, Some(getegid())).unwrap();
             }
         }
-        if incident == stopped::Incident::RefusedRestart {
+        if matches!(
+            incident,
+            stopped::Incident::RefusedRestart | stopped::Incident::RestartTimeout
+        ) {
             let old = self.path("replacement-restart-uncertain");
+            fs::create_dir(&old).unwrap();
+            fs::set_permissions(&old, fs::Permissions::from_mode(0o700)).unwrap();
+            fchown(fs::File::open(old).unwrap(), None, Some(getegid())).unwrap();
+        }
+        if incident == stopped::Incident::RestartTimeout {
+            let old = self.path("replacement-refused-restart");
             fs::create_dir(&old).unwrap();
             fs::set_permissions(&old, fs::Permissions::from_mode(0o700)).unwrap();
             fchown(fs::File::open(old).unwrap(), None, Some(getegid())).unwrap();
@@ -187,6 +209,12 @@ impl ExpiredPairFixture {
             || change == "restart"
         {
             journal = restart_fixture(header.clone(), now, change);
+        }
+        if (incident == stopped::Incident::RestartTimeout
+            && !matches!(change, "refused" | "interrupted" | "restart"))
+            || change == "restart-timeout"
+        {
+            journal = restart_timeout_fixture(header.clone(), now, change);
         }
         match change {
             "torn-refusal" => {

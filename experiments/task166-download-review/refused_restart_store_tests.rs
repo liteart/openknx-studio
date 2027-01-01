@@ -417,3 +417,6 @@ fn refused_restart_store_keeps_earlier_modes_strict() {
     assert!(!f.path().join(STAGING).exists());
     f.refused_restart_untouched(archives);
 }
+
+#[path = "restart_timeout_store_tests.rs"]
+mod restart_timeout_tests;

@@ -122,6 +122,15 @@ REFUSED_RESTART = Profile(
     ADMINISTRATION.local,
     ADMINISTRATION.graph,
 )
+RESTART_TIMEOUT = Profile(
+    "restart_timeout",
+    {
+        "task239-preserve-restart-timeout": "restart_timeout_main.rs",
+        "task153-install-preflight": "install_preflight.rs",
+    },
+    ADMINISTRATION.local,
+    ADMINISTRATION.graph,
+)
 
 UPDATE = Profile(
     "update",
@@ -147,7 +156,7 @@ def check_commands(base, metadata, profile=FOREGROUND):
             != base / profile.local[package["name"]] / "Cargo.toml"
         ):
             raise ValueError("Unexpected local manifest")
-    if profile in (ADMINISTRATION, RETIREMENT, CHECKED, STOPPED, INTERRUPTED, REFUSED_CONTROL, UNUSED, RESTART_UNCERTAIN, REFUSED_RESTART, UPDATE):
+    if profile in (ADMINISTRATION, RETIREMENT, CHECKED, STOPPED, INTERRUPTED, REFUSED_CONTROL, UNUSED, RESTART_UNCERTAIN, REFUSED_RESTART, RESTART_TIMEOUT, UPDATE):
         (knust,) = [p for p in metadata["packages"] if p["name"] == "knust"]
         (node,) = [n for n in metadata["resolve"]["nodes"] if n["id"] == knust["id"]]
         if (
@@ -232,10 +241,11 @@ def build(
     unused=False,
     restart_uncertain=False,
     refused_restart=False,
+    restart_timeout=False,
     update=False,
 ):
     base = base.resolve(strict=True)
-    if sum((administration, retirement, checked, stopped, interrupted, refused_control, unused, restart_uncertain, refused_restart, update)) > 1:
+    if sum((administration, retirement, checked, stopped, interrupted, refused_control, unused, restart_uncertain, refused_restart, restart_timeout, update)) > 1:
         raise ValueError("Select only one offline build")
     profile = ADMINISTRATION if administration else FOREGROUND
     if retirement:
@@ -254,6 +264,8 @@ def build(
         profile = RESTART_UNCERTAIN
     if refused_restart:
         profile = REFUSED_RESTART
+    if restart_timeout:
+        profile = RESTART_TIMEOUT
     if update:
         profile = UPDATE
     if os.uname().machine != "arm64" or "CARGO_BUILD_TARGET" in os.environ:

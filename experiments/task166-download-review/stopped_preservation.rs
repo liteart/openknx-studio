@@ -23,6 +23,8 @@ mod interrupted;
 mod refused_control;
 #[path = "refused_restart.rs"]
 mod refused_restart;
+#[path = "restart_timeout.rs"]
+mod restart_timeout;
 #[path = "restart_uncertain.rs"]
 mod restart_uncertain;
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -32,6 +34,7 @@ pub(crate) enum Incident {
     RefusedControl,
     RestartUncertain,
     RefusedRestart,
+    RestartTimeout,
 }
 const BAD: Failure = Failure::Source;
 const FILES: &str = "96b634f35b45cea8a8f31fcbb812a192690b7e445c6395b6a9819b0928dcc9ff";
@@ -63,6 +66,7 @@ fn observe_names(
         Incident::RefusedControl => "openknx-studio.refused-control.v1\n",
         Incident::RestartUncertain => "openknx-studio.restart-uncertain.v1\n",
         Incident::RefusedRestart => "openknx-studio.refused-restart.v1\n",
+        Incident::RestartTimeout => "openknx-studio.restart-timeout.v1\n",
     });
     let mut result = Vec::new();
     let mut entries: Vec<_> = NAMES
@@ -74,19 +78,28 @@ fn observe_names(
     }
     if matches!(
         incident,
-        Incident::RefusedControl | Incident::RestartUncertain | Incident::RefusedRestart
+        Incident::RefusedControl
+            | Incident::RestartUncertain
+            | Incident::RefusedRestart
+            | Incident::RestartTimeout
     ) {
         entries.insert(4, ("replacement-interrupted", 1));
     }
     if matches!(
         incident,
-        Incident::RestartUncertain | Incident::RefusedRestart
+        Incident::RestartUncertain | Incident::RefusedRestart | Incident::RestartTimeout
     ) {
         entries.insert(5, ("replacement-refused-control", 1));
         entries.insert(6, ("replacement-unused", 1));
     }
-    if incident == Incident::RefusedRestart {
+    if matches!(
+        incident,
+        Incident::RefusedRestart | Incident::RestartTimeout
+    ) {
         entries.insert(7, ("replacement-restart-uncertain", 1));
+    }
+    if incident == Incident::RestartTimeout {
+        entries.insert(8, ("replacement-refused-restart", 1));
     }
     for (name, kind) in entries {
         let path = if name == "." {
@@ -167,6 +180,7 @@ fn validate_records(
         Incident::RestartUncertain => {
             restart_uncertain::classify(journal, proposal, created, until)
         }
+        Incident::RestartTimeout => restart_timeout::classify(journal, proposal, created, until),
         Incident::Refused | Incident::RefusedControl | Incident::RefusedRestart => {
             let tail = journal[header_end + 1..].strip_suffix(b"\n").ok_or(BAD)?;
             if tail.contains(&b'\n') {
@@ -217,6 +231,7 @@ impl Request<'_> {
             Incident::RefusedControl => 5,
             Incident::RestartUncertain => 7,
             Incident::RefusedRestart => 8,
+            Incident::RestartTimeout => 9,
         };
         let review =
             source::Set::load(self.operator, uid, self.original.0 as u64, Some(self.files))
@@ -312,6 +327,16 @@ impl Request<'_> {
                 recheck,
                 confirm,
             ),
+            Incident::RestartTimeout => attempt.preserve_restart_timeout(
+                [
+                    names[1], names[2], names[3], names[4], names[5], names[6], names[7], names[8],
+                ],
+                diagnostic,
+                records,
+                initial_check,
+                recheck,
+                confirm,
+            ),
             Incident::RefusedRestart => attempt.preserve_refused_restart(
                 [
                     names[1], names[2], names[3], names[4], names[5], names[6], names[7],
@@ -364,8 +389,19 @@ pub fn run_restart_uncertain(arguments: Vec<OsString>) -> Result<(), Failure> {
 pub fn run_refused_restart(arguments: Vec<OsString>) -> Result<(), Failure> {
     run_pinned(arguments, Incident::RefusedRestart)
 }
+pub fn run_restart_timeout(arguments: Vec<OsString>) -> Result<(), Failure> {
+    run_pinned(arguments, Incident::RestartTimeout)
+}
 fn run_pinned(arguments: Vec<OsString>, incident: Incident) -> Result<(), Failure> {
     let (flag, inputs, meta, receipt, journal_pin, diagnostic) = match incident {
+        Incident::RestartTimeout => (
+            "--preserve-restart-timeout-review",
+            restart_timeout::FILES,
+            restart_timeout::METADATA,
+            restart_timeout::SPENT,
+            restart_timeout::JOURNAL,
+            restart_timeout::DIAGNOSTIC,
+        ),
         Incident::RefusedRestart => (
             "--preserve-refused-restart-review",
             refused_restart::FILES,
@@ -431,6 +467,7 @@ fn run_pinned(arguments: Vec<OsString>, incident: Incident) -> Result<(), Failur
             Incident::RefusedControl => Tool::RefusedControlPreservation,
             Incident::RestartUncertain => Tool::RestartUncertainPreservation,
             Incident::RefusedRestart => Tool::RefusedRestartPreservation,
+            Incident::RestartTimeout => Tool::RestartTimeoutPreservation,
         };
         let (parent, id) = installed(tool(), image, code)?;
         let operator = operator_directory()?;
