@@ -3037,3 +3037,31 @@ The manifest for `restored-followup` has SHA-256
 `e601b397a8edd9d282e42adf0d42bf1936bbb5e5aa39e88d3e5552fa835684b3`.
 Recovery is verified within the sampled scope. Task-027 remains blocked
 on restart confirmation and correlated functional evidence.
+
+### Functional proof rehearsal after recovery · 2027-01-01
+
+At editor `75fba3a` on macOS arm64, the Task-174 observer and Task-165
+writer pins passed independently with Rust 1.99.1. Six policy cases,
+four loopback feedback cases and five loopback restart cases passed.
+The exported reader passed 25 simulated cases. The observer passed 32
+synthetic link cases and four publication refusals. Git reported a
+temporary directory fallback during the export. Private logs are in
+`live-restart233b-027` under the names `function-recheck.log`,
+`reader-recheck.log` and `observer-recheck.log`.
+
+```sh
+python3 -IB poc/product-download/function-proof/verify.py --loopback
+cargo test --manifest-path "$PLAN_FORK/Cargo.toml" --locked --offline --features experimental-management-writes --test test_management_session basic_restart::
+python3 -IB "$W/control-review/check_export.py"
+python3 -IB "$W/control-review/trial.py"
+python3 -IB "$W/live-restart233b-027/check_stored_incident.py"
+```
+
+The prior five commands spanned 4.589 seconds. Their cause remains
+unknown. For a new trial require a successful writer, linked independent
+readback and confirmed retirement. Establish the initial physical state,
+then cue two separate brief presses several seconds apart within one
+30-second observation. Stop on unexpected behavior. Keep the entire
+window, including any extra events. Require both independent reports,
+a return to the initial state, confirmed closure and the owner's physical
+observations. Hardware NOT RUN in this rehearsal. AC-001 remains open.
