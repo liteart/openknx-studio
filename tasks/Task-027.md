@@ -3065,3 +3065,25 @@ then cue two separate brief presses several seconds apart within one
 window, including any extra events. Require both independent reports,
 a return to the initial state, confirmed closure and the owner's physical
 observations. Hardware NOT RUN in this rehearsal. AC-001 remains open.
+
+### Local receipt comparison and observer rehearsal · 2027-01-01
+
+The owner approved a single local comparison of the original public
+receipt and the spent replacement receipt. The pinned comparison ran
+once at editor `56ec980` after `/usr/bin/python3 -IB compare_state.py --test`.
+The earlier receipt and exact plan matched. The public credential was
+unchanged. In private `live-restart233b-027`, `comparison.finished`
+records completion. The SHA-256 of `state.result` is
+`b01270b3cc04021425f4430ba00b6f3ad458d7477f539732518320f9918efa73`.
+The comparison grant is spent. No archive move or device contact.
+
+With the Task-173 observer pin on macOS arm64, the actual command
+passed 22 local tests, three simulated UDP peer cases and 32 synthetic
+link checks. The historical route check passed ten negative controls.
+Private log `observer-loopback-recheck.log` records the rehearsal.
+No live function or current wiring is inferred.
+
+```sh
+python3 -IB poc/product-download/function-proof/observer_check.py --loopback
+python3 -IB "$W/verify_function_route.py"
+```
