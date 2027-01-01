@@ -3087,3 +3087,41 @@ No live function or current wiring is inferred.
 python3 -IB poc/product-download/function-proof/observer_check.py --loopback
 python3 -IB "$W/verify_function_route.py"
 ```
+
+### Timeout helper installation and restart ambiguity · 2027-01-01
+
+The owner installed the Task-240 candidate. At editor `27b3643`,
+`python3 -IB "$R239/compare_pins.py"` matched all five measurements
+and the original diagnostic timestamp. In the private directory
+`restart-timeout-preservation-027`, `python3 -IB verify.py before`
+confirmed the installed image and signature, rejected an empty invocation
+and recorded the eight earlier directory identities in `before.json`.
+This check did not archive anything or authorize a device operation.
+
+The five existing restart tests and five supplementary observations
+passed with only owned IPv4 loopback peers on macOS arm64. The experiment
+exported the clean Task-165 fork at
+`a494c9e1d3c4fcf6ca27aa04cdf2f898380061f0` and appended test cases
+only to the exported integration test. Production code was unchanged.
+Use the Task-239 toolchain, export `PLAN_FORK` and run `/bin/bash run.sh`
+in a fresh private copy of `live-restart233b-027/restart-observations`
+containing only the two input files.
+
+| Private file | SHA-256 |
+|---|---|
+| `cases.rs` | `caafdb4f6532a2d84b322cd8eaeead53e005227e34376167af159c4acc784b66` |
+| `run.sh` | `2e0dd7fc97c49515d29ac39b669793cbc5bf7ed4f20c736a0b873987d3334242` |
+| `run.log` | `e85c181dfab93b40f6f4737b96978f4f921fb25de0cc7e8a57ebdbeead1bffe7` |
+
+| Simulated observation | Returned error | Session |
+|---|---|---|
+| Neither gateway receipt nor target ACK | TargetAckTimeout | Closed |
+| Receipt and positive network confirmation without target ACK | TargetAckTimeout | Closed |
+| Target ACK only after the disconnect request | TargetAckTimeout | Closed |
+| ACK with the wrong sequence | TargetSequence | Closed |
+| Missing target ACK followed by negative disconnect confirmation | NetworkRejected | Uncertain |
+
+All five attempts retained an unknown outcome. The first three cases
+produce the same recorded category. The physical timeout alone cannot
+distinguish them. A failed retirement can supersede the earlier error.
+No new hardware operation occurred and AC-001 remains open.
