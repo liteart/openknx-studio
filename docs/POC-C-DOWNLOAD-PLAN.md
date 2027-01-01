@@ -3048,3 +3048,16 @@ the single-destination preflight. The local installer adds
 helper directory. It cannot replace an existing entry. The operator
 must approve installation separately from archival. Verify the installed
 bytes, signature and original directory stamps before moving anything.
+
+### Preserve the restart target acknowledgement timeout
+
+[Task-239](../tasks/Task-239.md) covers the expired grouped restart
+with the exact target acknowledgement timeout. Keep the older generic
+restart failure and the pre-dispatch refusals separate. Bind the five
+independently checked digests and all eight prior archive identities.
+The initial directory contains 21 expected names. Bound enumeration by
+the exact profile plus dot entries and EOF and reject any extra entry.
+Require the same exclusive lock, closed endpoints, unchanged public
+credential and durable no-replace moves as Task-234. The only destination
+is `replacement-restart-timeout`. The result preserves uncertainty.
+Installation and the actual move each require separate owner approval.
